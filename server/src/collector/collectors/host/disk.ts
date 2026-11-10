@@ -1,0 +1,73 @@
+import { statfs } from "node:fs/promises";
+import { HOST_METRIC } from "@satlink/shared";
+import { clock } from "../../../store/types.js";
+import type { Collector } from "../../types.js";
+
+/** The fields of node's `StatsFs` this reader uses; tests inject a function returning them. */
+export interface FsStats {
+  bsize: number;
+  blocks: number;
+  bfree: number;
+}
+export type StatFs = (path: string) => Promise<FsStats>;
+
+export type DiskParse = { used: number; total: number } | { unreadable: string };
+
+/**
+ * `df`'s definition: total is every block, used is total minus free (reserved blocks
+ * count as used). Not `bavail`: that would make a full-for-users ext4 disk with its 5%
+ * root reserve look 5% emptier than `df` and the forecast would run late.
+ */
+export function parseFsStats(s: FsStats): DiskParse {
+  const nums = [s.bsize, s.blocks, s.bfree];
+  if (!nums.every((n) => Number.isFinite(n) && n >= 0)) {
+    return { unreadable: "statfs returned a non-numeric field" };
+  }
+  // A pseudo filesystem reports zero blocks; a ratio over it would be a claim about nothing.
+  if (s.blocks === 0 || s.bsize === 0) return { unreadable: "filesystem reports zero total size" };
+  if (s.bfree > s.blocks) return { unreadable: "statfs reports more free blocks than blocks" };
+  return { used: (s.blocks - s.bfree) * s.bsize, total: s.blocks * s.bsize };
+}
+
+export interface DiskDeps {
+  statfs?: StatFs;
+  now?: () => Date;
+}
+
+/**
+ * One collector per mount, so a mount that is absent is `unavailable` with its own
+ * reason in the run history while the others keep writing. The subject carries the
+ * mount path, which is what distinguishes the series.
+ *
+ * Caveat the code cannot see: inside a container a path that is not a bind mount
+ * statfs-es the container's own overlay, a real but wrong number. docs/collectors/host.md
+ * says which mounts the deployment must bind.
+ */
+export function createDiskCollector(mount: string, deps: DiskDeps = {}): Collector {
+  const stat = deps.statfs ?? (statfs as StatFs);
+  const now = deps.now ?? clock.now;
+  return {
+    name: `host-disk:${mount}`,
+    intervalMs: 60_000,
+    timeoutMs: 5_000,
+    async collect() {
+      let raw: FsStats;
+      try {
+        raw = await stat(mount);
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        return { unavailable: `cannot statfs ${mount}: ${code ?? (err as Error).message}` };
+      }
+      const parsed = parseFsStats(raw);
+      if ("unreadable" in parsed) return { unavailable: `${mount}: ${parsed.unreadable}` };
+      const ts = now();
+      const subject = `host:${mount}`;
+      return {
+        samples: [
+          { subject, metric: HOST_METRIC.diskUsedBytes, ts, value: parsed.used },
+          { subject, metric: HOST_METRIC.diskTotalBytes, ts, value: parsed.total },
+        ],
+      };
+    },
+  };
+}
