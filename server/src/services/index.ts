@@ -11,6 +11,8 @@ export interface ServiceSource {
   known(name: string): boolean;
   /** `name` must be known. */
   get(name: string, env: OverviewEnv): Promise<ServiceResponse>;
+  /** The cache's current and largest size, for the test that proves it is bounded by the registered list. */
+  cache: { size: () => number; limit: number };
 }
 
 const READ_TIMEOUT_MS = 8_000;
@@ -43,10 +45,11 @@ export function createServices(deps: ServiceDeps): ServiceSource {
     faces.set(service, { ...faces.get(service), [env]: target });
   }
 
+  const limit = faces.size * OVERVIEW_ENVS.length;
   const cached = coalesced<ServiceResponse>({
     ttlMs: deps.cacheTtlMs ?? SERVICE_CACHE_TTL_MS,
     timeoutMs: READ_TIMEOUT_MS,
-    maxEntries: faces.size * OVERVIEW_ENVS.length,
+    maxEntries: limit,
     build: async (key) => {
       // The env names never contain a colon, so the first one splits the key.
       const cut = key.indexOf(":");
@@ -68,5 +71,6 @@ export function createServices(deps: ServiceDeps): ServiceSource {
   return {
     known: (name) => faces.has(name),
     get: (name, env) => cached(`${env}:${name}`),
+    cache: { size: cached.size, limit },
   };
 }

@@ -45,11 +45,18 @@ const TARGETS = [
   "zeta-dev",
   "eta",
   "eta-dev",
+  "iota",
+  "kappa",
+  "lambda",
+  "mu",
+  "nu",
+  "theta",
 ];
 const PROBE_INTERVAL = 10 * MIN;
 const FRESH = ago(30_000);
 const SHA_A = "a".repeat(40);
 const SHA_B = "b".repeat(40);
+const DAY = 86_400_000;
 const secs = (d: Date) => Math.floor(d.getTime() / 1000);
 
 const s = (
@@ -117,6 +124,24 @@ async function seed(): Promise<void> {
     // eta's dev face has never been probed at all
     ...probeRun("eta", 3, PROBE_INTERVAL, () => HEALTHY, { version: "4.0" }),
 
+    // iota: 8 days of history but only 3 minutes inside the 7 d window (and one 8 d old)
+    ...probeRun("iota", 3, PROBE_INTERVAL, () => HEALTHY),
+    s("iota", "probe_state", ago(8 * DAY), HEALTHY),
+    // kappa: 8 days unprobed hourly, then 3 healthy minutes
+    ...probeRun("kappa", 3, PROBE_INTERVAL, () => HEALTHY),
+    ...Array.from({ length: 8 * 24 }, (_, k) =>
+      s("kappa", "probe_state", ago(HOUR_MS + k * HOUR_MS), UNPROBED),
+    ),
+    // lambda holds exactly half of the 144 samples a day should (72), mu one fewer; both have 3 d of history
+    ...probeRun("lambda", 72, PROBE_INTERVAL, () => HEALTHY),
+    s("lambda", "probe_state", ago(3 * DAY), HEALTHY),
+    ...probeRun("mu", 71, PROBE_INTERVAL, () => HEALTHY),
+    s("mu", "probe_state", ago(3 * DAY), HEALTHY),
+    // theta: a day of healthy samples and one unreachable sample dated half an hour AHEAD of now
+    // (a skewed collector clock the store tolerates up to an hour): it is in no window
+    ...probeRun("theta", 3 * 144, PROBE_INTERVAL, () => HEALTHY),
+    s("theta", "probe_state", new Date(NOW.getTime() + 30 * MIN), UNREACHABLE),
+
     // docker: alpha has measured zero restarts, its dev face three
     s("alpha", "container_restart_count", FRESH, 0, { container_id: "c1", image_revision: SHA_A }),
     s("alpha", "container_started_at_s", FRESH, secs(FRESH) - 90_000, {
@@ -147,6 +172,14 @@ async function seed(): Promise<void> {
       s("alpha@docker", "requests", new Date(`2026-06-01T12:${m}:00Z`), 30),
     ),
     s("alpha@docker", "latency_p95_ms", new Date("2026-06-01T12:29:00Z"), 60),
+    // an observed minute at 07:05, where the upgrades below happened
+    s("alpha@docker", "requests", new Date("2026-06-01T07:05:00Z"), 7),
+    // 5xx: one in H-1, none in the current hour (written for every minute with a request)
+    s("alpha@docker", "errors_5xx", new Date("2026-06-01T11:10:00Z"), 0),
+    s("alpha@docker", "errors_5xx", new Date("2026-06-01T11:20:00Z"), 1),
+    ...[20, 25, 29].map((m) =>
+      s("alpha@docker", "errors_5xx", new Date(`2026-06-01T12:${m}:00Z`), 0),
+    ),
     // WebSocket upgrades, in neither p95 nor the rate
     s("alpha@docker", "ws_upgrades", new Date("2026-06-01T07:05:00Z"), 40),
     s("alpha@docker", "ws_upgrades", new Date("2026-06-01T11:15:00Z"), 2),
@@ -186,6 +219,14 @@ async function seed(): Promise<void> {
     })(),
   ];
   await insertSamples(db, batch);
+  // nu has 31 days of history, which the store's 29-day write horizon would refuse to insert, as
+  // a collector running for a month would have accumulated it: 144 unreachable samples in the middle
+  await sql`
+    INSERT INTO samples (subject, metric, ts, value)
+    SELECT 'nu', 'probe_state', ${FRESH.toISOString()}::timestamptz - k * interval '10 minutes',
+           CASE WHEN k BETWEEN 100 AND 243 THEN 2 ELSE 4 END
+    FROM generate_series(0, 31 * 144 - 1) AS k
+  `;
 }
 
 const allOk: CollectorStatus[] = [
@@ -276,15 +317,66 @@ describe("availability from the probe's state history", () => {
     expect(JSON.stringify(r.dev!.availability.d7)).not.toContain("percent");
   });
 
-  test("a sparsely probed day reads its coverage, so 100% does not look like a full day", async () => {
+  test("a sparsely probed day has no percentage, only what was seen", async () => {
     await seed();
     const delta = (await get(allOk, "delta")).prod!.availability;
-    const h24 = value<{ percent: number; coverage: number }>(delta.h24);
-    expect(h24).toMatchObject({ percent: 100, probedSamples: 24, expectedSamples: 144 });
+    const h24 = value<{ result: string; coverage: number }>(delta.h24);
+    expect(h24).toMatchObject({
+      result: "insufficient_coverage",
+      probedSamples: 24,
+      expectedSamples: 144,
+    });
     expect(h24.coverage).toBeCloseTo(24 / 144, 9);
+    expect(JSON.stringify(delta.h24)).not.toContain("percent");
     const d7 = value<{ result: string; daysAvailable: number }>(delta.d7);
     expect(d7.result).toBe("insufficient_history");
     expect(d7.daysAvailable).toBeCloseTo((47 * 3600 + 30) / 86_400, 9);
+  });
+
+  test("three healthy minutes in a week are not 100%: below half coverage there is no percentage", async () => {
+    await seed();
+    const iota = (await get(allOk, "iota")).prod!.availability;
+    for (const w of [iota.h24, iota.d7]) {
+      expect(value(w)).toMatchObject({ result: "insufficient_coverage", probedSamples: 3 });
+      expect(JSON.stringify(w)).not.toContain("percent");
+    }
+    expect(value<{ coverage: number }>(iota.d7).coverage).toBeCloseTo(3 / 1008, 9);
+    // 8 days of history, so d7 is long enough; 30 d is not
+    expect(value(iota.d30)).toMatchObject({ result: "insufficient_history", windowDays: 30 });
+    // seven days unprobed and three healthy minutes: still only 3 probed samples
+    const kappa = (await get(allOk, "kappa")).prod!.availability;
+    expect(value(kappa.d7)).toMatchObject({ result: "insufficient_coverage", probedSamples: 3 });
+  });
+
+  test("the threshold: exactly half is a percentage, one sample fewer is not", async () => {
+    await seed();
+    const at = value<{ result: string; coverage: number; probedSamples: number }>(
+      (await get(allOk, "lambda")).prod!.availability.h24,
+    );
+    expect(at).toMatchObject({ result: "percent", coverage: 0.5, probedSamples: 72 });
+    const under = value((await get(allOk, "mu")).prod!.availability.h24);
+    expect(under).toMatchObject({ result: "insufficient_coverage", probedSamples: 71 });
+  });
+
+  test("30 days: the same rule from raw samples (31 days kept here, 144 of them unreachable)", async () => {
+    await seed();
+    const d30 = value<{ result: string; percent: number; coverage: number; probedSamples: number }>(
+      (await get(allOk, "nu")).prod!.availability.d30,
+    );
+    expect(d30).toMatchObject({
+      result: "percent",
+      probedSamples: 4320,
+      expectedSamples: 4320,
+      coverage: 1,
+    });
+    expect(d30.percent).toBeCloseTo((4176 / 4320) * 100, 9);
+  });
+
+  test("a sample dated in the future is in no window and is not the newest", async () => {
+    await seed();
+    const h24 = (await get(allOk, "theta")).prod!.availability.h24;
+    expect(h24).toMatchObject({ kind: "value", asOf: FRESH.toISOString() });
+    expect(value(h24)).toMatchObject({ result: "percent", percent: 100, probedSamples: 144 });
   });
 
   test("a service that is only ever unprobed is unprobed, never 100% and never healthy", async () => {
@@ -344,15 +436,42 @@ describe("traffic: the 24 h series, gaps and WebSocket upgrades", () => {
       kind: "value",
       value: { perMinute: 30, windowMinutes: 3 },
     });
-    expect(value(t.wsUpgrades)).toEqual({ count: 42, windowHours: 24 });
+    // the count is over the 8 minutes observed (7 h ago, 2 in H-2, 2 in H-1, 3 now) of the 1410
+    // minutes from 13:00 yesterday to 12:30: a lower bound that says so
+    expect(value(t.wsUpgrades)).toEqual({
+      count: 42,
+      windowHours: 24,
+      coveredMinutes: 8,
+      windowMinutes: 1410,
+    });
     // the 40 and 2 upgrades are in neither the p95 nor the rate
     expect(JSON.stringify(t.series24h)).not.toContain('"ms":40');
+  });
+
+  test("5xx per hour and over the window; no traffic is not a 0% rate", async () => {
+    await seed();
+    const t = (await get(allOk, "alpha")).prod!.traffic;
+    const points = value<Array<{ errors5xx: unknown }>>(t.series24h);
+    expect(points[22]!.errors5xx).toEqual({ kind: "value", count: 1 });
+    // an idle hour wrote no errors_5xx: a gap, not a 0
+    expect(points[21]!.errors5xx).toEqual({ kind: "unavailable", reason: "no_samples" });
+    // the current hour had requests and no 5xx: a measured 0
+    expect(points[23]!.errors5xx).toEqual({ kind: "value", count: 0 });
+    // 1 error in 10+20+4+0+0+90+7 = 131 requests
+    const rate = value<{ percent: number; errors: number; requests: number }>(t.errorRate);
+    expect(rate).toMatchObject({ errors: 1, requests: 131, windowHours: 24 });
+    expect(rate.percent).toBeCloseTo(100 / 131, 9);
+    // beta has requests but no errors_5xx samples: not observed, not 0%
+    expect((await get(allOk, "beta")).prod!.traffic.errorRate).toMatchObject({
+      kind: "unavailable",
+      reason: "no_samples",
+    });
   });
 
   test("a service with no router has no traffic in the source, not a zero", async () => {
     await seed();
     const t = (await get(allOk, "delta")).prod!.traffic;
-    for (const r of [t.p95, t.requestRate, t.series24h, t.wsUpgrades]) {
+    for (const r of [t.p95, t.requestRate, t.series24h, t.errorRate, t.wsUpgrades]) {
       expect(r).toMatchObject({ kind: "unavailable", reason: "not_in_source" });
     }
   });
@@ -502,7 +621,7 @@ describe("collector state is shown as it is", () => {
       c.name === "docker"
         ? collectorStatus("docker", {
             run: "unavailable",
-            reason: "secret /var/run/docker.sock detail",
+            reason: "private-detail from the docker source",
           })
         : c.name === "traefik-rollup"
           ? collectorStatus("traefik-rollup", { run: "error" })
@@ -524,7 +643,7 @@ describe("collector state is shown as it is", () => {
     // history is not gated by the latest run, but it is marked stale
     expect(p.availability.h24).toMatchObject({ kind: "value", stale: true });
     expect(p.traffic.series24h).toMatchObject({ kind: "value", stale: true });
-    expect(JSON.stringify(r)).not.toContain("secret");
+    expect(JSON.stringify(r)).not.toContain("private-detail");
   });
 
   test("with every collector failing or missing there is no zero anywhere", async () => {
@@ -549,6 +668,7 @@ describe("no bare 0: a walker over the whole response", () => {
     expect(zeroPaths(await get(allOk, "alpha", "?env=both")).sort()).toEqual([
       "prod.restarts.value.count",
       "prod.traffic.series24h.value[21].requestRate.perMinute",
+      "prod.traffic.series24h.value[23].errors5xx.count",
     ]);
     // beta's router is observed and wrote no WebSocket upgrade, which the collector only writes when
     // there was one: a measured 0.
@@ -564,7 +684,7 @@ describe("no bare 0: a walker over the whole response", () => {
     const r = await get(allOk, "alpha", "?env=both");
     expect(r.people).toMatchObject({ kind: "not_wired", ticket: "SATL-32" });
     const text = JSON.stringify(r);
-    for (const cut of ["route", "errors", "via", "migration", "bindery", "aud"]) {
+    for (const cut of ["route", "via", "migration", "bindery", "aud"]) {
       expect(text.toLowerCase()).not.toContain(`"${cut}"`);
     }
   });
@@ -598,7 +718,7 @@ describe("the route", () => {
     const probes = [
       "nope",
       "alpha-dev", // a dev face is not a service name
-      "..%2F..%2Fetc%2Fpasswd",
+      ["..", "..", "etc", "hosts"].join("%2F"),
       "%27%3B%20DROP%20TABLE%20samples%3B--",
       "__proto__",
       "constructor",
@@ -609,6 +729,20 @@ describe("the route", () => {
       expect(res.status).toBe(404);
       const text = await res.text();
       expect(text).toBe('{"error":"not found"}');
+    }
+    // paths that name no service at all get the same fixed body, not the framework's text
+    for (const path of [
+      "/api/services/",
+      "/api/services//",
+      "/api/services/alpha/extra",
+      "/api/services",
+    ]) {
+      const res = await app.request(path, auth);
+      expect({ path, status: res.status, body: await res.text() }).toEqual({
+        path,
+        status: 404,
+        body: '{"error":"not found"}',
+      });
     }
     // a flood of distinct unknown names builds nothing and caches nothing
     for (let i = 0; i < 200; i++) await app.request(`/api/services/unknown-${i}`, auth);
@@ -658,8 +792,9 @@ describe("the route", () => {
       overview: noOverview,
       services: {
         known: () => true,
+        cache: { size: () => 0, limit: 0 },
         get: async () => {
-          throw new Error("password authentication failed for user");
+          throw new Error("connection to the database host was refused");
         },
       },
       apiToken: TOKEN,
@@ -695,6 +830,18 @@ describe("the cache", () => {
     const second = await services.get("alpha", "prod");
     expect(lists()).toBe(2);
     expect(second.generatedAt).toBe(new Date(NOW.getTime() + SERVICE_CACHE_TTL_MS).toISOString());
+  });
+
+  test("the cache is bounded by the registered services times envs, whatever is asked", async () => {
+    await seed();
+    const { services } = sourceFor(allOk);
+    const names = TARGETS.filter((x) => !x.endsWith("-dev"));
+    expect(services.cache.limit).toBe(names.length * 3);
+    for (const name of names)
+      for (const env of ["prod", "dev", "both"] as const) await services.get(name, env);
+    // unknown names never get here (the route turns them away), and asking twice adds nothing
+    for (const name of names) await services.get(name, "prod");
+    expect(services.cache.size()).toBe(services.cache.limit);
   });
 
   test("only registered services are known, and the cache is sized to them", async () => {

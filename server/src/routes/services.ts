@@ -25,4 +25,7 @@ export function mountServices(app: Hono, services: ServiceSource): void {
       return c.json({ error: "service unavailable" }, 503);
     }
   });
+  // A path under /api/services/ that names no service (`/api/services/`, a trailing slash, a second
+  // segment) gets the same fixed body as an unknown name, not the framework's plain-text 404.
+  app.all("/api/services/*", (c) => c.json({ error: "not found" }, 404));
 }

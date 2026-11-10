@@ -62,6 +62,7 @@ export function collectorStatus(
 /** A service source for tests that are not about the drill-down: it knows nothing and must never be read. */
 export const noServices: ServiceSource = {
   known: () => false,
+  cache: { size: () => 0, limit: 0 },
   get: async () => {
     throw new Error("services not under test");
   },

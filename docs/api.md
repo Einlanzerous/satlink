@@ -132,7 +132,8 @@ number", `stale`, `lastGoodAt`, fixed `reason` classes). `env` is validated as o
 `prod`; junk, repeated or `env[]` is `400`). Errors: `401` from the gate; `404 {"error":"not found"}`
 for a name that is not a registered service (fixed body, the input is never echoed; a dev face such
 as `alpha-dev` is not a name); `503 {"error":"service unavailable"}` for a store failure or a read
-past 8 s, with no cause.
+past 8 s, with no cause. A path under `/api/services/` that names no service (`/api/services/`, a second
+segment) gets the same fixed `404` body.
 
 **Names and caching.** The registered services are the probe's target list with the `-dev` suffix
 stripped (as in "Service identity and the joins"). The name is looked up in that list first, so an
@@ -146,25 +147,38 @@ most one entry per registered service and env (oldest out), a failed build is ne
 - `prod` / `dev`: one block per requested `env` that has a probe target (a service with no `-dev`
   target has no `dev` block, asked for or not). Each block: `target`; `status` and `identity` (version
   and sha exactly as reported, a `v` prefix kept); `availability`; `traffic`; `restarts`; `uptime`.
-- `availability.h24` and `availability.d7`: from raw probe samples (an hourly rollup keeps only min,
-  max and sum of the state codes, which cannot say how many minutes were healthy; raw is kept 30
-  days). `value.result` is `percent` (`percent` = healthy / probed * 100; unhealthy and unreachable
-  count as down; `probedSamples`, `expectedSamples` = window / the probe's interval; `coverage` =
-  probed / expected, at most 1) or `insufficient_history` (`daysAvailable`, `windowDays`: less history
-  exists than the window asks for, so there is no percentage). `unprobed` samples are in neither
-  count: a service that is only unprobed reads `unprobed`, never 100%. History is not gated by the
-  probe's latest run (as the Overview's `series24h`) but is stale when that run failed.
+- `availability.h24`, `.d7` and `.d30`: from raw probe samples (an hourly rollup keeps only min,
+  max and sum of the state codes, which cannot say how many minutes were healthy). Raw is kept 30
+  days (`retention.ts`), exactly the longest window; writes are refused past 29 days, so a series
+  longer than that was only ever kept, never extended, and `d30` reads `insufficient_history` until
+  a collector has run that long. A window read is the primary-key range of one service's two
+  series: measured 13 ms for 43k rows of 6.2M (144 series x 30 days). `value.result` is one of:
+  `percent` (`percent` = healthy / probed * 100; unhealthy and unreachable count as down;
+  `probedSamples`; `expectedSamples` = window / the probe's interval; `coverage` = probed /
+  expected, at most 1); `insufficient_history` (`daysAvailable`, `windowDays`: less history exists
+  than the window asks for); or `insufficient_coverage` (`coverage`, `probedSamples`,
+  `expectedSamples`, no percentage: the history is long enough but probed samples cover less than
+  half of the window, `AVAILABILITY_MIN_COVERAGE`; exactly half is enough). The half is the line
+  between "most of the window was observed" and a few minutes of it: without it, 3 healthy minutes
+  in a week read as 100%. `unprobed` samples are in neither count: a service that is only unprobed
+  reads `unprobed`, never 100%. Samples dated after now are in no window. History is not gated by
+  the probe's latest run (as the Overview's `series24h`) but is stale when that run failed.
 - `traffic`: `p95` and `requestRate` as on the Overview (the last hour of data); `series24h`, 24
   hourly points oldest first, the last the current partial hour, each with `p95` (worst per-minute p95
-  of the hour) and `requestRate` (mean per minute, summed across the service's routers) and `minutes`
-  (samples). An hour with no sample is `{kind: "unavailable", reason: "no_samples"}`, never 0; an idle
-  hour is a measured `perMinute: 0` with a p95 gap. `wsUpgrades` is the 24 h count of WebSocket
-  upgrades, which are in neither p95 nor the rate; the collector writes them only for a minute that
-  had one, so for a router whose requests were observed no sample is a measured `count: 0`.
+  of the hour), `requestRate` (mean per minute, summed across the service's routers), `minutes`
+  (samples) and `errors5xx` (the hour's 5xx count; the collector writes `errors_5xx` only for a
+  minute with a request, so an idle hour is a gap, a busy hour with none a measured 0). An hour with no sample is `{kind: "unavailable", reason: "no_samples"}`, never 0; an idle
+  hour is a measured `perMinute: 0` with a p95 gap. `errorRate` is 5xx over requests for the 24 h
+  (`percent`, `errors`, `requests`): `unavailable` when there were no requests or no `errors_5xx`
+  samples, never 0%. `wsUpgrades` is the 24 h count of WebSocket upgrades, which are in neither p95
+  nor the rate; the collector writes them only for a minute that had one, so for a minute whose
+  requests were observed no sample is none. The count is over the observed minutes only:
+  `coveredMinutes` of `windowMinutes` say how many, so a collector gap makes it a lower bound.
   Raw samples, not rollups, because a rollup of the current hour does not exist yet. `coverage` is
   TRAFFIC_COVERAGE.
 - `restarts` (`{count, scope: "since_recreate"}`) and `uptime` (`{seconds, startedAt}`, to the
-  sample's time) from the Docker collector. A recreate resets Docker's counter, so `0` after a new
+  sample's time) from the Docker collector. A start after the sample that reports it is a skewed clock:
+  `uptime` is `unavailable` / `unrecognised_value`, not 0 s. A recreate resets Docker's counter, so `0` after a new
   container says nothing of earlier ones; the board must say "since recreate".
 - `deploys`: markers for the 24 h, `{reportedAt, basis: "reported_claim"}`, from the ledger's
   `delivery_last_reported_deploy_ts` (the caller-supplied `deployed_at` of a succeeded report, never an

@@ -3,9 +3,10 @@ import type { Latest, Snapshot, TrafficRow } from "../overview/types.js";
 
 /** A target's probe states over the windows, counted from raw samples. */
 export interface ProbeHistory {
-  /** Probe samples per stored state code in the last 24 h and in the last 7 d. */
+  /** Probe samples per stored state code in the last 24 h, 7 d and 30 d. */
   h24: ReadonlyMap<number, number>;
   d7: ReadonlyMap<number, number>;
+  d30: ReadonlyMap<number, number>;
   /** The oldest and newest probe sample ever stored for the target (retention bounds the oldest). */
   oldest: Date;
   newest: Date;

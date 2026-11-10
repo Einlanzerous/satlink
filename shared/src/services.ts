@@ -15,8 +15,21 @@ import type {
   Unprobed,
 } from "./overview";
 
-/** The two availability windows, in the order the response carries them. */
-export const AVAILABILITY_WINDOWS = { h24: { days: 1 }, d7: { days: 7 } } as const;
+/** The availability windows, in the order the response carries them. */
+export const AVAILABILITY_WINDOWS = {
+  h24: { days: 1 },
+  d7: { days: 7 },
+  d30: { days: 30 },
+} as const;
+export type AvailabilityWindow = keyof typeof AVAILABILITY_WINDOWS;
+
+/**
+ * A window whose probed samples cover less than this fraction of what it should hold has no
+ * percentage. Half is the line between "most of the window was observed" and "a few minutes of it
+ * were": below it a figure such as 100% would stand on a sliver and read as a week of uptime.
+ * A coverage of exactly this is enough.
+ */
+export const AVAILABILITY_MIN_COVERAGE = 0.5;
 
 /**
  * Availability over a window from the probe's own state history. `unprobed` samples are neither up
@@ -38,14 +51,21 @@ export type AvailabilityValue =
       result: "insufficient_history";
       daysAvailable: number;
       windowDays: number;
+    }
+  | {
+      /**
+       * The history is long enough but probed samples cover less than AVAILABILITY_MIN_COVERAGE of
+       * the window (gaps, or mostly `unprobed`): there is no percentage, only what was seen.
+       */
+      result: "insufficient_coverage";
+      coverage: number;
+      probedSamples: number;
+      expectedSamples: number;
     };
 
 export type AvailabilityReading = Reading<AvailabilityValue> | Unprobed;
 
-export interface Availability {
-  h24: AvailabilityReading;
-  d7: AvailabilityReading;
-}
+export type Availability = Record<AvailabilityWindow, AvailabilityReading>;
 
 /** One hour of a metric: a value, or a gap (never 0 for "nothing observed"). */
 export type PointReading<T> =
@@ -58,6 +78,11 @@ export interface TrafficPoint {
   p95: PointReading<{ ms: number; minutes: number }>;
   /** Mean requests per minute over the hour's minutes (summed across the service's routers). */
   requestRate: PointReading<{ perMinute: number; minutes: number }>;
+  /**
+   * 5xx responses in the hour. The collector writes `errors_5xx` only for a minute that had a
+   * request, so an hour with none (idle, or a gap) is a gap here, never 0.
+   */
+  errors5xx: PointReading<{ count: number }>;
 }
 
 export interface Traffic {
@@ -66,8 +91,27 @@ export interface Traffic {
   requestRate: Reading<{ perMinute: number; windowMinutes: number }>;
   /** 24 hourly points, oldest first, the last is the current partial hour. */
   series24h: Reading<TrafficPoint[]>;
-  /** WebSocket upgrades over the 24 h: excluded from p95 and the rate, counted here. */
-  wsUpgrades: Reading<{ count: number; windowHours: number }>;
+  /**
+   * 5xx over requests for the 24 h, as a percentage. `unavailable` when there were no requests or
+   * no `errors_5xx` samples: no traffic is not a 0% error rate.
+   */
+  errorRate: Reading<{
+    percent: number;
+    errors: number;
+    requests: number;
+    windowHours: number;
+  }>;
+  /**
+   * WebSocket upgrades over the 24 h: excluded from p95 and the rate, counted here. The count is
+   * over the minutes Traefik was observed (`coveredMinutes` of `windowMinutes`), so a collector gap
+   * makes it a lower bound and says so.
+   */
+  wsUpgrades: Reading<{
+    count: number;
+    windowHours: number;
+    coveredMinutes: number;
+    windowMinutes: number;
+  }>;
   /** Always TRAFFIC_COVERAGE: what the columns count. */
   coverage: string;
 }

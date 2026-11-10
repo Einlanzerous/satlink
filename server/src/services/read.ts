@@ -17,6 +17,7 @@ import type { ProbeHistory, ServiceSnapshot, TrafficHour } from "./types.js";
 // text. Postgres-js hands a raw query's timestamps back as text, so times are epoch milliseconds.
 
 const WINDOW_7D_MS = 7 * DAY_MS;
+const WINDOW_30D_MS = 30 * DAY_MS;
 
 async function readProbeHistory(
   db: Db,
@@ -25,16 +26,27 @@ async function readProbeHistory(
 ): Promise<Map<string, ProbeHistory>> {
   const from24 = new Date(now.getTime() - READ_WINDOW_MS);
   const from7 = new Date(now.getTime() - WINDOW_7D_MS);
+  const from30 = new Date(now.getTime() - WINDOW_30D_MS);
   // Raw samples, not hourly rollups: a probe state is a code, and a rollup keeps only min, max and
-  // sum, which cannot say how many of an hour's minutes were healthy. Raw is kept 30 days, past
-  // the longest window.
-  const counts = await db.execute<{ subject: string; value: number; n24: number; n7: number }>(sql`
+  // sum, which cannot say how many of an hour's minutes were healthy. Raw is kept 30 days
+  // (retention.ts), exactly the longest window; writes are refused past 29 days, so a series older
+  // than that was only ever kept, never extended. One service is at most two series, found by the
+  // primary key (subject, metric, ts), so a 30-day scan is about 86k rows. Samples dated after
+  // `now` (a skewed collector clock, tolerated up to an hour by the store) are in no window.
+  const counts = await db.execute<{
+    subject: string;
+    value: number;
+    n24: number;
+    n7: number;
+    n30: number;
+  }>(sql`
     SELECT subject, value,
            (count(*) FILTER (WHERE ts >= ${iso(from24)}::timestamptz))::int AS n24,
-           count(*)::int AS n7
+           (count(*) FILTER (WHERE ts >= ${iso(from7)}::timestamptz))::int AS n7,
+           count(*)::int AS n30
     FROM samples
     WHERE metric = ${PROBE_METRIC.state} AND subject IN (${list(targets)})
-      AND ts >= ${iso(from7)}::timestamptz AND ts <= ${iso(now)}::timestamptz
+      AND ts >= ${iso(from30)}::timestamptz AND ts <= ${iso(now)}::timestamptz
     GROUP BY subject, value
   `);
   const span = await db.execute<{ subject: string; oldest_ms: number; newest_ms: number }>(sql`
@@ -42,20 +54,24 @@ async function readProbeHistory(
            (extract(epoch FROM max(ts)) * 1000)::float8 AS newest_ms
     FROM samples
     WHERE metric = ${PROBE_METRIC.state} AND subject IN (${list(targets)})
+      AND ts <= ${iso(now)}::timestamptz
     GROUP BY subject
   `);
   const out = new Map<string, ProbeHistory>();
   for (const r of span) {
     const h24 = new Map<number, number>();
     const d7 = new Map<number, number>();
+    const d30 = new Map<number, number>();
     for (const c of counts) {
       if (c.subject !== r.subject) continue;
       if (c.n24 > 0) h24.set(c.value, c.n24);
-      d7.set(c.value, c.n7);
+      if (c.n7 > 0) d7.set(c.value, c.n7);
+      d30.set(c.value, c.n30);
     }
     out.set(r.subject, {
       h24,
       d7,
+      d30,
       oldest: new Date(r.oldest_ms),
       newest: new Date(r.newest_ms),
     });
@@ -85,7 +101,7 @@ async function readTrafficHours(
            (extract(epoch FROM max(ts)) * 1000)::float8 AS last_ms
     FROM samples
     WHERE ts >= ${iso(from)}::timestamptz
-      AND metric IN (${list([METRIC.requests, METRIC.latencyP95Ms, METRIC.wsUpgrades])})
+      AND metric IN (${list([METRIC.requests, METRIC.latencyP95Ms, METRIC.errors5xx, METRIC.wsUpgrades])})
       AND split_part(subject, '@', 1) IN (${list(targets)})
     GROUP BY subject, metric, 3, 1
   `);

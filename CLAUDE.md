@@ -199,10 +199,13 @@ docker build -t satlink .              # add --build-arg VERSION=x.y.z GIT_SHA=<
     take only the registered target names, as bound parameters. The cache (`SERVICE_CACHE_TTL_MS`, 15 s,
     per `(env, name)`) holds at most one entry per registered service and env. (b) Availability counts
     raw probe samples: `percent` is healthy over probed, `unprobed` samples are neither up nor down
-    and only lower `coverage`, and a window with less history than it asks for is the value
-    `insufficient_history` with the days available, never a percentage. (c) Deploy markers and the last
+    and only lower `coverage`, a window with less history than it asks for is the value
+    `insufficient_history` with the days available, and one whose probed samples cover under half
+    of it is `insufficient_coverage`: neither carries a percentage, for 24 h, 7 d and 30 d alike. (c) Deploy markers and the last
     reported deploy are the ledger's reported claims (`basis: reported_claim`), shown only while the
     ledger collector is available; Traefik history (availability, the 24 h series) is not gated by the
-    latest run but is marked stale when the run failed. WebSocket upgrades are never in p95 or the rate.
+    latest run but is marked stale when the run failed. WebSocket upgrades are never in p95 or the rate and are counted over observed minutes. The 5xx rate
+    is `unavailable` without requests, never 0%. A future-dated reported deploy is no marker and no
+    last deploy; a start after its own sample is no uptime.
     `restarts` always says `since_recreate`. The `people` section is `not_wired` (SATL-32); route,
     errors, via, migrations, the Bindery key and Access AUD are cut and must not be added as numbers.

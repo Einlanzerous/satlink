@@ -19,11 +19,13 @@ export interface CoalescedOptions<V> {
  * responsible for only passing keys it has validated: the cache bounds its own size but is not a
  * filter.
  */
-export function coalesced<V>(opts: CoalescedOptions<V>): (key: string) => Promise<V> {
+export function coalesced<V>(
+  opts: CoalescedOptions<V>,
+): ((key: string) => Promise<V>) & { size: () => number } {
   const built = new Map<string, { at: number; value: V }>();
   const inflight = new Map<string, Promise<V>>();
 
-  return async (key) => {
+  const get = async (key: string): Promise<V> => {
     const hit = built.get(key);
     // A clock that moved backwards counts as expired rather than serving a "future" build.
     const age = hit ? clock.now().getTime() - hit.at : Infinity;
@@ -48,4 +50,5 @@ export function coalesced<V>(opts: CoalescedOptions<V>): (key: string) => Promis
     if (result === TIMED_OUT) throw new Error("read timed out");
     return result;
   };
+  return Object.assign(get, { size: () => built.size });
 }

@@ -1,4 +1,6 @@
 import {
+  AVAILABILITY_MIN_COVERAGE,
+  AVAILABILITY_WINDOWS,
   DELIVERY_STATE_CODES,
   DEPLOY_MARKER_BASIS,
   DOCKER_METRIC,
@@ -6,6 +8,7 @@ import {
   TRAFFIC_COVERAGE,
   type Availability,
   type AvailabilityReading,
+  type AvailabilityWindow,
   type Comparison,
   type DeliveryPanel,
   type DeliveryState,
@@ -98,13 +101,13 @@ export function buildService(s: ServiceSnapshot, env: OverviewEnv): ServiceRespo
   const nowHour = hourOf(s.now);
 
   // --- availability --------------------------------------------------------------------------
-  const availabilityOf = (target: string, window: "h24" | "d7"): AvailabilityReading => {
+  const availabilityOf = (target: string, window: AvailabilityWindow): AvailabilityReading => {
     if (!probeHistoryGate.open) return probeHistoryGate.reading;
     const g = probeHistoryGate;
     const history: ProbeHistory | undefined = s.probeHistory.get(target);
     // Nothing stored from a collector that cannot read is its failure, not a service with no history.
     if (!history) return probe.open ? noSamples(g) : probe.reading;
-    const windowDays = window === "h24" ? 1 : 7;
+    const windowDays = AVAILABILITY_WINDOWS[window].days;
     const prov = provenance(g, history.newest, s.now);
     const daysAvailable = (s.now.getTime() - history.oldest.getTime()) / DAY_MS;
     // Less history than the window asks for is said as a value, never as a number that looks full.
@@ -135,15 +138,29 @@ export function buildService(s: ServiceSnapshot, env: OverviewEnv): ServiceRespo
       return unprobed > 0 ? { kind: "unprobed", ...prov } : noSamples(g);
     }
     // Unprobed samples are not up and not down: they stay out of `percent` and show as missing
-    // coverage, so a service probed for a few minutes cannot read as a full window of 100%.
+    // coverage. Coverage below the minimum is no percentage at all: three healthy minutes in a
+    // week would otherwise read as 100%.
     const expectedSamples = Math.round((windowDays * DAY_MS) / g.intervalMs);
+    const coverage = Math.min(1, probed / expectedSamples);
+    if (coverage < AVAILABILITY_MIN_COVERAGE) {
+      return {
+        kind: "value",
+        ...prov,
+        value: {
+          result: "insufficient_coverage",
+          coverage,
+          probedSamples: probed,
+          expectedSamples,
+        },
+      };
+    }
     return {
       kind: "value",
       ...prov,
       value: {
         result: "percent",
         percent: (healthy / probed) * 100,
-        coverage: Math.min(1, probed / expectedSamples),
+        coverage,
         probedSamples: probed,
         expectedSamples,
       },
@@ -158,15 +175,17 @@ export function buildService(s: ServiceSnapshot, env: OverviewEnv): ServiceRespo
       rows.filter((r) => r.metric === metric && r.hourIdx === hourIdx);
 
     let series24h: Traffic["series24h"];
+    let errorRate: Traffic["errorRate"];
     let wsUpgrades: Traffic["wsUpgrades"];
     const observed = rows.filter(
       (r) => r.metric === METRIC.requests || r.metric === METRIC.latencyP95Ms,
     );
-    if (!traefikHistory.open) series24h = wsUpgrades = traefikHistory.reading;
+    if (!traefikHistory.open) series24h = errorRate = wsUpgrades = traefikHistory.reading;
     else if (observed.length === 0) {
-      series24h = wsUpgrades = traefik.open
-        ? noSamples(traefikHistory, "not_in_source")
-        : traefik.reading;
+      series24h =
+        errorRate =
+        wsUpgrades =
+          traefik.open ? noSamples(traefikHistory, "not_in_source") : traefik.reading;
     } else {
       const prov = provenance(
         traefikHistory,
@@ -178,6 +197,7 @@ export function buildService(s: ServiceSnapshot, env: OverviewEnv): ServiceRespo
         const hour = new Date(hourIdx * HOUR_MS).toISOString();
         const p95 = of(METRIC.latencyP95Ms, hourIdx);
         const req = of(METRIC.requests, hourIdx);
+        const errs = of(METRIC.errors5xx, hourIdx);
         return {
           hour,
           p95:
@@ -197,21 +217,48 @@ export function buildService(s: ServiceSnapshot, env: OverviewEnv): ServiceRespo
                   perMinute: req.reduce((a, r) => a + r.sum / r.n, 0),
                   minutes: Math.max(...req.map((r) => r.n)),
                 },
+          errors5xx:
+            errs.length === 0
+              ? { kind: "unavailable", reason: "no_samples" }
+              : { kind: "value", count: errs.reduce((a, r) => a + r.sum, 0) },
         };
       });
       series24h = { kind: "value", ...prov, value: points };
-      // The collector writes `ws_upgrades` only for a minute that had one, so for a router whose
-      // `requests` were observed, no sample means none happened: a measured zero.
+      const total = (metric: string) =>
+        rows.filter((r) => r.metric === metric).reduce((acc, r) => acc + r.sum, 0);
+      const requests = total(METRIC.requests);
+      const errors = total(METRIC.errors5xx);
+      // `errors_5xx` is written for every minute that had a request, so with no request there is
+      // nothing to divide by and with requests but no error samples the rate was not observed:
+      // neither is a 0%.
+      errorRate =
+        requests === 0 || !rows.some((r) => r.metric === METRIC.errors5xx)
+          ? noSamples(traefikHistory)
+          : {
+              kind: "value",
+              ...prov,
+              value: { percent: (errors / requests) * 100, errors, requests, windowHours: HOURS },
+            };
+      // The collector writes `ws_upgrades` only for a minute that had one, so for a minute whose
+      // `requests` were observed, no sample means none happened: a measured zero. Minutes it did
+      // not observe are not counted, so the count says how many it covers.
+      let coveredMinutes = 0;
+      for (let i = 0; i < HOURS; i++) {
+        const req = of(METRIC.requests, nowHour - (HOURS - 1) + i);
+        if (req.length > 0) coveredMinutes += Math.max(...req.map((r) => r.n));
+      }
       wsUpgrades = {
         kind: "value",
         ...prov,
         value: {
-          count: rows.filter((r) => r.metric === METRIC.wsUpgrades).reduce((a, r) => a + r.sum, 0),
+          count: total(METRIC.wsUpgrades),
           windowHours: HOURS,
+          coveredMinutes,
+          windowMinutes: Math.floor((s.now.getTime() - (nowHour - (HOURS - 1)) * HOUR_MS) / 60_000),
         },
       };
     }
-    return { ...current, series24h, wsUpgrades, coverage: TRAFFIC_COVERAGE };
+    return { ...current, series24h, errorRate, wsUpgrades, coverage: TRAFFIC_COVERAGE };
   };
 
   // --- one environment ---------------------------------------------------------------------------
@@ -221,6 +268,7 @@ export function buildService(s: ServiceSnapshot, env: OverviewEnv): ServiceRespo
     const availability: Availability = {
       h24: availabilityOf(target, "h24"),
       d7: availabilityOf(target, "d7"),
+      d30: availabilityOf(target, "d30"),
     };
     return {
       env: blockEnv,
@@ -238,10 +286,15 @@ export function buildService(s: ServiceSnapshot, env: OverviewEnv): ServiceRespo
           scope: "since_recreate",
         }),
       ),
-      uptime: dockerReading(docker, started, s.now, (startedAtS, ts) => ({
-        seconds: Math.max(0, Math.floor(ts.getTime() / 1000 - startedAtS)),
-        startedAt: new Date(startedAtS * 1000).toISOString(),
-      })),
+      // A start after the sample that reports it is a skewed clock: an uptime of 0 would be a
+      // measurement backed by an impossible date, so it is a value this reader cannot interpret.
+      uptime:
+        docker.open && started && started.value * 1000 > started.ts.getTime()
+          ? noSamples(docker, "unrecognised_value")
+          : dockerReading(docker, started, s.now, (startedAtS, ts) => ({
+              seconds: Math.floor(ts.getTime() / 1000 - startedAtS),
+              startedAt: new Date(startedAtS * 1000).toISOString(),
+            })),
     };
   };
 
@@ -280,13 +333,15 @@ export function buildService(s: ServiceSnapshot, env: OverviewEnv): ServiceRespo
         },
   );
 
+  // A reporter's future-dated claim is not a deploy yet, here as in the markers.
+  const lastClaim = claims.filter((d) => d.atMs <= s.now.getTime()).at(-1);
   const lastReportedDeploy = fromLedger<ReportedDeploy>((g) =>
-    !newestClaim
+    !lastClaim
       ? noSamples(g)
       : {
           kind: "value",
-          ...provenance(g, newestClaim.seen, s.now),
-          value: { reportedAt: newestClaim.at, scope: "service", basis: DEPLOY_MARKER_BASIS },
+          ...provenance(g, lastClaim.seen, s.now),
+          value: { reportedAt: lastClaim.at, scope: "service", basis: DEPLOY_MARKER_BASIS },
         },
   );
 

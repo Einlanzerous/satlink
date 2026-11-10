@@ -44,6 +44,7 @@ const history = (daysOld: number, n24: [number, number][], n7: [number, number][
   newest: FRESH,
   h24: new Map(n24),
   d7: new Map(n7),
+  d30: new Map(n7),
 });
 
 describe("buildService availability", () => {
@@ -60,14 +61,14 @@ describe("buildService availability", () => {
             history(
               8,
               [
-                [H, 36],
-                [X, 12],
-                [U, 24],
+                [H, 720],
+                [X, 240],
+                [U, 100],
               ],
               [
-                [H, 36],
-                [X, 12],
-                [U, 24],
+                [H, 720],
+                [X, 240],
+                [U, 100],
               ],
             ),
           ],
@@ -80,11 +81,29 @@ describe("buildService availability", () => {
       value: {
         result: "percent",
         percent: 75,
-        probedSamples: 48,
+        probedSamples: 960,
         expectedSamples: 1440,
-        coverage: 48 / 1440,
+        coverage: 960 / 1440,
       },
     });
+  });
+
+  test("below half coverage there is no percentage; exactly half has one", () => {
+    const at = buildService(
+      snap({ probeHistory: new Map([["alpha", history(8, [[H, 720]], [[H, 720]])]]) }),
+      "prod",
+    );
+    expect(at.prod!.availability.h24).toMatchObject({
+      value: { result: "percent", coverage: 0.5 },
+    });
+    const under = buildService(
+      snap({ probeHistory: new Map([["alpha", history(8, [[H, 719]], [[H, 719]])]]) }),
+      "prod",
+    );
+    expect(under.prod!.availability.h24).toMatchObject({
+      value: { result: "insufficient_coverage", probedSamples: 719, expectedSamples: 1440 },
+    });
+    expect(JSON.stringify(under.prod!.availability.h24)).not.toContain("percent");
   });
 
   test("coverage never exceeds 1", () => {
@@ -104,7 +123,7 @@ describe("buildService availability", () => {
             history(
               8,
               [
-                [H, 1],
+                [H, 800],
                 [99, 9],
               ],
               [[H, 1]],
@@ -114,7 +133,7 @@ describe("buildService availability", () => {
       }),
       "prod",
     );
-    expect(r.prod!.availability.h24).toMatchObject({ value: { percent: 100, probedSamples: 1 } });
+    expect(r.prod!.availability.h24).toMatchObject({ value: { percent: 100, probedSamples: 800 } });
   });
 
   test("a window with only unknown codes has nothing to count", () => {
@@ -180,6 +199,70 @@ describe("buildService sections", () => {
       "prod",
     );
     expect(r.delivery).toMatchObject({ kind: "unavailable", reason: "unrecognised_value" });
+  });
+
+  test("a start after the sample that reports it is a skewed clock, not an uptime of 0", () => {
+    const smp = (metric: string, value: number) =>
+      [
+        latestKey("alpha", metric),
+        { subject: "alpha", metric, ts: FRESH, value, labels: null },
+      ] as const;
+    const skew = buildService(
+      snap({ latest: new Map([smp("container_started_at_s", FRESH.getTime() / 1000 + 600)]) }),
+      "prod",
+    );
+    expect(skew.prod!.uptime).toMatchObject({ kind: "unavailable", reason: "unrecognised_value" });
+    const exact = buildService(
+      snap({ latest: new Map([smp("container_started_at_s", FRESH.getTime() / 1000)]) }),
+      "prod",
+    );
+    expect(exact.prod!.uptime).toMatchObject({ kind: "value", value: { seconds: 0 } });
+  });
+
+  test("a future-dated claim is not the last reported deploy either", () => {
+    const ts = new Date(NOW.getTime() - 60_000);
+    const past = Math.floor(NOW.getTime() / 1000) - 7200;
+    const r = buildService(
+      snap({
+        ledger: {
+          ts,
+          rows: [
+            {
+              subject: "alpha:prod",
+              metric: "delivery_state",
+              value: 1,
+              labels: { service: "alpha", env: "prod" },
+            },
+          ],
+        },
+        reportedDeploys: [
+          { reportedAtS: past, seen: ts },
+          { reportedAtS: Math.floor(NOW.getTime() / 1000) + 3600, seen: ts },
+        ],
+      }),
+      "prod",
+    );
+    expect(r.deploys).toMatchObject({
+      value: { markers: [{ reportedAt: new Date(past * 1000).toISOString() }] },
+    });
+    const only = buildService(
+      snap({
+        ledger: {
+          ts,
+          rows: [
+            {
+              subject: "alpha:prod",
+              metric: "delivery_state",
+              value: 1,
+              labels: { service: "alpha", env: "prod" },
+            },
+          ],
+        },
+        reportedDeploys: [{ reportedAtS: Math.floor(NOW.getTime() / 1000) + 3600, seen: ts }],
+      }),
+      "prod",
+    );
+    expect(only.deploys).toMatchObject({ kind: "value", value: { markers: [] } });
   });
 
   test("a future-dated reported deploy is not a marker, and an impossible date is dropped", () => {
