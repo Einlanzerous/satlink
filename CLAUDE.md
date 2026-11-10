@@ -48,6 +48,7 @@ is SATL-14, secrets fan-out SATL-15).
   tests are vitest + happy-dom (`bun run test:unit` runs them from the root).
 - `shared/` — `@satlink/shared`. Types and constants used by both sides; a
   change here is a two-consumer change.
+- `docs/collectors/probe-docker.md` — the probe and Docker-state collectors (SATL-19).
 - `docs/design.md` — architecture decisions so far. `docs/size-budget.md` — store size arithmetic and measurement.
 - `.github/workflows/` — `ci.yml` (`check`, `unit`, `integration`,
   `client-build`) and `release.yml` (release-please).

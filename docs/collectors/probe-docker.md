@@ -1,0 +1,65 @@
+# Probe and Docker-state collectors (SATL-19)
+
+Code: `server/src/collector/collectors/probe-docker/`. Two collectors, `probe` and `docker`, each every
+60 s with a 15 s run deadline, registered by one line in `collector/registry.ts`.
+
+## Probe
+
+`GET <url>` per target with a 3 s timeout, redirects not followed, body capped at 64 KiB. Subject is
+the service name.
+
+| state         | stored as `probe_state` | when                                                                                               |
+| ------------- | ----------------------- | -------------------------------------------------------------------------------------------------- |
+| `unprobed`    | 1                       | target registered with `url: null` (no `/healthz` declared); nothing is requested                  |
+| `unreachable` | 2                       | connect error, timeout, redirect, non-JSON or markup body, JSON without the contract, other status |
+| `unhealthy`   | 3                       | contract body (`status`, `version`, `sha`) with a non-ok status on 200, or any status on 503       |
+| `healthy`     | 4                       | 200, JSON content type, contract body, `status: "ok"`                                              |
+
+The codes live in `shared/` (`PROBE_STATE_CODES`); none is 0 because zero is a claim, and the order
+means nothing. `probe_latency_ms` is written only when an HTTP response arrived (so also for a
+redirect or HTML body, never for a timeout or refusal). Labels on `probe_state`: `version` and `sha`
+exactly as the service sent them (a `v` prefix stays; a `null` sha is simply absent), and `cause` on
+a non-healthy state (`timeout`, `connect-error`, `redirect`, `not-json`, `not-contract`, `status-200`,
+`status-503`, `http-<n>`, `body-too-large`).
+
+### Target list
+
+`targets.json` is generated: `bun server/src/collector/collectors/probe-docker/derive-targets.ts`
+reads `~/construct-server/docker-compose.yml` and `docker-compose.dev.yml` (the dev variants exist
+there as `*-dev` services). A service is a target when its image's repo is in
+`server/src/practices/repos.json` (first-party, the same list as the practices board) and it is not
+a one-shot (`restart: "no"`). The URL is `http://<service>:<port>/healthz`, where the port is the one
+the service's own compose healthcheck dials for exactly `/healthz` (a wget URL or the bash `/dev/tcp`
+form). Everything else, including a healthcheck on `/readyz`, `/api/health` or `/`, is `url: null`:
+registered and `unprobed`, because compose does not show it serves the contract. `hostPort` is the
+host-published port for that container port (null if none) and is read only by `evidence.ts`.
+Review the diff when regenerating: a service that adds a `/healthz` healthcheck moves to probed.
+
+`PROBE_TARGETS` (JSON array of `{name, url|null}`) replaces the list. Malformed or empty is
+`unavailable` with a reason, not a boot failure.
+
+## Docker
+
+Reads `GET /containers/json?all=true` and `GET /containers/{id}/json` and nothing else (the path is
+checked against an allowlist before any request; ids must be hex). `DOCKER_API_BASE` is a socket path,
+`unix://` path, or the http URL of a GET-only socket proxy (SATL-16 recommends one; direct socket
+access is not assumed). Unset, malformed or unreadable is `unavailable` with a reason and no samples.
+
+An inspect body contains every environment variable of the container, secrets included. `extractContainer`
+keeps six fields (name, id, `org.opencontainers.image.revision` label, `State.StartedAt`,
+`RestartCount`, `State.Health.Status`) and the body is garbage after that; JSON parse errors are
+replaced by a fixed message because a parser's text can quote the input. A test feeds a fixture with
+fake secrets and asserts they appear in no sample, label, reason or log.
+
+Subject is the container name. Samples: `container_started_at_s` (Unix seconds), `container_restart_count`,
+`container_health` (`DOCKER_HEALTH_CODES`: none 1, starting 2, healthy 3, unhealthy 4; `none` is a
+container with no healthcheck). Every sample is labelled with `container_id` (and `image_revision`
+when present). Compose recreating a container resets the restart count, so a count that
+fell under a new `container_id` is a recreate, and a `0` under a new id says nothing about earlier runs of the old container. A field Docker did not give (never-started container, non-integer count) gets no
+sample. If no container yields any sample the run is `unavailable`.
+
+## Real run
+
+`bun server/src/collector/collectors/probe-docker/evidence.ts [socket]` runs each collector once and
+prints counts only. From the host, Docker DNS names do not resolve, so it rewrites each probed target to
+`127.0.0.1:<hostPort>` and counts the targets with no published port as not probable.

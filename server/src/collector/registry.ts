@@ -1,6 +1,7 @@
 import type { Env } from "../env";
 import type { Db } from "../store/types";
 import type { Collector } from "./types";
+import { createProbeDockerCollectors } from "./collectors/probe-docker/index";
 
 export interface CollectorDeps {
   env: Env;
@@ -17,6 +18,6 @@ export interface CollectorDeps {
  * missing is still registered and reports `unavailable` with that reason, so the
  * gap shows on the dashboard instead of the collector silently not existing.
  */
-export function buildCollectors(_deps: CollectorDeps): Collector[] {
-  return [];
+export function buildCollectors(deps: CollectorDeps): Collector[] {
+  return [...createProbeDockerCollectors(deps)];
 }

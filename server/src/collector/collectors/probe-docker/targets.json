@@ -1,0 +1,147 @@
+[
+  {
+    "name": "aperture-backend",
+    "url": null,
+    "hostPort": null
+  },
+  {
+    "name": "aperture-frontend",
+    "url": null,
+    "hostPort": null
+  },
+  {
+    "name": "plimsoll",
+    "url": "http://plimsoll:4016/healthz",
+    "hostPort": 4016
+  },
+  {
+    "name": "cook_book",
+    "url": null,
+    "hostPort": null
+  },
+  {
+    "name": "argosy",
+    "url": null,
+    "hostPort": null
+  },
+  {
+    "name": "switchyard",
+    "url": "http://switchyard:4002/healthz",
+    "hostPort": null
+  },
+  {
+    "name": "switchyard-frontend",
+    "url": null,
+    "hostPort": null
+  },
+  {
+    "name": "switchyard-mcp",
+    "url": "http://switchyard-mcp:4080/healthz",
+    "hostPort": null
+  },
+  {
+    "name": "centrifuge-backend",
+    "url": "http://centrifuge-backend:8080/healthz",
+    "hostPort": 4003
+  },
+  {
+    "name": "centrifuge-frontend",
+    "url": null,
+    "hostPort": null
+  },
+  {
+    "name": "lyceum",
+    "url": "http://lyceum:4005/healthz",
+    "hostPort": 4005
+  },
+  {
+    "name": "asr",
+    "url": "http://asr:4011/healthz",
+    "hostPort": null
+  },
+  {
+    "name": "chronicle",
+    "url": "http://chronicle:4009/healthz",
+    "hostPort": null
+  },
+  {
+    "name": "purser",
+    "url": "http://purser:4006/healthz",
+    "hostPort": 4006
+  },
+  {
+    "name": "placard",
+    "url": "http://placard:4009/healthz",
+    "hostPort": 4009
+  },
+  {
+    "name": "interlock-web",
+    "url": null,
+    "hostPort": null
+  },
+  {
+    "name": "interlock-worker",
+    "url": null,
+    "hostPort": null
+  },
+  {
+    "name": "amber",
+    "url": null,
+    "hostPort": null
+  },
+  {
+    "name": "drydock-shell",
+    "url": null,
+    "hostPort": null
+  },
+  {
+    "name": "catenary",
+    "url": "http://catenary:4012/healthz",
+    "hostPort": null
+  },
+  {
+    "name": "trestle",
+    "url": "http://trestle:4014/healthz",
+    "hostPort": 4014
+  },
+  {
+    "name": "sextant",
+    "url": null,
+    "hostPort": null
+  },
+  {
+    "name": "eidolon",
+    "url": "http://eidolon:8095/healthz",
+    "hostPort": 8095
+  },
+  {
+    "name": "eidolon-whisper",
+    "url": null,
+    "hostPort": null
+  },
+  {
+    "name": "switchyard-dev",
+    "url": null,
+    "hostPort": null
+  },
+  {
+    "name": "switchyard-frontend-dev",
+    "url": null,
+    "hostPort": null
+  },
+  {
+    "name": "argosy-dev",
+    "url": null,
+    "hostPort": null
+  },
+  {
+    "name": "lyceum-dev",
+    "url": null,
+    "hostPort": null
+  },
+  {
+    "name": "purser-dev",
+    "url": null,
+    "hostPort": null
+  }
+]
