@@ -29,6 +29,26 @@ const Env = z.object({
       message: 'must not be the literal "undefined" or "null"',
     }),
   ),
+  // Host collectors (SATL-20). Paths are as the process sees them: inside the container a
+  // mount that is not bound in would statfs the container filesystem, so these must name
+  // bound paths (docs/collectors/host.md).
+  HOST_DISK_MOUNTS: blankAsDefault(
+    z
+      .string()
+      .default("/mnt/ssd_storage,/data,/")
+      .transform((v) => v.split(",").map((m) => m.trim()))
+      .pipe(
+        z
+          .array(z.string().regex(/^\/\S*$/, "must be an absolute path"))
+          .refine((a) => new Set(a).size === a.length, "must not repeat a mount"),
+      ),
+  ),
+  HOST_ROCM_SMI_BIN: blankAsDefault(z.string().default("rocm-smi")),
+  // Optional, no default: unset leaves rocm-smi as the only GPU source.
+  HOST_APERTURE_URL: blankAsUnset(z.httpUrl()),
+  HOST_BACKUP_STATE_PATH: blankAsDefault(
+    z.string().default("/var/lib/construct-backup/state.json"),
+  ),
   // Optional: a pg_monitor-only role (SATL-23, created in SATL-15). Unset means the Postgres
   // collector reports unavailable. Never the app's own DATABASE_URL credential.
   PG_MONITOR_URL: blankAsUnset(z.url()),
