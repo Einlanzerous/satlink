@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gte, lt, max, sql } from "drizzle-orm";
 import { hourlyRollups } from "../schema";
 import { HOUR_MS, METRIC, weightPairsSql, type Db } from "./types";
 
@@ -139,4 +139,10 @@ export async function requestWeightedP50(
 ): Promise<Array<{ hourStart: Date; requestWeightedP50Ms: number | null }>> {
   const rows = await rollupRange(db, subject, METRIC.latencyP50Ms, from, to);
   return rows.map((r) => ({ hourStart: r.hourStart, requestWeightedP50Ms: r.weightedMean }));
+}
+
+/** The newest hour that has any rollup row, or null: where the scheduler resumes. */
+export async function latestRolledHour(db: Db): Promise<Date | null> {
+  const [row] = await db.select({ h: max(hourlyRollups.hourStart) }).from(hourlyRollups);
+  return row?.h ?? null;
 }

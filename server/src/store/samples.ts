@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lt, max } from "drizzle-orm";
 import { samples } from "../schema";
 import {
   DAY_MS,
@@ -143,4 +143,10 @@ export async function seriesRange(
       ),
     )
     .orderBy(asc(samples.ts));
+}
+
+/** The newest sample timestamp across all series, or null on an empty table. */
+export async function newestSampleTs(db: Db): Promise<Date | null> {
+  const [row] = await db.select({ ts: max(samples.ts) }).from(samples);
+  return row?.ts ?? null;
 }

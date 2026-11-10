@@ -21,6 +21,14 @@ const Env = z.object({
   // honest enough to report, so the rules live in one tested place.
   VERSION: blankAsUnset(z.string()),
   GIT_SHA: blankAsUnset(z.string()),
+  // Optional, no default: unset means every /api request is refused (routes/auth.ts). The
+  // literal "undefined" and "null" are refused at boot: they are what a JS template
+  // interpolation of a missing value produces, and would otherwise be a guessable token.
+  API_TOKEN: blankAsUnset(
+    z.string().refine((v) => !["undefined", "null"].includes(v.trim().toLowerCase()), {
+      message: 'must not be the literal "undefined" or "null"',
+    }),
+  ),
 });
 
 export type Env = z.infer<typeof Env>;
