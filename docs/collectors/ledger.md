@@ -26,14 +26,14 @@ must not cross a network in cleartext), with no query or fragment.
 
 ## Samples
 
-| metric                    | subject       | value                                                     | labels                                                              |
-| ------------------------- | ------------- | --------------------------------------------------------- | ------------------------------------------------------------------- |
-| `delivery_state`          | `service:env` | code from `DELIVERY_STATE_CODES` (`shared/`), never 0     | `service`, `env`, `version`, `sha` (as reported, omitted when null) |
-| `delivery_last_deploy_ts` | service       | epoch s of the newest succeeded _report_                  | `service`; absent when nothing was reported                         |
-| `delivery_releases_ahead` | service       | Switchyard's `drift.releases_ahead`, 0 when none          | `service`; only when dev and prod are both observed                 |
-| `delivery_ahead_since_ts` | service       | epoch s the oldest un-promoted dev version was first seen | `service`; only when ahead                                          |
-| `dev_ahead_of_prod`       | `ledger`      | count of services dev is ahead on                         | `comparable`, `of`                                                  |
-| `delivery_services`       | `ledger`      | non-archived services in the matrix                       | none                                                                |
+| metric                             | subject       | value                                                     | labels                                                              |
+| ---------------------------------- | ------------- | --------------------------------------------------------- | ------------------------------------------------------------------- |
+| `delivery_state`                   | `service:env` | code from `DELIVERY_STATE_CODES` (`shared/`), never 0     | `service`, `env`, `version`, `sha` (as reported, omitted when null) |
+| `delivery_last_reported_deploy_ts` | service       | epoch s of the newest succeeded _report_ (a claim)        | `service`; absent when nothing was reported                         |
+| `delivery_releases_ahead`          | service       | Switchyard's `drift.releases_ahead`, 0 when none          | `service`; only when dev and prod are both observed                 |
+| `delivery_ahead_since_ts`          | service       | epoch s the oldest un-promoted dev version was first seen | `service`; only when ahead                                          |
+| `dev_ahead_of_prod`                | `ledger`      | count of services dev is ahead on                         | `comparable`, `of`                                                  |
+| `delivery_services`                | `ledger`      | services in the matrix                                    | none                                                                |
 
 State precedence per pair: a claim that failed or rolled back, a `running` claim (`in_flight`, or
 `stopped_reporting` once 90 minutes old from ingest, as in Switchyard), `claimed_not_confirmed`,
