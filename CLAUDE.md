@@ -51,6 +51,9 @@ is SATL-14, secrets fan-out SATL-15).
 - `client/` — `@satlink/client`. Vue 3 + Vite, Composition API. `src/styles/tokens.css`
   holds the light and dark tokens (`data-theme` override, else the OS preference);
   tests are vitest + happy-dom (`bun run test:unit` runs them from the root).
+- `client/src/` also holds the Overview board (SATL-29, `docs/ui.md`): `api/` (typed client, interim
+  sessionStorage token), `composables/usePolled.ts`, `components/ReadingView.vue` (every reading kind,
+  exhaustive) and the board parts, `views/OverviewBoard.vue`. `client/dev/` is the synthetic seed and mock API for screenshots (`bun run --cwd client mock`), never bundled; it and the Vite config have their own `tsconfig.node.json` (the only place Bun globals are visible).
 - `shared/` — `@satlink/shared`. Types and constants used by both sides; a
   change here is a two-consumer change.
 - `docs/collectors/probe-docker.md` — the probe and Docker-state collectors (SATL-19).
@@ -179,7 +182,17 @@ docker build -t satlink .              # add --build-arg VERSION=x.y.z GIT_SHA=<
     test names each one. The route reads the store only and sits under `/api` (invariant 11). Builds are coalesced per `env`
     and served for 10 s (`OVERVIEW_CACHE_TTL_MS`, `generatedAt` is the build time); the cache is behind
     the auth gate, keyed by `env` alone, and a failed build is never cached.
-16. **A practices scan is atomic, and a scan with nothing readable is not a scan** (SATL-35). The scan
+16. **The client never draws absence as a value.** Each reading kind is interpreted in one exhaustive
+    place: `ReadingView` (via `describeReading` and `staleAsOf` in `lib/reading.ts`) for `Reading` and
+    `Unprobed`, `DayCells` for `StatusCell`, `trendPoints` for `TrendPoint`, `StatusBanner` for severity and
+    `BoxCard`/`lib/box.ts` for the disk forecast and backup result; each ends in a `never` check or a
+    `Record` over the union, so a new kind is a compile error. `unprobed` is never green, a gap hour is never
+    a good one, a banner whose counts contradict its severity is drawn neutral and "inconsistent", a failed
+    refresh keeps the last good data flagged (never dimmed) and a malformed answer is the "unreadable"
+    state, not a half-drawn board. The interim API token lives in `sessionStorage` only (SATL-16) and is
+    never sent over plain http to a non-local host. PR screenshots come from `client/dev/seed.ts`
+    (synthetic), never a real server: Trestle is public.
+17. **A practices scan is atomic, and a scan with nothing readable is not a scan** (SATL-35). The scan
     row and all its cells are written in one transaction (`practices/store.ts`); nothing reads a
     scan that did not commit. The task is `unavailable` and writes NOTHING without
     `PRACTICES_GITHUB_TOKEN` or when no cell was readable; a partial scan is stored `partial` with
