@@ -95,3 +95,17 @@ docker rm -f size-pg
 ```
 
 Takes about two minutes. Timings vary by machine; sizes do not.
+
+## The practices store (SATL-35)
+
+Measured with `server/test/practices-size.ts`: 21 repos x 8 practices = 168 cells a scan, one scan
+a day for 365 days, the daily retention job and a `vacuum` after each (what autovacuum does; without
+it the dead rows of pruned scans inflate the file and the number measures bloat).
+
+| evidence per cell                            | `practice_cells` (30 scans kept) | `practice_scans` (365 rows) | total    |
+| -------------------------------------------- | -------------------------------- | --------------------------- | -------- |
+| 120 characters (real average is 68, max 133) | 1.29 MiB                         | 104 KiB                     | 1.39 MiB |
+| 300 characters (the enforced maximum)        | 2.25 MiB                         | 104 KiB                     | 2.35 MiB |
+
+Under the 5 MB a year budget at the worst case the schema allows. Cells are a constant window; only
+the scan rows grow, about 290 bytes a day including the index.
