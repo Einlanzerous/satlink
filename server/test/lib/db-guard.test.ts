@@ -71,3 +71,29 @@ test("integration tier refuses when DATABASE_URL_TEST equals DATABASE_URL", asyn
   expect(code).not.toBe(0);
   expect(stderr).toContain("DATABASE_URL_TEST must not equal DATABASE_URL");
 });
+
+test("the guard refuses a _test database on another machine", async () => {
+  const { stderr, code } = await runIntegrationGuard({
+    DATABASE_URL: "postgres://prod-like/satlink",
+    DATABASE_URL_TEST: "postgres://u@db.internal.example:5432/satlink_test",
+  });
+
+  expect(code).not.toBe(0);
+  expect(stderr).toContain("DATABASE_URL_TEST must point at this machine");
+});
+
+test("the guard lets localhost and ::1 through, and a lookalike host is not loopback", async () => {
+  for (const host of ["localhost", "[::1]"]) {
+    const { code } = await runPreloadOnly({
+      DATABASE_URL: "postgres://prod-like/satlink",
+      DATABASE_URL_TEST: `postgres://u@${host}:5432/satlink_test`,
+    });
+    expect(code).toBe(0);
+  }
+  const { code, stderr } = await runPreloadOnly({
+    DATABASE_URL: "postgres://prod-like/satlink",
+    DATABASE_URL_TEST: "postgres://u@localhost.evil.example:5432/satlink_test",
+  });
+  expect(code).not.toBe(0);
+  expect(stderr).toContain("must point at this machine");
+});

@@ -1,9 +1,9 @@
-import type { OverviewEnv, OverviewResponse } from "@satlink/shared";
+import { OVERVIEW_ENVS, type OverviewEnv, type OverviewResponse } from "@satlink/shared";
 import type { CollectorStatusSource } from "../collector/status.js";
 import { parseTargetOverride } from "../collector/collectors/probe-docker/targets.js";
 import defaultTargets from "../collector/collectors/probe-docker/targets.json";
 import type { Env } from "../env.js";
-import { TIMED_OUT, withTimeout } from "../lib/with-timeout.js";
+import { coalesced } from "../lib/coalesced.js";
 import type { Db } from "../store/types.js";
 import { clock } from "../store/types.js";
 import { buildOverview } from "./build.js";
@@ -46,19 +46,12 @@ export interface OverviewDeps {
 export const OVERVIEW_CACHE_TTL_MS = 10_000;
 
 /**
- * Reads the store and the collectors' run status and shapes them (`build.ts`).
- *
- * Concurrent requests for one `env` share one in-flight build, and a finished build is served for
- * the TTL. The cache is keyed by `env` alone and sits behind the `/api` gate (the route is only
- * reached once authenticated), so it never serves across an auth state. A failed or timed-out build
- * is never cached; `withTimeout` cannot cancel the queries, so the slot stays taken until they
- * settle and a hung database costs one build per env, not one per request.
+ * Reads the store and the collectors' run status and shapes them (`build.ts`), through the shared
+ * coalescing cache (`lib/coalesced.ts`). The cache is keyed by `env` alone and sits behind the
+ * `/api` gate (the route is only reached once authenticated), so it never serves across an auth
+ * state; the route validates `env`, so there are three keys at most.
  */
 export function createOverview(deps: OverviewDeps): OverviewSource {
-  const ttl = deps.cacheTtlMs ?? OVERVIEW_CACHE_TTL_MS;
-  const built = new Map<OverviewEnv, { at: number; response: OverviewResponse }>();
-  const inflight = new Map<OverviewEnv, Promise<OverviewResponse>>();
-
   async function build(env: OverviewEnv): Promise<OverviewResponse> {
     const now = clock.now();
     const [list, read] = await Promise.all([
@@ -77,25 +70,11 @@ export function createOverview(deps: OverviewDeps): OverviewSource {
     );
   }
 
-  return async (env) => {
-    const hit = built.get(env);
-    // A clock that moved backwards counts as expired rather than serving a "future" build.
-    const age = hit ? clock.now().getTime() - hit.at : Infinity;
-    if (hit && age >= 0 && age < ttl) return hit.response;
-
-    let work = inflight.get(env);
-    if (!work) {
-      const started = clock.now().getTime();
-      work = build(env)
-        .then((response) => {
-          built.set(env, { at: started, response });
-          return response;
-        })
-        .finally(() => inflight.delete(env));
-      inflight.set(env, work);
-    }
-    const result = await withTimeout(work, READ_TIMEOUT_MS);
-    if (result === TIMED_OUT) throw new Error("overview read timed out");
-    return result;
-  };
+  const cached = coalesced<OverviewResponse>({
+    ttlMs: deps.cacheTtlMs ?? OVERVIEW_CACHE_TTL_MS,
+    timeoutMs: READ_TIMEOUT_MS,
+    maxEntries: OVERVIEW_ENVS.length,
+    build: (key) => build(key as OverviewEnv),
+  });
+  return (env) => cached(env);
 }

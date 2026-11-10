@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createApp } from "../../src/app";
-import { EMPTY_SUMMARY, noCollectors, noOverview, noPractices } from "../support";
+import { EMPTY_SUMMARY, noCollectors, noOverview, noServices, noPractices } from "../support";
 
 const SHA = "08679beff57e82e4749793b73bd7337bfeb796e8";
 
@@ -13,6 +13,7 @@ describe("GET /healthz", () => {
       probeDatabase: async () => true,
       collectors: noCollectors,
       overview: noOverview,
+      services: noServices,
       practices: noPractices,
       apiToken: undefined,
     });
@@ -33,6 +34,7 @@ describe("GET /healthz", () => {
       probeDatabase: async () => false,
       collectors: noCollectors,
       overview: noOverview,
+      services: noServices,
       practices: noPractices,
       apiToken: undefined,
     });
@@ -55,6 +57,7 @@ describe("GET /healthz", () => {
       },
       collectors: noCollectors,
       overview: noOverview,
+      services: noServices,
       practices: noPractices,
       apiToken: undefined,
     });
@@ -70,6 +73,7 @@ describe("GET /healthz", () => {
       probeDatabase: async () => true,
       collectors: noCollectors,
       overview: noOverview,
+      services: noServices,
       practices: noPractices,
       apiToken: undefined,
     }).request("/healthz");
@@ -78,6 +82,7 @@ describe("GET /healthz", () => {
       probeDatabase: async () => false,
       collectors: noCollectors,
       overview: noOverview,
+      services: noServices,
       practices: noPractices,
       apiToken: undefined,
     }).request("/healthz");
@@ -101,6 +106,7 @@ describe("GET /healthz", () => {
       probeDatabase: async () => true,
       collectors: noCollectors,
       overview: noOverview,
+      services: noServices,
       practices: noPractices,
       apiToken: undefined,
     });

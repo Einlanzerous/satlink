@@ -25,6 +25,16 @@ try {
 } catch {
   throw new Error("DATABASE_URL_TEST is not a valid URL.");
 }
+// The name alone proves nothing about WHERE: a foreign server with a *_test database would pass
+// and be truncated. The tests are only ever for a database on this machine.
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const host = new URL(url).hostname;
+if (!LOOPBACK_HOSTS.has(host)) {
+  throw new Error(
+    "DATABASE_URL_TEST must point at this machine (localhost, 127.0.0.1 or ::1), " +
+      `not "${host}".`,
+  );
+}
 if (!/_test$/.test(name)) {
   throw new Error(
     `DATABASE_URL_TEST must name a throwaway database ending in _test (got "${name}").`,

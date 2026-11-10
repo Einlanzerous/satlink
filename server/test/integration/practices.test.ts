@@ -30,7 +30,7 @@ import {
   writeScan,
 } from "../../src/practices/store";
 import { clock } from "../../src/store/types";
-import { collectorStatus, noOverview } from "../support";
+import { collectorStatus, noOverview, noServices } from "../support";
 
 const url = process.env.DATABASE_URL_TEST!;
 const sql = postgres(url, { max: 2 });
@@ -429,6 +429,7 @@ describe("GET /api/practices", () => {
         summary: async () => ({ total: 0, ok: 0, unavailable: 0, error: 0, stale: 0 }),
       },
       overview: noOverview,
+      services: noServices,
       practices: createPractices({
         db,
         collectors: listing(run),
@@ -451,6 +452,7 @@ describe("GET /api/practices", () => {
         summary: async () => ({ total: 0, ok: 0, unavailable: 0, error: 0, stale: 0 }),
       },
       overview: noOverview,
+      services: noServices,
       practices: createPractices({ db, collectors: listing("ok"), cacheTtlMs: 0 }),
       apiToken: undefined,
     });
@@ -632,6 +634,7 @@ describe("GET /api/practices", () => {
         summary: async () => ({ total: 0, ok: 0, unavailable: 0, error: 0, stale: 0 }),
       },
       overview: noOverview,
+      services: noServices,
       practices: async () => {
         throw new Error("password authentication failed for user x");
       },

@@ -19,20 +19,24 @@ import {
   type StatusCounts,
   type StatusReading,
   type TrendPoint,
-  type Unavailable,
 } from "@satlink/shared";
 import { forecastDiskFull } from "../forecast.js";
 import { summarizeAhead, type AheadInput } from "../ledger.js";
-import { METRICS as LEDGER_METRIC } from "../collector/collectors/ledger/matrix.js";
-import { STALE_AFTER_INTERVALS } from "../collector/status.js";
-import { METRIC } from "../store/types.js";
-import { COLLECTOR, gateFor, noSamples, provenance, type Gate } from "./gate.js";
+import { COLLECTOR, gateFor, noSamples, provenance } from "./gate.js";
+import {
+  devChipReading,
+  dockerReading,
+  identityReading,
+  indexLedger,
+  statusReading,
+  trafficReadings,
+  unrecognised,
+} from "./readings.js";
 import {
   attentionRank,
   hourIso,
   hourOf,
   latestKey,
-  routerName,
   splitTarget,
   stateOfCode,
   worstState,
@@ -40,12 +44,10 @@ import {
 } from "./shape.js";
 import type { LatestSample, Snapshot } from "./types.js";
 
-type Open = Extract<Gate, { open: true }>;
 const TREND_POINTS = 10;
 const BAR_CELLS = 24;
 
 const notWired = (ticket: string, note: string): NotWired => ({ kind: "not_wired", ticket, note });
-const unrecognised = (g: Open): Unavailable => noSamples(g, "unrecognised_value");
 
 /**
  * The whole response from one snapshot. Pure: the clock is `snapshot.now`, the store reads are
@@ -102,22 +104,8 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
       return state === "unprobed" ? { hour, kind: "unprobed" } : { hour, kind: "value", state };
     });
 
-  // --- status of one target ------------------------------------------------------------------
-  const statusOf = (target: string): StatusReading => {
-    if (!probe.open) return probe.reading;
-    const smp = sample(target, PROBE_METRIC.state);
-    if (!smp) return noSamples(probe);
-    const state = stateOfCode(smp.value);
-    if (!state) return unrecognised(probe);
-    const prov = provenance(probe, smp.ts, s.now);
-    if (state === "unprobed") return { kind: "unprobed", ...prov };
-    const cause = smp.labels?.cause;
-    return {
-      kind: "value",
-      ...prov,
-      value: { state, cause: typeof cause === "string" ? cause : null },
-    };
-  };
+  const statusOf = (target: string): StatusReading =>
+    statusReading(probe, sample(target, PROBE_METRIC.state), s.now);
 
   // --- selection by env ----------------------------------------------------------------------
   const wanted = env === "both" ? (["prod", "dev"] as const) : ([env] as const);
@@ -222,21 +210,10 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
 
   // --- ledger: dev chip and the dev-ahead KPI ------------------------------------------------
   const ledger = gate(COLLECTOR.ledger);
-  const ledgerServices = new Set<string>();
-  const ahead = new Map<string, number>();
-  const aheadSince = new Map<string, number>();
-  const devVersion = new Map<string, string | null>();
-  for (const r of s.ledger?.rows ?? []) {
-    const service =
-      typeof r.labels?.service === "string" ? r.labels.service : r.subject.split(":")[0]!;
-    if (r.metric === LEDGER_METRIC.state) {
-      ledgerServices.add(service);
-      if (r.labels?.env === "dev") {
-        devVersion.set(service, typeof r.labels.version === "string" ? r.labels.version : null);
-      }
-    } else if (r.metric === LEDGER_METRIC.releasesAhead) ahead.set(r.subject, r.value);
-    else if (r.metric === LEDGER_METRIC.aheadSinceTs) aheadSince.set(r.subject, r.value);
-  }
+  const idx = indexLedger(s.ledger);
+  const ledgerServices = idx.services;
+  const ahead = idx.ahead;
+  const aheadSince = idx.aheadSince;
 
   let devAhead: OverviewKpis["devAhead"];
   if (!ledger.open) devAhead = ledger.reading;
@@ -257,113 +234,25 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
     };
   }
 
-  const devChipOf = (service: string): Reading<DevChip> => {
-    if (!ledger.open) return ledger.reading;
-    if (!s.ledger) return noSamples(ledger);
-    if (!ledgerServices.has(service)) return noSamples(ledger, "not_in_source");
-    const n = ahead.get(service);
-    if (n === undefined) return noSamples(ledger, "not_comparable");
-    const since = aheadSince.get(service);
-    return {
-      kind: "value",
-      ...provenance(ledger, s.ledger.ts, s.now),
-      value: {
-        releasesAhead: n,
-        devVersion: devVersion.get(service) ?? null,
-        aheadSince: since === undefined ? null : new Date(since * 1000).toISOString(),
-      },
-    };
-  };
+  const devChipOf = (service: string): Reading<DevChip> =>
+    devChipReading(ledger, s.ledger, idx, service, s.now);
 
   // --- per-service blocks --------------------------------------------------------------------
   const docker = gate(COLLECTOR.docker);
   const traefik = gate(COLLECTOR.traefik);
 
-  const dockerReading = <T>(target: string, metric: string, map: (v: number) => T): Reading<T> => {
-    if (!docker.open) return docker.reading;
-    const smp = sample(target, metric);
-    if (!smp) return noSamples(docker, "not_in_source");
-    return { kind: "value", ...provenance(docker, smp.ts, s.now), value: map(smp.value) };
-  };
-
-  const trafficOf = (target: string) => {
-    const rows = s.traffic.filter((r) => routerName(r.subject) === target);
-    // A router that is gone or renamed keeps its last hour for up to a day. While any router of the
-    // service is current, a silent one must not add its old rate or p95 into a reading that says
-    // fresh; when none is current, all are kept and the reading is stale from the newest.
-    const bound = traefik.open ? STALE_AFTER_INTERVALS * traefik.intervalMs : 0;
-    const current = (metric: string) => {
-      const all = rows.filter((r) => r.metric === metric);
-      const live = all.filter((r) => s.now.getTime() - r.last.getTime() <= bound);
-      return live.length > 0 ? live : all;
-    };
-    return {
-      any: rows.length > 0,
-      p95: current(METRIC.latencyP95Ms),
-      requests: current(METRIC.requests),
-    };
-  };
-  const latestOf = (rows: { last: Date }[]) =>
-    new Date(Math.max(...rows.map((r) => r.last.getTime())));
-
   const blockOf = (target: string, blockEnv: "prod" | "dev"): EnvBlock => {
-    const status = statusOf(target);
     const smp = sample(target, PROBE_METRIC.state);
-    const identity: EnvBlock["identity"] = !probe.open
-      ? probe.reading
-      : !smp
-        ? noSamples(probe)
-        : {
-            kind: "value",
-            ...provenance(probe, smp.ts, s.now),
-            value: {
-              version: typeof smp.labels?.version === "string" ? smp.labels.version : null,
-              sha: typeof smp.labels?.sha === "string" ? smp.labels.sha : null,
-            },
-          };
-
-    const t = trafficOf(target);
-    let p95: EnvBlock["p95"];
-    let requestRate: EnvBlock["requestRate"];
-    if (!traefik.open) p95 = requestRate = traefik.reading;
-    else if (!t.any) p95 = requestRate = noSamples(traefik, "not_in_source");
-    else {
-      p95 =
-        t.p95.length === 0
-          ? noSamples(traefik)
-          : {
-              kind: "value",
-              ...provenance(traefik, latestOf(t.p95), s.now),
-              // The worst minute of the hour: percentiles do not compose, so no hourly p95 is claimed.
-              value: {
-                ms: Math.max(...t.p95.map((r) => r.max)),
-                windowMinutes: Math.max(...t.p95.map((r) => r.n)),
-              },
-            };
-      requestRate =
-        t.requests.length === 0
-          ? noSamples(traefik)
-          : {
-              kind: "value",
-              ...provenance(traefik, latestOf(t.requests), s.now),
-              value: {
-                // `requests` is written for every minute of a known router, zeros included, so
-                // the mean over the samples is per minute covered.
-                perMinute: t.requests.reduce((a, r) => a + r.sum / r.n, 0),
-                windowMinutes: Math.max(...t.requests.map((r) => r.n)),
-              },
-            };
-    }
-
+    const { p95, requestRate } = trafficReadings(traefik, s.traffic, target, s.now);
+    const dockerOf = <T>(metric: string, map: (v: number) => T) =>
+      dockerReading(docker, sample(target, metric), s.now, map);
     return {
       env: blockEnv,
       target,
-      status,
-      identity,
-      restarts: dockerReading(target, DOCKER_METRIC.restartCount, (v) => v),
-      startedAt: dockerReading(target, DOCKER_METRIC.startedAtS, (v) =>
-        new Date(v * 1000).toISOString(),
-      ),
+      status: statusOf(target),
+      identity: identityReading(probe, smp, s.now),
+      restarts: dockerOf(DOCKER_METRIC.restartCount, (v) => v),
+      startedAt: dockerOf(DOCKER_METRIC.startedAtS, (v) => new Date(v * 1000).toISOString()),
       p95,
       requestRate,
       coverage: TRAFFIC_COVERAGE,

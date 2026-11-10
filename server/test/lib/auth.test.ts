@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createApp } from "../../src/app";
 import { parseEnv } from "../../src/env";
-import { noCollectors, noOverview, noPractices } from "../support";
+import { noCollectors, noOverview, noServices, noPractices } from "../support";
 
 const identity = { version: "dev", sha: null };
 const app = (apiToken: string | undefined) =>
@@ -10,6 +10,7 @@ const app = (apiToken: string | undefined) =>
     probeDatabase: async () => true,
     collectors: noCollectors,
     overview: noOverview,
+    services: noServices,
     practices: noPractices,
     apiToken,
   });

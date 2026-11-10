@@ -1,0 +1,76 @@
+import { OVERVIEW_ENVS, type OverviewEnv, type ServiceResponse } from "@satlink/shared";
+import type { CollectorStatusSource } from "../collector/status.js";
+import { coalesced } from "../lib/coalesced.js";
+import { splitTarget } from "../overview/shape.js";
+import { clock, type Db } from "../store/types.js";
+import { buildService } from "./build.js";
+import { readServiceSnapshot } from "./read.js";
+
+export interface ServiceSource {
+  /** Whether `name` is a registered service. The route asks first, so an unknown name never reaches the cache or the store. */
+  known(name: string): boolean;
+  /** `name` must be known. */
+  get(name: string, env: OverviewEnv): Promise<ServiceResponse>;
+  /** The cache's current and largest size, for the test that proves it is bounded by the registered list. */
+  cache: { size: () => number; limit: number };
+}
+
+const READ_TIMEOUT_MS = 8_000;
+
+/**
+ * Longer than the Overview's 10 s: the drill-down is opened on purpose and reads a week of probe
+ * history, so a few seconds' staleness costs nothing and a burst of tabs costs one build.
+ * `generatedAt` stays the build time, so a cached response says how old it is.
+ */
+export const SERVICE_CACHE_TTL_MS = 15_000;
+
+export interface ServiceDeps {
+  db: Db;
+  collectors: Pick<CollectorStatusSource, "list">;
+  /** The probe's target list: the registered services are exactly the names in it, `-dev` stripped. */
+  targets: readonly string[];
+  /** How long a built response is served again; a parameter only so tests can move it. */
+  cacheTtlMs?: number;
+}
+
+/**
+ * The drill-down of one service (`build.ts` shapes it). The cache is keyed by (env, name) and holds
+ * at most one entry per registered service and env, so its size is bounded by the target list and
+ * not by what clients ask for: the route turns an unknown name away before it gets here.
+ */
+export function createServices(deps: ServiceDeps): ServiceSource {
+  const faces = new Map<string, { prod?: string; dev?: string }>();
+  for (const target of deps.targets) {
+    const { service, env } = splitTarget(target);
+    faces.set(service, { ...faces.get(service), [env]: target });
+  }
+
+  const limit = faces.size * OVERVIEW_ENVS.length;
+  const cached = coalesced<ServiceResponse>({
+    ttlMs: deps.cacheTtlMs ?? SERVICE_CACHE_TTL_MS,
+    timeoutMs: READ_TIMEOUT_MS,
+    maxEntries: limit,
+    build: async (key) => {
+      // The env names never contain a colon, so the first one splits the key.
+      const cut = key.indexOf(":");
+      const env = key.slice(0, cut) as OverviewEnv;
+      const name = key.slice(cut + 1);
+      const targets = faces.get(name)!;
+      const now = clock.now();
+      const [list, read] = await Promise.all([
+        deps.collectors.list(),
+        readServiceSnapshot(deps.db, now, name, targets),
+      ]);
+      return buildService(
+        { now, statuses: new Map(list.map((c) => [c.name, c])), name, targets, ...read },
+        env,
+      );
+    },
+  });
+
+  return {
+    known: (name) => faces.has(name),
+    get: (name, env) => cached(`${env}:${name}`),
+    cache: { size: cached.size, limit },
+  };
+}
