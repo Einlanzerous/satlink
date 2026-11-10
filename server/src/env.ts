@@ -29,6 +29,13 @@ const Env = z.object({
       message: 'must not be the literal "undefined" or "null"',
     }),
   ),
+  // Optional, no default: the Traefik access log as the server sees it (a read-only mount of
+  // the traefik_access_logs volume in production). Unset means the Traefik collector is
+  // registered but reports unavailable, so the gap shows on the dashboard.
+  TRAEFIK_ACCESS_LOG_PATH: blankAsUnset(z.string()),
+  // Optional, no default: the rotated file. SATL-24 rotates with delaycompress, so the newest
+  // rotation is plain and older ones are .gz. Unset means <path>.1.
+  TRAEFIK_ACCESS_LOG_ROTATED_PATH: blankAsUnset(z.string()),
 });
 
 export type Env = z.infer<typeof Env>;

@@ -42,6 +42,7 @@ is SATL-14, secrets fan-out SATL-15).
   `scan-all.ts` (one scan of `repos.json`, prints counts only; `GITHUB_TOKEN=... bun server/src/practices/scan-all.ts`).
   Persistence is SATL-35. Recorded GitHub responses for the reader tests are in
   `server/test/lib/fixtures/github/`, for the checks in `server/test/lib/fixtures/practices/` (`SOURCES.txt` says what is recorded and what is synthetic).
+- `server/src/collector/collectors/traefik/` — the Traefik access-log rollup (SATL-21); `docs/collectors/traefik.md` is its contract.
 - `Dockerfile`, `.dockerignore` — the server image (multi-stage, Bun).
 - `client/` — `@satlink/client`. Vue 3 + Vite, Composition API. `src/styles/tokens.css`
   holds the light and dark tokens (`data-theme` override, else the OS preference);

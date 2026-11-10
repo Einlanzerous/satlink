@@ -112,3 +112,19 @@ export const hourlyRollups = pgTable(
     check("hourly_rollups_weight_n", sql`coalesce(${t.weightN}, 0) <= ${t.n}`),
   ],
 );
+
+/**
+ * A collector's own bookkeeping, one row per (collector, key): where a log reader stopped,
+ * for instance, so a restart resumes instead of re-reading. Not a sample and never read
+ * by the dashboard; the value is whatever JSON the owning collector wrote.
+ */
+export const collectorState = pgTable(
+  "collector_state",
+  {
+    collector: text("collector").notNull(),
+    key: text("key").notNull(),
+    value: jsonb("value").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.collector, t.key] })],
+);
