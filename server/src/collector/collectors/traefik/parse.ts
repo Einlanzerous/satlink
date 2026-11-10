@@ -3,6 +3,9 @@
  * and wedge the collector on one line. */
 export const MAX_ROUTER_NAME_CHARS = 255;
 
+/** A status-0 request this long is a hijacked (WebSocket) connection, not an abort. */
+export const WEBSOCKET_MIN_MS = 1000;
+
 const TIME_KEY = '"time":"';
 
 /**
@@ -22,7 +25,16 @@ export function quickLineTime(line: string): number | null {
 }
 
 export type ParsedLine =
-  | { kind: "request"; time: number; router: string; ms: number; upgrade: boolean; status: number }
+  | {
+      kind: "request";
+      time: number;
+      router: string;
+      ms: number;
+      status: number;
+      upgrade: boolean;
+      /** Status 0 and too short to be a socket: the client gave up before an answer. */
+      aborted: boolean;
+    }
   // A valid line no router handled (an unmatched 404): nothing to attribute it to.
   | { kind: "unrouted"; time: number }
   | { kind: "oversized_name"; time: number }
@@ -33,10 +45,13 @@ export type ParsedLine =
  * addresses and any `request_*` header field are never read out of the object, so they
  * cannot reach a sample, a label or a log.
  *
- * WebSocket upgrades: Traefik logs a hijacked connection with DownstreamStatus 0 (observed
- * on every Catenary socket in the real log; 101 is what a non-hijacked upgrade response
- * would carry), and its Duration is the connection's lifetime, not a latency. A logged
- * `request_Upgrade: websocket` header (SATL-24 may add it) also marks one.
+ * WebSocket upgrades. A logged `request_Upgrade` header is authoritative when present
+ * (SATL-24 may add it). Without it: status 101, or status 0 lasting at least
+ * WEBSOCKET_MIN_MS. Traefik logs a hijacked connection with status 0, and a hijacked
+ * connection's Duration is its lifetime (the real log: 833 of 852 status-0 lines last over a
+ * minute, all on one router). Status 0 under that threshold is a client that left before
+ * an answer (aborted handshakes): not a WebSocket, so it stays a request, is not a 5xx
+ * and has no latency worth reporting.
  */
 export function parseLine(line: string, quickTime: number | null): ParsedLine {
   let o: unknown;
@@ -64,10 +79,11 @@ export function parseLine(line: string, quickTime: number | null): ParsedLine {
   if (router === undefined || router === null || router === "") return { kind: "unrouted", time };
   if (typeof router !== "string") return { kind: "malformed" };
   if (router.length > MAX_ROUTER_NAME_CHARS) return { kind: "oversized_name", time };
-  const upgradeHeader = r["request_Upgrade"];
+  const ms = duration / 1e6;
+  const header = r["request_Upgrade"];
   const upgrade =
-    status === 101 ||
-    status === 0 ||
-    (typeof upgradeHeader === "string" && upgradeHeader.toLowerCase() === "websocket");
-  return { kind: "request", time, router, ms: duration / 1e6, status, upgrade };
+    typeof header === "string"
+      ? header.toLowerCase() === "websocket"
+      : status === 101 || (status === 0 && ms >= WEBSOCKET_MIN_MS);
+  return { kind: "request", time, router, ms, status, upgrade, aborted: status === 0 && !upgrade };
 }

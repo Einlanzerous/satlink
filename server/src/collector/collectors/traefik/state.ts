@@ -15,7 +15,10 @@ const Position = z.object({
 const State = z.object({
   pos: Position,
   lastCompleteMinute: z.number().int().nullable(),
-  routers: z.array(z.string()),
+  lastLine: z.number().nullable(),
+  routers: z.record(z.string(), z.number()),
+  gaps: z.array(z.object({ from: z.number(), to: z.number().nullable() })),
+  rotated: z.object({ ino: z.number(), size: z.number() }).nullable(),
 });
 
 /** Persistence the collector needs, injectable so the unit tier runs without a database. */
@@ -25,7 +28,9 @@ export interface RollupStore {
   load(): Promise<RollupState | null>;
   save(state: RollupState): Promise<void>;
   /** Did a run of this collector that finished at or after `since` end `ok`? The state is
-   * committed only once the samples it describes are known to be stored. */
+   * committed only once the samples it describes are known to be stored. It proves that SOME
+   * ok run finished after `since`, not that this run's own write landed; with one instance
+   * (no overlap, the scheduler's guarantee) the two are the same run. */
   wroteSince(since: Date): Promise<boolean>;
 }
 

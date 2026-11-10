@@ -30,7 +30,9 @@ export interface TraefikOptions {
  */
 export function traefikCollector(opts: TraefikOptions): Collector {
   const log = opts.log ?? (() => {});
-  let pending: { state: RollupState; at: Date } | null = null;
+  // `wrote` is false for a chunk that advanced without producing samples (nothing but malformed
+  // lines), which has no write to confirm.
+  let pending: { state: RollupState; at: Date; wrote: boolean } | null = null;
   return {
     name: TRAEFIK_COLLECTOR,
     intervalMs: 60_000,
@@ -40,7 +42,7 @@ export function traefikCollector(opts: TraefikOptions): Collector {
       if (!opts.path) return { unavailable: "TRAEFIK_ACCESS_LOG_PATH is not set" };
       let state = await opts.store.load();
       if (pending) {
-        if (await opts.store.wroteSince(pending.at)) {
+        if (!pending.wrote || (await opts.store.wroteSince(pending.at))) {
           await opts.store.save(pending.state);
           state = pending.state;
         }
@@ -70,7 +72,8 @@ export function traefikCollector(opts: TraefikOptions): Collector {
         `read ${s.linesRead} lines, skipped ${s.skippedOlder} older than the horizon, ` +
           `${s.malformed} malformed, ${s.unrouted} unrouted, ${s.late} late, ` +
           `${s.oversizedName} oversized router names, ${s.minutesEmitted} minutes emitted` +
-          `${s.rotatedRead ? ", rotated file read" : ""}${s.rotatedLost ? ", ROTATED FILE LOST" : ""}` +
+          `${s.routerOverflow} dropped for the router cap, ${s.idleGaps} idle gaps` +
+          `${s.rotatedRead ? ", rotated file read" : ""}${s.segmentsLost > 0 ? `, ROTATED FILE LOST (${s.segmentsLost})` : ""}` +
           `${s.atEof ? "" : ", more to read"}`,
       );
       const samples: SampleInput[] = chunk.samples;
@@ -83,8 +86,13 @@ export function traefikCollector(opts: TraefikOptions): Collector {
           value: chunk.lagSeconds,
         });
       }
-      if (samples.length === 0) return { unavailable: "no usable lines in this chunk yet" };
-      pending = { state: chunk.next, at: now };
+      if (samples.length === 0) {
+        // Nothing usable yet, but the lines read are consumed: carry on past them, or a long
+        // run of malformed lines would hold the position for ever.
+        if (s.linesRead > 0) pending = { state: chunk.next, at: now, wrote: false };
+        return { unavailable: "no usable lines in this chunk yet" };
+      }
+      pending = { state: chunk.next, at: now, wrote: true };
       return { samples };
     },
   };
