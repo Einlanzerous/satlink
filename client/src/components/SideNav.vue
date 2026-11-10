@@ -1,0 +1,201 @@
+<script setup lang="ts">
+import { NAV_ITEMS } from "../nav";
+
+const collapsed = defineModel<boolean>("collapsed", { required: true });
+defineProps<{ title: string }>();
+</script>
+
+<template>
+  <nav id="primary-nav" class="sidenav" :class="{ collapsed }" aria-label="Primary">
+    <button
+      type="button"
+      class="toggle"
+      :aria-expanded="!collapsed"
+      aria-controls="primary-nav"
+      aria-label="Navigation"
+      @click="collapsed = !collapsed"
+    >
+      <svg
+        aria-hidden="true"
+        width="18"
+        height="18"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.6"
+        stroke-linecap="round"
+      >
+        <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
+      </svg>
+    </button>
+    <div class="brand">
+      <div class="mark">
+        <svg
+          aria-hidden="true"
+          width="16"
+          height="16"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
+        >
+          <ellipse cx="8" cy="8" rx="6.6" ry="2.7" transform="rotate(-35 8 8)" />
+          <circle cx="8" cy="8" r="1.9" fill="var(--brand-mark-dot)" stroke="none" />
+        </svg>
+      </div>
+      <div class="lbl brand-name">{{ title }}</div>
+    </div>
+    <ul class="items">
+      <li v-for="item in NAV_ITEMS" :key="item.name">
+        <RouterLink :to="item.path" class="item" :title="collapsed ? item.label : undefined">
+          <svg
+            aria-hidden="true"
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path :d="item.icon" />
+          </svg>
+          <span class="lbl">{{ item.label }}</span>
+        </RouterLink>
+      </li>
+    </ul>
+  </nav>
+</template>
+
+<style scoped>
+.sidenav {
+  flex: 0 0 232px;
+  width: 232px;
+  padding: 20px 14px;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.toggle {
+  align-self: flex-end;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-item);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-nav);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.toggle:hover {
+  background: var(--surface-hover);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 8px;
+}
+
+.mark {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--brand-mark-bg);
+  color: var(--brand-mark-fg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.brand-name {
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+
+.items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 9px 10px;
+  border-radius: var(--radius-item);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-nav);
+  text-decoration: none;
+}
+
+.item:hover {
+  background: var(--surface-hover);
+  text-decoration: none;
+}
+
+.item.router-link-exact-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* Collapsed keeps the labels in the accessibility tree: an icon-only link
+   still needs its name. */
+.collapsed {
+  flex-basis: 64px;
+  width: 64px;
+  padding: 20px 8px;
+  align-items: center;
+}
+
+.collapsed .lbl {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.collapsed .item {
+  width: 44px;
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.collapsed .toggle {
+  align-self: center;
+}
+
+/* On a phone the nav is a 64px rail and expanding it floats over the page
+   instead of pushing the content off-screen. */
+@media (max-width: 900px) {
+  .sidenav {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 20;
+  }
+
+  .sidenav:not(.collapsed) {
+    box-shadow: var(--shadow-overlay);
+  }
+}
+</style>

@@ -25,7 +25,9 @@ SATL-15, the store SATL-17).
   database, no env); `test/integration/` is the integration tier (a database).
   `test/db-guard.ts` is preloaded by the integration script only.
 - `Dockerfile`, `.dockerignore` — the server image (multi-stage, Bun).
-- `client/` — `@satlink/client`. Vue 3 + Vite, Composition API.
+- `client/` — `@satlink/client`. Vue 3 + Vite, Composition API. `src/styles/tokens.css`
+  holds the light and dark tokens (`data-theme` override, else the OS preference);
+  tests are vitest + happy-dom (`bun run test:unit` runs them from the root).
 - `shared/` — `@satlink/shared`. Types and constants used by both sides; a
   change here is a two-consumer change.
 - `docs/design.md` — architecture decisions so far.
