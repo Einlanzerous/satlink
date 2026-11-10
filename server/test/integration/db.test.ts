@@ -1,6 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import postgres from "postgres";
 import { createApp } from "../../src/app";
+import { EMPTY_SUMMARY, noCollectors } from "../support";
 import { createDatabase } from "../../src/db";
 import { runMigrations } from "../../src/lib/migrate";
 
@@ -49,10 +50,17 @@ test("/healthz is 200 against the real database", async () => {
   const app = createApp({
     identity: { version: "dev", sha: null },
     probeDatabase: database.ping,
+    collectors: noCollectors,
+    apiToken: undefined,
   });
   const res = await app.request("/healthz");
   expect(res.status).toBe(200);
-  expect(await res.json()).toEqual({ status: "ok", version: "dev", sha: null });
+  expect(await res.json()).toEqual({
+    status: "ok",
+    version: "dev",
+    sha: null,
+    collectors: EMPTY_SUMMARY,
+  });
 });
 
 test("/healthz degrades within the deadline when the database is unreachable", async () => {
@@ -60,6 +68,8 @@ test("/healthz degrades within the deadline when the database is unreachable", a
   const app = createApp({
     identity: { version: "1.2.3", sha: "08679beff57e82e4749793b73bd7337bfeb796e8" },
     probeDatabase: database.ping,
+    collectors: noCollectors,
+    apiToken: undefined,
   });
   const started = Date.now();
   const res = await app.request("/healthz");
@@ -69,6 +79,7 @@ test("/healthz degrades within the deadline when the database is unreachable", a
     status: "degraded",
     version: "1.2.3",
     sha: "08679beff57e82e4749793b73bd7337bfeb796e8",
+    collectors: null,
   });
 });
 

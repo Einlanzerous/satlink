@@ -21,6 +21,8 @@ const Env = z.object({
   // honest enough to report, so the rules live in one tested place.
   VERSION: blankAsUnset(z.string()),
   GIT_SHA: blankAsUnset(z.string()),
+  // Optional, no default: unset means every /api request is refused (routes/auth.ts).
+  API_TOKEN: blankAsUnset(z.string()),
 });
 
 export type Env = z.infer<typeof Env>;

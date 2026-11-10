@@ -1,6 +1,6 @@
 # Satlink design: decisions so far
 
-Status: skeleton plus the store (SATL-12, SATL-13, SATL-17). These are the decisions the repo is built around.
+Status: skeleton, the store and the collector runtime (SATL-12, SATL-13, SATL-17, SATL-18). These are the decisions the repo is built around.
 Each says what was decided and why; later tickets refine, and a change to one
 belongs in the PR that makes it, in this file.
 
@@ -116,6 +116,44 @@ because of five rules, each enforced in code and tested:
   are, rather than reading `max_value` off a p95 series. Size figures and what they
   mean for the budget: `docs/size-budget.md`.
 
+## The collector runtime (SATL-18)
+
+`server/src/collector/`. A `Collector` is `{ name, intervalMs, timeoutMs, collect(ctx) }` and
+returns `{ samples }` or `{ unavailable: reason }`, nothing else. The runtime wraps it as a task
+(`run.ts`): a result with both or neither shape, an empty `samples`, or an `unavailable` without a
+reason is an `error` run that wrote nothing; `insertSamples` refuses non-finite values. So the
+"never zero" rule is structural, not a convention a collector can forget.
+
+**Scheduler.** One timer chain per task. The next tick is scheduled before the run starts, so a
+tick that finds the previous run in flight is counted (`skippedTicks`, in memory, visible in the
+status API) and dropped: queueing behind a hung source would fire a burst of stale reads on
+recovery. Ticks drift by up to +-10% of the interval, and the first run lands within the first
+10%. A run is bounded by `timeoutMs` (collect plus the store write): at the deadline its
+`AbortSignal` fires, the run is recorded `error` with a reason and the slot is freed; whatever the
+abandoned promise later returns is dropped and its rejection is handled. A collector that ignores
+the signal can therefore leave one lingering promise per interval, but cannot stall itself
+forever or take the process down. `stop` clears the timers and waits for in-flight runs up to a
+deadline, then aborts and names the rest. Clock and timers are injected; tests never sleep.
+
+**Maintenance as tasks.** The scheduler contract above is implemented in `maintenance.ts` as two
+tasks on the same machinery, recorded in `collector_runs` like any collector so a stuck job shows
+in the status API. `maintenance:rollup` (every 5 minutes) rolls each hour once
+`H + 1h + max(collector interval + timeout)` has passed, resuming from the newest rolled hour (or
+the write horizon on an empty store) and advancing only after each success; hours touched by
+inserts after their roll are re-rolled from an in-memory set. `maintenance:retention` (daily)
+runs `applyRetention`, rolls every `skippedHours` entry, runs it again, and records `error` if
+hours are still stuck. The set is lost on a crash, which is safe: retention's count check keeps
+that hour's raw and the skipped-hours pass re-rolls it. Hours older than the newest rolled hour
+that were never rolled (a gap) are likewise found by retention, not by the rollup job.
+
+**Run status and the API.** `GET /api/collectors` lists each registered task with its latest run
+(`latestRuns`) and `stale` (no run finished within 2x the interval; a never-run task counts from
+scheduler start). `/healthz` carries only counts (`total, ok, unavailable, error, stale`; `stale`
+overlaps the status counts) and never changes its status for them. The whole `/api` surface sits
+behind one bearer-token middleware that fails closed: no `API_TOKEN` configured means 401 for
+every request. This shared token is a placeholder: how the dashboard is actually reached is
+SATL-16, and that decision replaces the middleware.
+
 ## Collectors never write zero when a source is unreadable
 
 A source that cannot be read produces **no observation**, plus a recorded
@@ -143,7 +181,7 @@ runs with nothing to keep in sync.
 
 ## Health and build identity
 
-`GET /healthz` is the estate's version-reporting contract (PRINCIPLES.md section 4) and is the only route so far. The database probe behind it runs on its own
+`GET /healthz` is the estate's version-reporting contract (PRINCIPLES.md section 4); it also carries the collector summary, which never affects its status. The database probe behind it runs on its own
 reserved connection with a deadline: a pool query against an unreachable server
 queues rather than rejects, and sharing the pool would let busy-but-alive read as
 dead. Sustained probe failure exits the process, because Bun never re-resolves a

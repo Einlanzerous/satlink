@@ -8,15 +8,15 @@ Vue 3 + Vite frontend. Tracked in Switchyard under the **SATL** project.
 Cross-repo standards are in `~/construct-server/PRINCIPLES.md`; this file
 outranks it where they disagree. Architecture decisions are in `docs/design.md`.
 
-**Status: skeleton plus the store.** The server boots, migrates, serves `GET /healthz`,
-ships as a Docker image (SATL-13) and has the sample store (SATL-17). No collectors
-exist yet; later SATL tickets add them (the app shell is SATL-14, secrets fan-out
-SATL-15, the collector runtime SATL-18).
+**Status: skeleton, the store and the collector runtime.** The server boots, migrates, serves `GET /healthz`,
+ships as a Docker image (SATL-13), has the sample store (SATL-17) and the collector runtime
+(SATL-18). No collectors exist yet; later SATL tickets add them through one list (the app shell
+is SATL-14, secrets fan-out SATL-15).
 
 ## Layout
 
 - `server/` — `@satlink/server`. `src/index.ts` is `main` (parse env, migrate,
-  serve, start the watchdog); `src/app.ts` is `createApp(deps)`; `src/routes/`
+  serve, start the watchdog and the scheduler); `src/app.ts` is `createApp(deps)`; `src/routes/`
   holds route modules; `src/db.ts` is the Drizzle/postgres-js factory;
   `src/env.ts` parses the environment; `src/lib/` holds the pure and testable
   parts (blank-env helpers, build identity, `withTimeout`, db watchdog,
@@ -27,6 +27,13 @@ SATL-15, the collector runtime SATL-18).
   `bun run --cwd server db:generate`. `test/lib/` is the unit tier (no
   database, no env); `test/integration/` is the integration tier (a database).
   `test/db-guard.ts` is preloaded by the integration script only.
+- `server/src/collector/` — the collector runtime (SATL-18): `types.ts` (the `Collector`
+  interface), `scheduler.ts` (interval, jitter, timeout, no overlap, injectable timers),
+  `run.ts` (wraps a collector as a task; the never-zero guard), `maintenance.ts` (rollup and
+  retention as tasks, the store's scheduler contract), `status.ts` (run status and staleness),
+  `registry.ts` (**the one registration list**: a collector ticket adds one line to
+  `buildCollectors`). `routes/auth.ts` is the `/api` bearer gate, `routes/collectors.ts` the status
+  route. `test/fake-timers.ts` drives the scheduler's clock in tests.
 - `server/src/practices/` — the practices scanner core (SATL-41): `registry.ts` (the eight
   board columns; Plan and Dispatch are deliberately undefined until SATL-33), `repo-scope.ts`
   and `derive-repos.ts` (the repo list, regenerated with `bun server/src/practices/derive-repos.ts`
@@ -107,7 +114,7 @@ docker build -t satlink .              # add --build-arg VERSION=x.y.z GIT_SHA=<
 5. **No self-hosted runner jobs yet.** CI runs on `ubuntu-latest`. Do not add
    `pr-review.yml` or any `self-hosted` job until the runner is onboarded.
 6. **/healthz is the PRINCIPLES.md section 4 contract** and is unauthenticated:
-   `{status, version, sha}` with the same shape on 200 and 503. `version` is
+   `{status, version, sha}` plus a `collectors` summary (null on 503), the same shape on 200 and 503. `version` is
    bare semver or `dev`; `sha` is 40 hex or `null`, and only ever reported alongside a real release version (a `dev` build reports `null`). Resolution is the pure
    `lib/build-identity.ts`: blank, `latest`, a `v` prefix or anything non-semver
    report `dev`, never a repaired guess. The Dockerfile ARGs have no default (an
@@ -130,5 +137,20 @@ docker build -t satlink .              # add --build-arg VERSION=x.y.z GIT_SHA=<
     proves nothing). Network errors, 5xx, rate limits, 401/403 and a throwing check are
     `unreadable`, as are a redirect, an over-1-MiB body and a non-file at the path. `not_defined` and `not_implemented` are states of their own, not gaps. Every
     read has a deadline and bounded retries.
-11. `release.yml` skips cleanly while `RELEASE_BOT_APP_ID` and
+11. **The `/api` surface fails closed.** One middleware (`routes/auth.ts`) gates every `/api/*`
+    route: no `API_TOKEN` (blank is unset) means 401 for everything; a token must match in
+    constant time. A new route goes under `/api` and inherits it. `/healthz` stays open and carries
+    only a collector summary (counts), and a failing or stale collector never makes it 503: the
+    service is up, the collectors are what is observed. Access design is SATL-16; the shared
+    token is a placeholder.
+12. **One collector never affects another.** The scheduler gives each task its own timer chain,
+    awaits each run in its own try/catch, aborts a run at `timeoutMs` (recorded `error`), never
+    overlaps a task with itself (a busy tick is skipped, not queued) and drops a result that
+    arrives after its abort. A collector returns `{ samples }` (non-empty) or `{ unavailable: reason }`
+    (non-empty reason) and nothing else; anything else is an `error` run that wrote nothing.
+13. **Maintenance obeys the store's scheduler contract** (`collector/maintenance.ts`): roll each
+    hour after `H + 1h + collector interval + timeout`, re-roll touched hours, run retention daily
+    and ALWAYS roll its `skippedHours` before pruning again. Retention that still finds stuck hours
+    after re-rolling is an `error` run, not a quiet ok.
+14. `release.yml` skips cleanly while `RELEASE_BOT_APP_ID` and
     `RELEASE_BOT_PRIVATE_KEY` are absent (Signet fans them out in SATL-15).
