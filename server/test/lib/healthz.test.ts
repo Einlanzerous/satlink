@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createApp } from "../../src/app";
-import { EMPTY_SUMMARY, noCollectors } from "../support";
+import { EMPTY_SUMMARY, noCollectors, noOverview } from "../support";
 
 const SHA = "08679beff57e82e4749793b73bd7337bfeb796e8";
 
@@ -12,6 +12,7 @@ describe("GET /healthz", () => {
       identity: release,
       probeDatabase: async () => true,
       collectors: noCollectors,
+      overview: noOverview,
       apiToken: undefined,
     });
     const res = await app.request("/healthz");
@@ -30,6 +31,7 @@ describe("GET /healthz", () => {
       identity: release,
       probeDatabase: async () => false,
       collectors: noCollectors,
+      overview: noOverview,
       apiToken: undefined,
     });
     const res = await app.request("/healthz");
@@ -50,6 +52,7 @@ describe("GET /healthz", () => {
         throw new Error("boom");
       },
       collectors: noCollectors,
+      overview: noOverview,
       apiToken: undefined,
     });
     const res = await app.request("/healthz");
@@ -63,12 +66,14 @@ describe("GET /healthz", () => {
       identity,
       probeDatabase: async () => true,
       collectors: noCollectors,
+      overview: noOverview,
       apiToken: undefined,
     }).request("/healthz");
     const bad = await createApp({
       identity,
       probeDatabase: async () => false,
       collectors: noCollectors,
+      overview: noOverview,
       apiToken: undefined,
     }).request("/healthz");
     expect(await ok.json()).toEqual({
@@ -90,6 +95,7 @@ describe("GET /healthz", () => {
       identity: release,
       probeDatabase: async () => true,
       collectors: noCollectors,
+      overview: noOverview,
       apiToken: undefined,
     });
     expect((await app.request("/healthz")).status).toBe(200);

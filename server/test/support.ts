@@ -1,4 +1,9 @@
-import type { CollectorStatusSource, CollectorSummary } from "../src/collector/status";
+import type {
+  CollectorStatus,
+  CollectorStatusSource,
+  CollectorSummary,
+} from "../src/collector/status";
+import type { OverviewSource } from "../src/overview/index";
 
 export const EMPTY_SUMMARY: CollectorSummary = {
   total: 0,
@@ -13,3 +18,42 @@ export const noCollectors: CollectorStatusSource = {
   list: async () => [],
   summary: async () => EMPTY_SUMMARY,
 };
+
+/** An overview source for tests that are not about the overview: it must never be reached. */
+export const noOverview: OverviewSource = async () => {
+  throw new Error("overview not under test");
+};
+
+/** A collector's run status as `createCollectorStatus` would report it, for a hand-built overview. */
+export function collectorStatus(
+  name: string,
+  over: {
+    intervalMs?: number;
+    run?: "ok" | "unavailable" | "error" | "never";
+    reason?: string;
+    stale?: boolean;
+    finishedAt?: Date;
+  } = {},
+): CollectorStatus {
+  const run = over.run ?? "ok";
+  const finishedAt = (over.finishedAt ?? new Date("2026-06-01T12:29:30Z")).toISOString();
+  return {
+    name,
+    kind: "collector",
+    intervalMs: over.intervalMs ?? 60_000,
+    lastRun:
+      run === "never"
+        ? null
+        : {
+            status: run,
+            reason: run === "ok" ? null : (over.reason ?? "boom"),
+            samplesWritten: run === "ok" ? 1 : 0,
+            startedAt: finishedAt,
+            finishedAt,
+          },
+    stale: over.stale ?? false,
+    running: false,
+    skippedTicks: 0,
+    lastSkippedAt: null,
+  };
+}

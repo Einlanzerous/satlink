@@ -2,10 +2,13 @@ import { Hono } from "hono";
 import type { CollectorStatusSource } from "./collector/status.js";
 import { bearerAuth } from "./routes/auth.js";
 import { mountCollectors } from "./routes/collectors.js";
+import type { OverviewSource } from "./overview/index.js";
+import { mountOverview } from "./routes/overview.js";
 import { mountHealth, type HealthDeps } from "./routes/health.js";
 
 export type AppDeps = Omit<HealthDeps, "collectors"> & {
   collectors: CollectorStatusSource;
+  overview: OverviewSource;
   /** Blank is already unset here. Unset refuses every /api request. */
   apiToken: string | undefined;
 };
@@ -21,5 +24,6 @@ export function createApp(deps: AppDeps): Hono {
   // One gate for the whole surface, registered before any /api route.
   app.use("/api/*", bearerAuth(deps.apiToken));
   mountCollectors(app, deps.collectors);
+  mountOverview(app, deps.overview);
   return app;
 }

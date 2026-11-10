@@ -5,6 +5,7 @@ import { dbMaintenanceStore, maintenanceTasks, TouchedHours } from "./collector/
 import { buildCollectors } from "./collector/registry.js";
 import { createScheduler } from "./collector/scheduler.js";
 import { createCollectorStatus } from "./collector/status.js";
+import { createOverview, probeTargetNames } from "./overview/index.js";
 import { createDatabase } from "./db.js";
 import { parseEnv } from "./env.js";
 import { resolveBuildIdentity } from "./lib/build-identity.js";
@@ -69,6 +70,12 @@ async function main(): Promise<void> {
     identity,
     probeDatabase: database.ping,
     collectors: status,
+    overview: createOverview({
+      db,
+      collectors: status,
+      targets: probeTargetNames(env),
+      mounts: env.HOST_DISK_MOUNTS,
+    }),
     apiToken: env.API_TOKEN,
   });
 

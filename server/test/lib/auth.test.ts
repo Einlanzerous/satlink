@@ -1,11 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { createApp } from "../../src/app";
 import { parseEnv } from "../../src/env";
-import { noCollectors } from "../support";
+import { noCollectors, noOverview } from "../support";
 
 const identity = { version: "dev", sha: null };
 const app = (apiToken: string | undefined) =>
-  createApp({ identity, probeDatabase: async () => true, collectors: noCollectors, apiToken });
+  createApp({
+    identity,
+    probeDatabase: async () => true,
+    collectors: noCollectors,
+    overview: noOverview,
+    apiToken,
+  });
 const bearer = (t: string) => ({ headers: { authorization: `Bearer ${t}` } });
 
 describe("API_TOKEN env", () => {
