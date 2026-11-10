@@ -24,6 +24,12 @@ SATL-15, the store SATL-17).
   `bun run --cwd server db:generate`. `test/lib/` is the unit tier (no
   database, no env); `test/integration/` is the integration tier (a database).
   `test/db-guard.ts` is preloaded by the integration script only.
+- `server/src/practices/` — the practices scanner core (SATL-41): `registry.ts` (the eight
+  board columns; Plan and Dispatch are deliberately undefined until SATL-33), `repo-scope.ts`
+  and `derive-repos.ts` (the repo list, regenerated with `bun server/src/practices/derive-repos.ts`
+  into the checked-in `repos.json`), `github.ts` (the fail-closed reader), `scan.ts` (one cell).
+  The per-practice checks are SATL-34, persistence SATL-35. Recorded GitHub responses for the
+  tests are in `server/test/lib/fixtures/github/`.
 - `Dockerfile`, `.dockerignore` — the server image (multi-stage, Bun).
 - `client/` — `@satlink/client`. Vue 3 + Vite, Composition API. `src/styles/tokens.css`
   holds the light and dark tokens (`data-theme` override, else the OS preference);
@@ -107,5 +113,10 @@ docker build -t satlink .              # add --build-arg VERSION=x.y.z GIT_SHA=<
    additive on hot tables, a two-PR ladder for destructive change, batched
    backfills, no subquery CHECKs, `CONCURRENTLY` indexes on populated tables
    (which cannot live in a drizzle migration, it runs in a transaction).
-10. `release.yml` skips cleanly while `RELEASE_BOT_APP_ID` and
+10. **Unreadable is never missing.** A practices cell is `missing` only after a 404 from a repo
+    the token was first shown to see (GitHub answers 404 for a repo it hides, so a bare 404
+    proves nothing). Network errors, 5xx, rate limits, 401/403 and a throwing check are
+    `unreadable`, as are a redirect, an over-1-MiB body and a non-file at the path. `not_defined` and `not_implemented` are states of their own, not gaps. Every
+    read has a deadline and bounded retries.
+11. `release.yml` skips cleanly while `RELEASE_BOT_APP_ID` and
     `RELEASE_BOT_PRIVATE_KEY` are absent (Signet fans them out in SATL-15).

@@ -1,0 +1,272 @@
+{
+  "sources": {
+    "compose": "~/construct-server/docker-compose.yml",
+    "projects": "~/projects"
+  },
+  "excludedPatterns": [
+    "*-wt*",
+    "*-wt-*",
+    "*-pre-rewrite*",
+    "*-archive",
+    "purser-prsr-*",
+    "cs-router-split",
+    "catenary-e6*",
+    "cta-watch-serv-*",
+    "arcus-aokana-unpack"
+  ],
+  "count": 21,
+  "repos": [
+    {
+      "name": "amber",
+      "kind": "service",
+      "derivation": ["compose service amber runs ghcr.io/einlanzerous/amber"],
+      "checkout": "~/projects/amber",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
+    {
+      "name": "aperture",
+      "kind": "service",
+      "derivation": [
+        "compose service aperture-backend runs ghcr.io/einlanzerous/aperture/backend",
+        "compose service aperture-frontend runs ghcr.io/einlanzerous/aperture/frontend"
+      ],
+      "checkout": "~/projects/aperture",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
+    {
+      "name": "argosy",
+      "kind": "service",
+      "derivation": ["compose service argosy runs ghcr.io/einlanzerous/argosy"],
+      "checkout": "~/projects/argosy",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
+    {
+      "name": "catenary",
+      "kind": "service",
+      "derivation": [
+        "compose service catenary runs ghcr.io/einlanzerous/catenary",
+        "compose service catenary-media-init runs ghcr.io/einlanzerous/catenary"
+      ],
+      "checkout": "~/projects/catenary",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
+    {
+      "name": "centrifuge",
+      "kind": "service",
+      "derivation": [
+        "compose service centrifuge-backend runs ghcr.io/einlanzerous/centrifuge/backend",
+        "compose service centrifuge-frontend runs ghcr.io/einlanzerous/centrifuge/frontend"
+      ],
+      "checkout": "~/projects/centrifuge",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
+    {
+      "name": "chronicle",
+      "kind": "service",
+      "derivation": [
+        "compose service asr runs ghcr.io/einlanzerous/estate-asr",
+        "compose service chronicle runs ghcr.io/einlanzerous/chronicle",
+        "compose service eidolon-whisper runs ghcr.io/einlanzerous/estate-asr"
+      ],
+      "checkout": "~/projects/chronicle",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
+    {
+      "name": "construct-server",
+      "kind": "host",
+      "derivation": ["extra: the stack definition itself; no image of its own"],
+      "checkout": null,
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
+    {
+      "name": "cook_book",
+      "kind": "service",
+      "derivation": ["compose service cook_book runs ghcr.io/einlanzerous/cook_book"],
+      "checkout": "~/projects/cook_book",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
+    {
+      "name": "drydock",
+      "kind": "service",
+      "derivation": ["compose service drydock-shell runs ghcr.io/einlanzerous/drydock/shell"],
+      "checkout": "~/projects/drydock",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
+    {
+      "name": "interlock",
+      "kind": "service",
+      "derivation": [
+        "compose service interlock-web runs ghcr.io/einlanzerous/interlock/web",
+        "compose service interlock-worker runs ghcr.io/einlanzerous/interlock/worker"
+      ],
+      "checkout": "~/projects/interlock",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
+    {
+      "name": "lyceum",
+      "kind": "service",
+      "derivation": ["compose service lyceum runs ghcr.io/einlanzerous/lyceum"],
+      "checkout": "~/projects/lyceum",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
+    {
+      "name": "placard",
+      "kind": "service",
+      "derivation": ["compose service placard runs ghcr.io/einlanzerous/placard"],
+      "checkout": "~/projects/placard",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
+    {
+      "name": "plimsoll",
+      "kind": "service",
+      "derivation": ["compose service plimsoll runs ghcr.io/einlanzerous/plimsoll"],
+      "checkout": "~/projects/plimsoll",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
+    {
+      "name": "portfolio",
+      "kind": "site",
+      "derivation": ["extra: a static site deployed outside compose"],
+      "checkout": "~/projects/portfolio",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
+    {
+      "name": "project-eidolon",
+      "kind": "service",
+      "derivation": ["compose service eidolon runs ghcr.io/einlanzerous/project-eidolon"],
+      "checkout": "~/projects/project-eidolon",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
+    {
+      "name": "purser",
+      "kind": "service",
+      "derivation": ["compose service purser runs ghcr.io/einlanzerous/purser"],
+      "checkout": "~/projects/purser",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
+    {
+      "name": "satlink",
+      "kind": "service",
+      "derivation": ["extra: this service; not in compose until it is deployed"],
+      "checkout": "~/projects/satlink",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
+    {
+      "name": "sextant",
+      "kind": "service",
+      "derivation": ["compose service sextant runs ghcr.io/einlanzerous/sextant"],
+      "checkout": "~/projects/sextant",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
+    {
+      "name": "signet",
+      "kind": "host",
+      "derivation": ["extra: a host daemon deployed outside compose"],
+      "checkout": "~/projects/signet",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
+    {
+      "name": "switchyard",
+      "kind": "service",
+      "derivation": [
+        "compose service switchyard runs ghcr.io/einlanzerous/switchyard/backend",
+        "compose service switchyard-frontend runs ghcr.io/einlanzerous/switchyard/frontend",
+        "compose service switchyard-mcp runs ghcr.io/einlanzerous/switchyard/mcp"
+      ],
+      "checkout": "~/projects/switchyard",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
+    {
+      "name": "trestle",
+      "kind": "service",
+      "derivation": ["compose service trestle runs ghcr.io/einlanzerous/trestle"],
+      "checkout": "~/projects/trestle",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    }
+  ],
+  "excluded": [
+    "arcus-aokana-unpack",
+    "argosy-wt-argy-273",
+    "argosy-wt-argy-287",
+    "argosy-wt-argy-289",
+    "argosy-wt-argy-290",
+    "catenary-e6",
+    "catenary-e6-web",
+    "catenary-wt",
+    "construct-server-wt",
+    "cs-router-split",
+    "cta-watch-serv-251",
+    "plimsoll-wt",
+    "purser-prsr-50",
+    "satlink-wt-satl-17",
+    "satlink-wt-satl-41",
+    "sextant-archive",
+    "sextant-pre-rewrite-2026-10-17.bundle",
+    "sextant-wt"
+  ],
+  "unlisted": ["cta-watch", "legislator-lookup-tool-cc"],
+  "localBuilds": ["cf-access-guard"]
+}

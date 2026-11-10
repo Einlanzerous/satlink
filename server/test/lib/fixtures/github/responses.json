@@ -1,0 +1,164 @@
+{
+  "_comment": "Responses captured 2026-11-10 with gh api / curl from api.github.com; headers trimmed to the ones the reader looks at, bodies trimmed to the fields the reader looks at (URLs, including download_url which carries a token on private repos, are dropped). Entries marked synthetic could not be provoked safely and follow GitHub docs.",
+  "file_present": {
+    "source": "recorded",
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ratelimit-remaining": "4790"
+    },
+    "body": {
+      "name": "release-please-config.json",
+      "path": "release-please-config.json",
+      "type": "file",
+      "size": 890,
+      "encoding": "base64",
+      "content": "ewogICIkc2NoZW1hIjogImh0dHBzOi8vcmF3LmdpdGh1YnVzZXJjb250ZW50\nLmNvbS9nb29nbGVhcGlzL3JlbGVhc2UtcGxlYXNlL21haW4vc2NoZW1hcy9j\nb25maWcuanNvbiIsCiAgInJlbGVhc2UtdHlwZSI6ICJzaW1wbGUiLAogICJw\nYWNrYWdlcyI6IHsKICAgICIuIjoge30KICB9LAogICJjaGFuZ2Vsb2ctc2Vj\ndGlvbnMiOiBbCiAgICB7ICJ0eXBlIjogImZlYXQiLCAic2VjdGlvbiI6ICJG\nZWF0dXJlcyIgfSwKICAgIHsgInR5cGUiOiAiZml4IiwgInNlY3Rpb24iOiAi\nQnVnIEZpeGVzIiB9LAogICAgeyAidHlwZSI6ICJwZXJmIiwgInNlY3Rpb24i\nOiAiUGVyZm9ybWFuY2UgSW1wcm92ZW1lbnRzIiB9LAogICAgeyAidHlwZSI6\nICJyZWZhY3RvciIsICJzZWN0aW9uIjogIkNvZGUgUmVmYWN0b3JpbmciIH0s\nCiAgICB7ICJ0eXBlIjogImNob3JlIiwgInNlY3Rpb24iOiAiTWFpbnRlbmFu\nY2UiIH0sCiAgICB7ICJ0eXBlIjogInBvbGlzaCIsICJzZWN0aW9uIjogIlBv\nbGlzaCIgfSwKICAgIHsgInR5cGUiOiAicmV2ZXJ0IiwgInNlY3Rpb24iOiAi\nUmV2ZXJ0cyIgfSwKICAgIHsgInR5cGUiOiAiZG9jcyIsICJzZWN0aW9uIjog\nIkRvY3VtZW50YXRpb24iLCAiaGlkZGVuIjogdHJ1ZSB9LAogICAgeyAidHlw\nZSI6ICJzdHlsZSIsICJzZWN0aW9uIjogIlN0eWxlcyIsICJoaWRkZW4iOiB0\ncnVlIH0sCiAgICB7ICJ0eXBlIjogInRlc3QiLCAic2VjdGlvbiI6ICJUZXN0\ncyIsICJoaWRkZW4iOiB0cnVlIH0sCiAgICB7ICJ0eXBlIjogImJ1aWxkIiwg\nInNlY3Rpb24iOiAiQnVpbGQgU3lzdGVtIiwgImhpZGRlbiI6IHRydWUgfSwK\nICAgIHsgInR5cGUiOiAiY2kiLCAic2VjdGlvbiI6ICJDb250aW51b3VzIElu\ndGVncmF0aW9uIiwgImhpZGRlbiI6IHRydWUgfQogIF0KfQo=\n"
+    }
+  },
+  "file_not_found": {
+    "source": "recorded",
+    "status": 404,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ratelimit-remaining": "4798"
+    },
+    "body": {
+      "message": "Not Found",
+      "documentation_url": "https://docs.github.com/rest/repos/contents#get-repository-content",
+      "status": "404"
+    }
+  },
+  "repo_visible": {
+    "source": "recorded",
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ratelimit-remaining": "4797"
+    },
+    "body": {
+      "archived": false,
+      "default_branch": "main",
+      "full_name": "Einlanzerous/satlink"
+    }
+  },
+  "repo_not_visible": {
+    "source": "recorded: unauthenticated request for a private repo, the same 404 a token without read scope gets",
+    "status": 404,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ratelimit-remaining": "59"
+    },
+    "body": {
+      "message": "Not Found",
+      "documentation_url": "https://docs.github.com/rest/repos/repos#get-a-repository",
+      "status": "404"
+    }
+  },
+  "bad_credentials": {
+    "source": "recorded",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "message": "Bad credentials",
+      "documentation_url": "https://docs.github.com/rest",
+      "status": "401"
+    }
+  },
+  "rate_limited": {
+    "source": "synthetic, per docs.github.com/rest/using-the-rest-api/rate-limits-for-the-rest-api",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ratelimit-remaining": "0",
+      "x-ratelimit-reset": "1794291104"
+    },
+    "body": {
+      "message": "API rate limit exceeded for user ID 1.",
+      "documentation_url": "https://docs.github.com/rest/overview/rate-limits-for-the-rest-api",
+      "status": "403"
+    }
+  },
+  "forbidden": {
+    "source": "synthetic",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ratelimit-remaining": "4000"
+    },
+    "body": {
+      "message": "Resource not accessible by personal access token",
+      "status": "403"
+    }
+  },
+  "server_error": {
+    "source": "synthetic",
+    "status": 502,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "message": "Server Error"
+    }
+  },
+  "directory": {
+    "source": "recorded: a docs directory of a public repo, entries trimmed to two",
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ratelimit-remaining": "4790"
+    },
+    "body": {
+      "name": "docs",
+      "path": "docs",
+      "type": "dir",
+      "size": 0,
+      "entries": [
+        {
+          "name": "architecture.archify.json",
+          "path": "docs/architecture.archify.json",
+          "type": "file",
+          "size": 9631
+        },
+        {
+          "name": "backups.md",
+          "path": "docs/backups.md",
+          "type": "file",
+          "size": 48208
+        }
+      ]
+    }
+  },
+  "symlink": {
+    "source": "synthetic, shape per the contents API docs",
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ratelimit-remaining": "4790"
+    },
+    "body": {
+      "name": "link",
+      "path": "docs/link",
+      "type": "symlink",
+      "target": "../README.md",
+      "size": 12
+    }
+  },
+  "submodule": {
+    "source": "synthetic, shape per the contents API docs",
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ratelimit-remaining": "4790"
+    },
+    "body": {
+      "name": "vendor",
+      "path": "vendor",
+      "type": "submodule",
+      "submodule_git_url": "https://example.invalid/x.git",
+      "size": 0
+    }
+  }
+}
