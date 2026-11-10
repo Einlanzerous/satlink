@@ -1,0 +1,139 @@
+/* Semantic tokens. Light values are the Satlink design's; the dark palette is
+   its own (not an inversion): deeper, slightly blue-tinted surfaces, with chip
+   and accent colours lifted so text keeps contrast on dark grounds.
+   Resolution order: explicit data-theme on <html>, else the OS preference,
+   else light. */
+:root {
+  color-scheme: light;
+
+  --font-sans: "Geist Variable", system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+
+  --bg: #f4f6fa;
+  --surface: #ffffff;
+  --surface-sunken: #f6f8fc;
+  --surface-subtle: #f9fafc;
+  --surface-hover: #eaeef5;
+  --track: #e3e8f1;
+  --border: #dde2ec;
+  --border-strong: #cdd3e0;
+  --border-faint: #eaeef5;
+
+  --text: #0a0d14;
+  --text-nav: #2b303c;
+  --text-muted: #454b5a;
+  --text-faint: #5f6575;
+
+  --accent: #1f4bff;
+  --accent-soft: #e4ebff;
+  --accent-solid-text: #ffffff;
+  --focus-ring: #1f4bff;
+
+  --brand-mark-bg: #0a0d14;
+  --brand-mark-fg: #ffffff;
+  --brand-mark-dot: #ff3b2f;
+
+  --chip-ok-bg: #cff8e5;
+  --chip-ok-fg: #006b4a;
+  --chip-warn-bg: #ffeab0;
+  --chip-warn-fg: #6b3d00;
+  --chip-bad-bg: #ffdde0;
+  --chip-bad-fg: #c2101f;
+  --chip-neutral-bg: #eaeef5;
+  --chip-neutral-fg: #5f6575;
+
+  --banner-bg: #ffeab0;
+  --banner-border: #ffd15c;
+
+  --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.08);
+  --shadow-overlay: 8px 0 32px rgb(20 24 40 / 0.22);
+
+  --radius-card: 14px;
+  --radius-control: 10px;
+  --radius-item: 9px;
+  --radius-chip: 6px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0b0e14;
+    --surface: #121620;
+    --surface-sunken: #161b26;
+    --surface-subtle: #141925;
+    --surface-hover: #1c2230;
+    --track: #232a39;
+    --border: #262d3c;
+    --border-strong: #343d50;
+    --border-faint: #1d2331;
+
+    --text: #e9ecf3;
+    --text-nav: #cfd5e2;
+    --text-muted: #a4acbe;
+    --text-faint: #8e97ab;
+
+    --accent: #7c97ff;
+    --accent-soft: #1b2650;
+    --accent-solid-text: #0b0e14;
+    --focus-ring: #9db1ff;
+
+    --brand-mark-bg: #e9ecf3;
+    --brand-mark-fg: #0b0e14;
+
+    --chip-ok-bg: #0f3a2b;
+    --chip-ok-fg: #6ee7b7;
+    --chip-warn-bg: #3d2e08;
+    --chip-warn-fg: #ffd36b;
+    --chip-bad-bg: #4a1b22;
+    --chip-bad-fg: #ff9aa5;
+    --chip-neutral-bg: #1f2635;
+    --chip-neutral-fg: #a4acbe;
+
+    --banner-bg: #3d2e08;
+    --banner-border: #6b4f0f;
+
+    --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-overlay: 8px 0 32px rgb(0 0 0 / 0.55);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b0e14;
+  --surface: #121620;
+  --surface-sunken: #161b26;
+  --surface-subtle: #141925;
+  --surface-hover: #1c2230;
+  --track: #232a39;
+  --border: #262d3c;
+  --border-strong: #343d50;
+  --border-faint: #1d2331;
+
+  --text: #e9ecf3;
+  --text-nav: #cfd5e2;
+  --text-muted: #a4acbe;
+  --text-faint: #8e97ab;
+
+  --accent: #7c97ff;
+  --accent-soft: #1b2650;
+  --accent-solid-text: #0b0e14;
+  --focus-ring: #9db1ff;
+
+  --brand-mark-bg: #e9ecf3;
+  --brand-mark-fg: #0b0e14;
+
+  --chip-ok-bg: #0f3a2b;
+  --chip-ok-fg: #6ee7b7;
+  --chip-warn-bg: #3d2e08;
+  --chip-warn-fg: #ffd36b;
+  --chip-bad-bg: #4a1b22;
+  --chip-bad-fg: #ff9aa5;
+  --chip-neutral-bg: #1f2635;
+  --chip-neutral-fg: #a4acbe;
+
+  --banner-bg: #3d2e08;
+  --banner-border: #6b4f0f;
+
+  --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-overlay: 8px 0 32px rgb(0 0 0 / 0.55);
+}

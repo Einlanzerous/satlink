@@ -17,7 +17,9 @@ them (`/healthz` is SATL-13, the app shell SATL-14, secrets fan-out SATL-15).
 - `server/` — `@satlink/server`. `src/` is the backend. `test/lib/` is the unit
   tier (no database, no env); `test/integration/` is the integration tier (a
   database). `test/db-guard.ts` is preloaded by the integration script only.
-- `client/` — `@satlink/client`. Vue 3 + Vite, Composition API.
+- `client/` — `@satlink/client`. Vue 3 + Vite, Composition API. `src/styles/tokens.css`
+  holds the light and dark tokens (`data-theme` override, else the OS preference);
+  tests are vitest + happy-dom (`bun run test:unit` runs them from the root).
 - `shared/` — `@satlink/shared`. Types and constants used by both sides; a
   change here is a two-consumer change.
 - `docs/design.md` — architecture decisions so far.
