@@ -4,6 +4,7 @@ import type {
   CollectorSummary,
 } from "../src/collector/status";
 import type { OverviewSource } from "../src/overview/index";
+import type { ServiceSource } from "../src/services/index";
 
 export const EMPTY_SUMMARY: CollectorSummary = {
   total: 0,
@@ -57,3 +58,11 @@ export function collectorStatus(
     lastSkippedAt: null,
   };
 }
+
+/** A service source for tests that are not about the drill-down: it knows nothing and must never be read. */
+export const noServices: ServiceSource = {
+  known: () => false,
+  get: async () => {
+    throw new Error("services not under test");
+  },
+};

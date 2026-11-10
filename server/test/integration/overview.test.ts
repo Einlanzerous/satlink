@@ -9,7 +9,7 @@ import { createOverview, OVERVIEW_CACHE_TTL_MS } from "../../src/overview/index"
 import { rollupHour } from "../../src/store/rollup";
 import { insertSamples, type SampleInput } from "../../src/store/samples";
 import { clock, DAY_MS, HOUR_MS } from "../../src/store/types";
-import { collectorStatus, EMPTY_SUMMARY, noCollectors } from "../support";
+import { collectorStatus, EMPTY_SUMMARY, noCollectors, noServices } from "../support";
 
 const url = process.env.DATABASE_URL_TEST!;
 const sql = postgres(url, { max: 1 });
@@ -153,6 +153,7 @@ function appFor(
     probeDatabase: async () => true,
     collectors,
     overview: createOverview({ db, collectors, targets, mounts: MOUNTS }),
+    services: noServices,
     apiToken: token ?? undefined,
   });
 }
@@ -499,6 +500,7 @@ describe("the route sits behind the fail-closed gate", () => {
       identity: { version: "dev", sha: null },
       probeDatabase: async () => true,
       collectors: { ...noCollectors, summary: async () => EMPTY_SUMMARY },
+      services: noServices,
       overview: async () => {
         throw new Error("password authentication failed for user");
       },

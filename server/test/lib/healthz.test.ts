@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createApp } from "../../src/app";
-import { EMPTY_SUMMARY, noCollectors, noOverview } from "../support";
+import { EMPTY_SUMMARY, noCollectors, noOverview, noServices } from "../support";
 
 const SHA = "08679beff57e82e4749793b73bd7337bfeb796e8";
 
@@ -13,6 +13,7 @@ describe("GET /healthz", () => {
       probeDatabase: async () => true,
       collectors: noCollectors,
       overview: noOverview,
+      services: noServices,
       apiToken: undefined,
     });
     const res = await app.request("/healthz");
@@ -32,6 +33,7 @@ describe("GET /healthz", () => {
       probeDatabase: async () => false,
       collectors: noCollectors,
       overview: noOverview,
+      services: noServices,
       apiToken: undefined,
     });
     const res = await app.request("/healthz");
@@ -53,6 +55,7 @@ describe("GET /healthz", () => {
       },
       collectors: noCollectors,
       overview: noOverview,
+      services: noServices,
       apiToken: undefined,
     });
     const res = await app.request("/healthz");
@@ -67,6 +70,7 @@ describe("GET /healthz", () => {
       probeDatabase: async () => true,
       collectors: noCollectors,
       overview: noOverview,
+      services: noServices,
       apiToken: undefined,
     }).request("/healthz");
     const bad = await createApp({
@@ -74,6 +78,7 @@ describe("GET /healthz", () => {
       probeDatabase: async () => false,
       collectors: noCollectors,
       overview: noOverview,
+      services: noServices,
       apiToken: undefined,
     }).request("/healthz");
     expect(await ok.json()).toEqual({
@@ -96,6 +101,7 @@ describe("GET /healthz", () => {
       probeDatabase: async () => true,
       collectors: noCollectors,
       overview: noOverview,
+      services: noServices,
       apiToken: undefined,
     });
     expect((await app.request("/healthz")).status).toBe(200);

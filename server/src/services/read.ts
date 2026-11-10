@@ -1,0 +1,137 @@
+import { PROBE_METRIC } from "@satlink/shared";
+import { sql } from "drizzle-orm";
+import { METRICS as LEDGER_METRIC } from "../collector/collectors/ledger/matrix.js";
+import {
+  iso,
+  list,
+  readLatest,
+  readLedger,
+  readTraffic,
+  READ_WINDOW_MS,
+} from "../overview/read.js";
+import { DAY_MS, HOUR_MS, METRIC, type Db } from "../store/types.js";
+import type { ProbeHistory, ServiceSnapshot, TrafficHour } from "./types.js";
+
+// Store reads of one service. Every value that reaches SQL is a bound parameter, and the subjects
+// are the probe's own target names (the route only accepts a name from that list), never request
+// text. Postgres-js hands a raw query's timestamps back as text, so times are epoch milliseconds.
+
+const WINDOW_7D_MS = 7 * DAY_MS;
+
+async function readProbeHistory(
+  db: Db,
+  now: Date,
+  targets: readonly string[],
+): Promise<Map<string, ProbeHistory>> {
+  const from24 = new Date(now.getTime() - READ_WINDOW_MS);
+  const from7 = new Date(now.getTime() - WINDOW_7D_MS);
+  // Raw samples, not hourly rollups: a probe state is a code, and a rollup keeps only min, max and
+  // sum, which cannot say how many of an hour's minutes were healthy. Raw is kept 30 days, past
+  // the longest window.
+  const counts = await db.execute<{ subject: string; value: number; n24: number; n7: number }>(sql`
+    SELECT subject, value,
+           (count(*) FILTER (WHERE ts >= ${iso(from24)}::timestamptz))::int AS n24,
+           count(*)::int AS n7
+    FROM samples
+    WHERE metric = ${PROBE_METRIC.state} AND subject IN (${list(targets)})
+      AND ts >= ${iso(from7)}::timestamptz AND ts <= ${iso(now)}::timestamptz
+    GROUP BY subject, value
+  `);
+  const span = await db.execute<{ subject: string; oldest_ms: number; newest_ms: number }>(sql`
+    SELECT subject, (extract(epoch FROM min(ts)) * 1000)::float8 AS oldest_ms,
+           (extract(epoch FROM max(ts)) * 1000)::float8 AS newest_ms
+    FROM samples
+    WHERE metric = ${PROBE_METRIC.state} AND subject IN (${list(targets)})
+    GROUP BY subject
+  `);
+  const out = new Map<string, ProbeHistory>();
+  for (const r of span) {
+    const h24 = new Map<number, number>();
+    const d7 = new Map<number, number>();
+    for (const c of counts) {
+      if (c.subject !== r.subject) continue;
+      if (c.n24 > 0) h24.set(c.value, c.n24);
+      d7.set(c.value, c.n7);
+    }
+    out.set(r.subject, {
+      h24,
+      d7,
+      oldest: new Date(r.oldest_ms),
+      newest: new Date(r.newest_ms),
+    });
+  }
+  return out;
+}
+
+/** Per router, metric and UTC hour over the 24 h: the series' points are built from it. */
+async function readTrafficHours(
+  db: Db,
+  now: Date,
+  targets: readonly string[],
+): Promise<TrafficHour[]> {
+  const from = new Date(Math.floor(now.getTime() / HOUR_MS) * HOUR_MS - 23 * HOUR_MS);
+  const rows = await db.execute<{
+    target: string;
+    metric: string;
+    hour: number;
+    n: number;
+    max: number;
+    sum: number;
+    last_ms: number;
+  }>(sql`
+    SELECT split_part(subject, '@', 1) AS target, metric,
+           floor(extract(epoch FROM ts) / 3600)::float8 AS hour,
+           count(*)::int AS n, max(value) AS max, sum(value) AS sum,
+           (extract(epoch FROM max(ts)) * 1000)::float8 AS last_ms
+    FROM samples
+    WHERE ts >= ${iso(from)}::timestamptz
+      AND metric IN (${list([METRIC.requests, METRIC.latencyP95Ms, METRIC.wsUpgrades])})
+      AND split_part(subject, '@', 1) IN (${list(targets)})
+    GROUP BY subject, metric, 3, 1
+  `);
+  return rows.map((r) => ({
+    target: r.target,
+    metric: r.metric,
+    hourIdx: Number(r.hour),
+    n: r.n,
+    max: r.max,
+    sum: r.sum,
+    last: new Date(r.last_ms),
+  }));
+}
+
+/** The service's reported deploy times (a claim the ledger stores once per run). */
+async function readReportedDeploys(
+  db: Db,
+  now: Date,
+  name: string,
+): Promise<ServiceSnapshot["reportedDeploys"]> {
+  const rows = await db.execute<{ value: number; seen_ms: number }>(sql`
+    SELECT value, (extract(epoch FROM max(ts)) * 1000)::float8 AS seen_ms
+    FROM samples
+    WHERE subject = ${name} AND metric = ${LEDGER_METRIC.lastReportedDeployTs}
+      AND ts >= ${iso(new Date(now.getTime() - READ_WINDOW_MS))}::timestamptz
+    GROUP BY value ORDER BY value
+  `);
+  return rows.map((r) => ({ reportedAtS: r.value, seen: new Date(r.seen_ms) }));
+}
+
+/** Everything one drill-down needs from the store, read concurrently; shaping is `build.ts`. */
+export async function readServiceSnapshot(
+  db: Db,
+  now: Date,
+  name: string,
+  targets: ServiceSnapshot["targets"],
+): Promise<Omit<ServiceSnapshot, "now" | "statuses" | "name" | "targets">> {
+  const names = [targets.prod, targets.dev].filter((t): t is string => t !== undefined);
+  const from = new Date(now.getTime() - READ_WINDOW_MS);
+  const [latest, probeHistory, traffic, trafficHours, ledger, reportedDeploys] = await Promise.all([
+    readLatest(db, from, names),
+    readProbeHistory(db, now, names),
+    readTraffic(db, from, names),
+    readTrafficHours(db, now, names),
+    readLedger(db, from),
+    readReportedDeploys(db, now, name),
+  ]);
+  return { latest, probeHistory, traffic, trafficHours, ledger, reportedDeploys };
+}

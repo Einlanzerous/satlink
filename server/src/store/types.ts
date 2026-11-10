@@ -12,6 +12,8 @@ export const METRIC = {
   requests: "requests",
   latencyP50Ms: "latency_p50_ms",
   latencyP95Ms: "latency_p95_ms",
+  /** WebSocket upgrades per minute; written only for a minute that had one (docs/collectors/traefik.md). */
+  wsUpgrades: "ws_upgrades",
 } as const;
 
 /**
