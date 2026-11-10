@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onErrorCaptured, ref, watch } from "vue";
-import type { ApiError } from "../api/client";
 import { getOverview } from "../api/client";
 import type { OverviewEnv } from "@satlink/shared";
 import BoxCard from "../components/BoxCard.vue";
@@ -11,19 +10,11 @@ import OverviewKpis from "../components/OverviewKpis.vue";
 import ServicesTable from "../components/ServicesTable.vue";
 import StatusBanner from "../components/StatusBanner.vue";
 import { usePolled } from "../composables/usePolled";
+import { ERROR_TEXT } from "../lib/api-errors";
 import { formatClock } from "../lib/format";
 
 const env = ref<OverviewEnv>("prod");
 const { data, error, loading, updatedAt, refresh } = usePolled(() => getOverview(env.value), env);
-
-// Words for the failure, never the raw error. `unauthorized` has its own form.
-const ERROR_TEXT: Record<Exclude<ApiError, "unauthorized">, string> = {
-  server: "The Satlink server reported an error.",
-  network: "The Satlink server could not be reached.",
-  invalid: "The Satlink server sent an answer this board cannot read.",
-  config:
-    "The API address is not allowed: sending the token over plain http to a non-local host would expose it. Use https or a local address (VITE_API_BASE).",
-};
 
 // Belt for the boundary check in api/overview-shape.ts: if a board part still throws while
 // rendering, say the answer is unreadable instead of leaving half a page.
@@ -118,24 +109,6 @@ onBeforeUnmount(() => clearTimeout(recoveredTimer));
   gap: 10px 14px;
 }
 
-.updated {
-  font-size: 13px;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-}
-
-.refresh {
-  min-height: 36px;
-  padding: 0 14px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
 .state p {
   margin: 0;
   color: var(--text-muted);
@@ -151,16 +124,6 @@ onBeforeUnmount(() => clearTimeout(recoveredTimer));
   border-radius: var(--radius-control);
   background: var(--chip-ok-bg);
   color: var(--chip-ok-fg);
-  font-weight: 600;
-  font-size: 13px;
-}
-
-.stale-note {
-  margin: 0;
-  padding: 10px 14px;
-  border-radius: var(--radius-control);
-  background: var(--chip-warn-bg);
-  color: var(--chip-warn-fg);
   font-weight: 600;
   font-size: 13px;
 }

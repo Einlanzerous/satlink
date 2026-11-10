@@ -48,8 +48,8 @@ afterEach(() => {
 });
 
 describe("routes", () => {
-  // The Overview is built (test/OverviewBoard.test.ts); every other board is still a placeholder.
-  for (const item of NAV_ITEMS.filter((i) => i.name !== "overview")) {
+  // The Overview and Practices boards are built (test/OverviewBoard.test.ts, PracticesBoard.test.ts); every other board is still a placeholder.
+  for (const item of NAV_ITEMS.filter((i) => i.name !== "overview" && i.name !== "practices")) {
     test(`${item.label} renders the NotWired placeholder`, async () => {
       const { wrapper } = await mountAt(item.path);
       expect(wrapper.find("h1").text()).toBe(item.label);
