@@ -65,3 +65,41 @@ refused with a visible "API address is not allowed" state and nothing is sent.
 `localStorage`, never in a URL, never logged, and cleared the moment the server answers 401. It is a
 stand-in: delete `src/api/token.ts` and `ConnectForm.vue` when SATL-16 is decided. Anyone who can run
 script in the page can read it, which is why it must not outlive the tab.
+
+# UI: the Service board (SATL-47)
+
+`/services/:name` draws `GET /api/services/{name}?env=` (`docs/api.md`, types in `shared/src/services.ts`).
+It reuses the Overview's pieces (`apiGet`, `usePolled`, `ReadingView`, `StatusChip`, `KpiTile`, `Card`,
+`EnvToggle`, `lib/format.ts`) and adds `api/service-shape.ts` (the boundary check), `lib/service.ts`
+(availability words, hourly series, deploy-marker placement, all `never`-checked), `lib/chart.ts` (the
+polyline geometry `TrendLine` now shares) and `components/service/`. `composables/useBoardFeedback.ts` holds
+what both boards say about a failing read.
+
+- **Reaching it.** Each name in the Overview's services table is a link. The nav "Services" item is
+  unchanged (there is no list page). The name is a router param: it is checked against the shape of a
+  service name before anything is sent (a name that fails is "unknown" with no request), encoded into the
+  path by `getService`, and only ever drawn as text. A 404 is the "unknown service" state with a link back;
+  the server's body is never read or shown.
+- **Availability tiles (24 h, 7 d, 30 d).** A percent only for a `percent` result, truncated rather than
+  rounded up (99.996 reads 99.99), with how much of the window was observed. `insufficient_coverage` shows
+  "N% of the window observed" and no percent; `insufficient_history` shows "N days of history"; `unprobed`
+  is the grey chip. Coverage is rounded down too.
+- **Other tiles.** p95 and request rate (Traefik-routed only, the API's coverage text in the tooltip), error
+  rate (5xx share of requests; `unavailable` without requests, never 0%), restarts ("since the container
+  was last recreated") and uptime.
+- **The 24 h charts.** Requests per minute and worst p95 as lines, 5xx per hour as bars, in plain SVG. An
+  hour with no sample is a shaded gap (the line breaks, there is no bar); a measured 0 is a point on the
+  baseline or a hairline bar, so the two never look alike. Deploy marks are the reporter's claim:
+  "reported deploy (the reporter's claim, not observed)", never "deployed". WebSocket upgrades are a
+  separate block with their covered minutes (a lower bound when the collector missed some).
+- **Prod vs dev, Delivery, People.** The comparison is drawn only when the API says both sides are
+  observed; otherwise `not_comparable` is shown as itself. The last reported deploy is one claim for the
+  whole service, not split by environment. Delivery shows the ledger's state word per environment, the
+  drift and the reported deploys. People is a `not_wired` card naming SATL-32.
+- **Cut from the design** (the API has no data for them): route, errors and via columns, the `arin`
+  callout, migrations, the Bindery key and Access AUD rows, the Users/Delivery/Config/Logs tabs, the
+  Practices-for-this-repo and "Self-report" cards. Prod / Dev / Compare became Prod / Dev / Both (the
+  comparison always shows).
+- **Mock.** `bun run --cwd client mock` also serves `/api/services/svc-alpha` (healthy, one gap hour, one
+  reported deploy), `svc-bravo` (degraded, `insufficient_coverage`), `svc-charlie` (unprobed), `svc-echo`
+  (everything unavailable) from `client/dev/seed-service.ts`; any other name is a 404.

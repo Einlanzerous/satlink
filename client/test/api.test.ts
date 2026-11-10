@@ -46,8 +46,10 @@ describe("getOverview", () => {
     expect(await getOverview("prod")).toEqual({ ok: false, error: "network" });
   });
 
-  test("another status, bad JSON, a wrong env or a missing section is `invalid`, never data", async () => {
+  test("a 404 is `not_found`; another status, bad JSON, a wrong env or a missing section is `invalid`, never data", async () => {
     reply(404);
+    expect(await getOverview("prod")).toEqual({ ok: false, error: "not_found" });
+    reply(418);
     expect(await getOverview("prod")).toEqual({ ok: false, error: "invalid" });
     fetchMock.mockResolvedValueOnce(new Response("<html>", { status: 200 }));
     expect(await getOverview("prod")).toEqual({ ok: false, error: "invalid" });

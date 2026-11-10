@@ -3,6 +3,7 @@
 // (nothing in src/ imports it) and never talks to a real estate.
 import { OVERVIEW_ENVS, type OverviewEnv } from "@satlink/shared";
 import { syntheticOverview } from "./seed";
+import { syntheticService } from "./seed-service";
 
 const port = Number(process.env.MOCK_PORT ?? 4590);
 
@@ -11,12 +12,19 @@ Bun.serve({
   hostname: "127.0.0.1",
   fetch(request) {
     const url = new URL(request.url);
-    if (url.pathname !== "/api/overview") return new Response("not found", { status: 404 });
+    const service = /^\/api\/services\/([^/]+)$/.exec(url.pathname);
+    if (url.pathname !== "/api/overview" && service === null) {
+      return new Response("not found", { status: 404 });
+    }
     const env = url.searchParams.get("env") ?? "prod";
     if (!OVERVIEW_ENVS.includes(env as OverviewEnv)) {
       return Response.json({ error: "bad env" }, { status: 400 });
     }
-    return Response.json(syntheticOverview(env as OverviewEnv));
+    if (service === null) return Response.json(syntheticOverview(env as OverviewEnv));
+    const body = syntheticService(decodeURIComponent(service[1] ?? ""), env as OverviewEnv);
+    return body === null
+      ? Response.json({ error: "not found" }, { status: 404 })
+      : Response.json(body);
   },
 });
 

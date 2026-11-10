@@ -1,14 +1,15 @@
-import type { OverviewEnv, OverviewResponse } from "@satlink/shared";
+import type { OverviewEnv, OverviewResponse, ServiceResponse } from "@satlink/shared";
 import { isOverview } from "./overview-shape";
+import { isService } from "./service-shape";
 import { clearToken, getToken } from "./token";
 
 /**
  * Why a read produced no data. A caller renders the class, never a raw error or a half-parsed
  * body: `unauthorized` (401), `server` (5xx), `network` (no answer, or too slow) and `invalid`
- * (an answer that is not the contract: another status, bad JSON, or the wrong shape), and
- * `config` (the API base is one the bearer token must not be sent to).
+ * (an answer that is not the contract: another status, bad JSON, or the wrong shape), `not_found`
+ * (404: the server's fixed answer for a name it does not know, never read for its body) and `config` (the API base is one the bearer token must not be sent to).
  */
-export type ApiError = "unauthorized" | "server" | "network" | "invalid" | "config";
+export type ApiError = "unauthorized" | "server" | "network" | "invalid" | "not_found" | "config";
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: ApiError };
 
 const TIMEOUT_MS = 10_000;
@@ -70,6 +71,7 @@ export async function apiGet<T>(
     clearToken();
     return { ok: false, error: "unauthorized" };
   }
+  if (response.status === 404) return { ok: false, error: "not_found" };
   if (response.status >= 500) return { ok: false, error: "server" };
   if (!response.ok) return { ok: false, error: "invalid" };
 
@@ -88,4 +90,18 @@ export function getOverview(
   signal?: AbortSignal,
 ): Promise<ApiResult<OverviewResponse>> {
   return apiGet("/overview", (body) => (isOverview(body, env) ? body : null), { env }, signal);
+}
+
+/** The name is a path segment: encoded here, so no name can add a segment or a query. */
+export function getService(
+  name: string,
+  env: OverviewEnv,
+  signal?: AbortSignal,
+): Promise<ApiResult<ServiceResponse>> {
+  return apiGet(
+    `/services/${encodeURIComponent(name)}`,
+    (body) => (isService(body, name, env) ? body : null),
+    { env },
+    signal,
+  );
 }
