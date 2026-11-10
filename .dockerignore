@@ -1,0 +1,14 @@
+# Keep the build context to what the image needs: sources and lockfile.
+**/node_modules
+**/dist
+.git
+.github
+.claude
+.env
+.env.*
+.secrets
+docs
+*.md
+**/test
+client
+!client/package.json

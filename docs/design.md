@@ -1,6 +1,6 @@
 # Satlink design: decisions so far
 
-Status: scaffold (SATL-12). These are the decisions the repo is built around.
+Status: skeleton (SATL-12, SATL-13). These are the decisions the repo is built around.
 Each says what was decided and why; later tickets refine, and a change to one
 belongs in the PR that makes it, in this file.
 
@@ -54,8 +54,28 @@ is the integration tier and requires `DATABASE_URL_TEST`, refusing to run withou
 it. The directory is the tier, mirroring Switchyard, so CI's two jobs are glob
 runs with nothing to keep in sync.
 
+## Health and build identity
+
+`GET /healthz` is the estate's version-reporting contract (PRINCIPLES.md section 4) and is the only route so far. The database probe behind it runs on its own
+reserved connection with a deadline: a pool query against an unreachable server
+queues rather than rejects, and sharing the pool would let busy-but-alive read as
+dead. Sustained probe failure exits the process, because Bun never re-resolves a
+database hostname and a restart is the only way to pick up a moved address. A
+build with no release version reports `dev` and, without a full commit, `sha: null`.
+
+## Migrations
+
+Drizzle migrations are committed under `server/drizzle/migrations` and applied
+by the process itself before it listens, so there is no separate migrate step to
+forget. They follow the five rules in switchyard's `docs/migrations.md`:
+additive on hot tables; destructive change as a two-PR ladder across a release;
+backfills over ~1000 rows in 500-row batches outside the migration; no CHECK
+constraints with subqueries; indexes on populated tables `CONCURRENTLY` (which a
+drizzle migration cannot hold, since drizzle wraps it in a transaction, so such
+indexes need their own non-transactional file, added when the first one is).
+
 ## Not decided yet
 
-`/healthz` and version reporting (SATL-13), the app shell and design tokens
+The app shell and design tokens
 (SATL-14), secrets and runner onboarding (SATL-15), the schema, and the list of
 collectors.
