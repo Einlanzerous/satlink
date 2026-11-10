@@ -27,6 +27,7 @@ is SATL-14, secrets fan-out SATL-15).
   `bun run --cwd server db:generate`. `test/lib/` is the unit tier (no
   database, no env); `test/integration/` is the integration tier (a database).
   `test/db-guard.ts` is preloaded by the integration script only.
+- `docs/collectors/postgres.md` — the Postgres connection-count sampler (SATL-23).
 - `server/src/collector/` — the collector runtime (SATL-18): `types.ts` (the `Collector`
   interface), `scheduler.ts` (interval, jitter, timeout, no overlap, injectable timers),
   `run.ts` (wraps a collector as a task; the never-zero guard), `maintenance.ts` (rollup and

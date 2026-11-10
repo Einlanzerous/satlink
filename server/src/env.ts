@@ -35,6 +35,9 @@ const Env = z.object({
   // Optional, no default (SATL-19): the Docker Engine API, a socket path or the http URL of a
   // GET-only proxy. Unset means the Docker collector reports `unavailable`.
   DOCKER_API_BASE: blankAsUnset(z.string()),
+  // Optional: a pg_monitor-only role (SATL-23, created in SATL-15). Unset means the Postgres
+  // collector reports unavailable. Never the app's own DATABASE_URL credential.
+  PG_MONITOR_URL: blankAsUnset(z.url()),
 });
 
 export type Env = z.infer<typeof Env>;

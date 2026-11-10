@@ -1,5 +1,6 @@
 import type { Env } from "../env";
 import type { Db } from "../store/types";
+import { createPostgresCollector } from "./collectors/postgres/index";
 import type { Collector } from "./types";
 import { createProbeDockerCollectors } from "./collectors/probe-docker/index";
 
@@ -19,5 +20,5 @@ export interface CollectorDeps {
  * gap shows on the dashboard instead of the collector silently not existing.
  */
 export function buildCollectors(deps: CollectorDeps): Collector[] {
-  return [...createProbeDockerCollectors(deps)];
+  return [createPostgresCollector({ url: deps.env.PG_MONITOR_URL }), ...createProbeDockerCollectors(deps)];
 }
