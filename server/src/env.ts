@@ -80,6 +80,10 @@ const Env = z.object({
   // Optional, no default: the rotated file. SATL-24 rotates with delaycompress, so the newest
   // rotation is plain and older ones are .gz. Unset means <path>.1.
   TRAEFIK_ACCESS_LOG_ROTATED_PATH: blankAsUnset(z.string()),
+  // Optional, no default (SATL-35): the practices scan's GitHub token, a fine-grained read-only
+  // token for this consumer alone (recorded in Signet under SATL-15/16). Unset means the scan task
+  // reports `unavailable` and writes nothing. Never logged, never echoed.
+  PRACTICES_GITHUB_TOKEN: blankAsUnset(z.string()),
 });
 
 export type Env = z.infer<typeof Env>;

@@ -6,6 +6,8 @@ import { buildCollectors } from "./collector/registry.js";
 import { createScheduler } from "./collector/scheduler.js";
 import { createCollectorStatus } from "./collector/status.js";
 import { createOverview, probeTargetNames } from "./overview/index.js";
+import { practicesTasks } from "./collector/collectors/practices/index.js";
+import { createPractices } from "./practices/index.js";
 import { createDatabase } from "./db.js";
 import { parseEnv } from "./env.js";
 import { resolveBuildIdentity } from "./lib/build-identity.js";
@@ -49,6 +51,7 @@ async function main(): Promise<void> {
       touched,
       collectorLagMs: Math.max(0, ...collectors.map((c) => c.intervalMs + c.timeoutMs)),
     }),
+    ...practicesTasks({ env, db }),
   ];
   const scheduler = createScheduler({
     tasks,
@@ -76,6 +79,7 @@ async function main(): Promise<void> {
       targets: probeTargetNames(env),
       mounts: env.HOST_DISK_MOUNTS,
     }),
+    practices: createPractices({ db, collectors: status }),
     apiToken: env.API_TOKEN,
   });
 

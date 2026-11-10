@@ -294,6 +294,18 @@ counts per state per column through `countsByState`, never per-repo values.
 `not_defined`; a defined practice whose check is not written yet reports `not_implemented`.
 Neither is `missing`, so the board never shows a gap nobody defined.
 
+## The practices snapshot and trend (SATL-35)
+
+The scan (`docs/collectors/practices.md`) stores each run as one `practice_scans` row plus its
+`practice_cells` in a single transaction, so a half-written scan cannot be read as a snapshot: it
+does not exist until it commits. A scan with nothing readable is never stored (the task is
+`unavailable`), and a partial one is stored with its unreadable cells as `unreadable`. The KPIs are
+pure functions of cells (`practices/kpi.ts`) evaluated at read time; only the trend's input (two
+counts per scan) is stored, because cells are pruned to the newest 30 scans while the daily counts
+are kept forever. The trend says `not_enough_history` until a complete snapshot 30 days back
+exists, and partial scans are excluded from it (rule and reason in `docs/api.md`). The read
+side mirrors the Overview's honesty (`unavailable` with a fixed class, `not_wired`, `stale`).
+
 ## Not decided yet
 
 The app shell and design tokens

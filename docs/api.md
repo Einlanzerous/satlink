@@ -8,6 +8,61 @@ one open route. A new route goes under `/api` and inherits the gate.
 
 Each registered collector's latest run and whether it is stale. See `docs/design.md`.
 
+## `GET /api/practices` (SATL-35)
+
+The Practices board's one read: the matrix from the latest stored scan, the KPIs computed from it
+at read time, and the scan's metadata. No parameters; filters (has a gap, services only) are the
+client's. Types: `shared/src/practices.ts` (`PracticesResponse`). A store failure or a read past 8 s
+is `503 {"error":"practices unavailable"}`. Built once per 10 s (`PRACTICES_CACHE_TTL_MS`),
+concurrent requests share the build, a failure is never cached; `generatedAt` is the build time.
+
+`kind` is one of:
+
+- `ok`: `scan`, `columns`, `rows`, `kpis`.
+- `unavailable` with `reason`: no scan is stored. `scanner_unavailable` (the task's latest run was
+  `unavailable`: no token, or nothing readable), `scanner_error`, `no_scan_yet`. A fixed class, never the
+  task's own reason text. There is no matrix and no KPI key: an empty board is never drawn as zeros.
+- `not_wired`: the scan task is not registered in this build.
+
+**`scan`**: `scannedAt`, `status` (`ok` | `partial`), `reposTotal`, `reposUnreadable` (repos with at
+least one unreadable cell), `stale` (the scan is older than 2x the 24 h scan interval, or is dated in the
+future; it is still shown, with its date), `datedInFuture` (the scan's date is ahead of this server's
+clock: a skewed clock wrote it, so say that on the board and not "scanned just now") and `latestRun` (the task's newest run: `ok`, `unavailable`, `error`, `never`, so a
+board can say the newest attempt failed while an older scan is shown).
+
+**`columns`**: the registry's eight, in board order: `id`, `column`, `state` (`defined` | `not_defined` |
+`not_implemented`, read from the scan's cells), `missingCells` and `unreadableCells` (counts in that
+column: `biggestGap` ranks by known `missing` cells alone, so a mostly-unreadable column can lose it;
+show the unreadable count beside it), the registry's `fix` ({`path`, `wording`}, null while
+undefined) and `decidedBy`. Plan and Dispatch are `not_defined` until SATL-33.
+
+**`rows`**: one per repo, in the repo list's order: `repo`, `kind` (null once the repo has left the
+list), and `cells` keyed by practice id: `state` (`present`, `stale`, `missing`, `not_applicable`,
+`unreadable`, `not_defined`, `not_implemented`), `evidence` (at most 300 characters) and `observedAt`. A
+practice with no entry in a row was not in that scan: show it as unknown.
+
+**`kpis`** (a partial scan is the latest scan and its KPIs are computed from it):
+
+- `fullyCovered`: `count` of `of` repos have every APPLICABLE practice `present`. `not_defined` and
+  `not_implemented` columns are excluded from the rule (`excludedColumns` names them) and
+  `not_applicable` cells are not applicable; a repo with only such cells is not covered by vacuity.
+  `undetermined` repos have an unreadable cell and no known gap: neither covered nor a gap.
+- `biggestGap`: the argmax of `missing` cells over the defined columns, `{kind: "gap", practice, column,
+repos}`; a tie goes to the earlier column; `{kind: "none"}` when nothing is missing. Stale is its
+  own KPI, not a gap here.
+- `staleCells`, `unreadableCells`: counts of those states.
+- `coverageTrend`: `{kind: "value", deltaPoints, from, to}` or `{kind: "not_enough_history",
+reason, daysOfHistory, daysNeeded: 30}`. `reason` is `short_history` (fewer than 30 days of complete
+  snapshots exist) or `no_baseline_in_window` (the history is long enough, so `daysOfHistory` can be above
+  `daysNeeded`, but no complete snapshot sits 30 to 33 days before the newest: word it as a gap in the
+  history, not as "wait"). Coverage is `present / (present + stale + missing)` of a scan's
+  cells, in percent. The trend is the latest complete daily snapshot minus the latest one at least 30
+  and at most 33 days before it (a missed night is tolerated; a longer gap is not). Anything shorter
+  is `not_enough_history`, never a number from thin data. **Partial scans are excluded** from the
+  snapshots: their unreadable cells drop out of the denominator, so their percentage describes a
+  different set of cells and would read as a swing that did not happen. Snapshots are one complete
+  scan per UTC day (the day's last).
+
 ## `GET /api/overview?env=prod|dev|both` (SATL-28)
 
 The Overview board's one read. `env` defaults to `prod`; anything else is `400`, and so is a repeated `env` or an `env[]`. A store failure or a
