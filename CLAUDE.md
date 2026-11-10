@@ -37,9 +37,11 @@ is SATL-14, secrets fan-out SATL-15).
 - `server/src/practices/` — the practices scanner core (SATL-41): `registry.ts` (the eight
   board columns; Plan and Dispatch are deliberately undefined until SATL-33), `repo-scope.ts`
   and `derive-repos.ts` (the repo list, regenerated with `bun server/src/practices/derive-repos.ts`
-  into the checked-in `repos.json`), `github.ts` (the fail-closed reader), `scan.ts` (one cell).
-  The per-practice checks are SATL-34, persistence SATL-35. Recorded GitHub responses for the
-  tests are in `server/test/lib/fixtures/github/`.
+  into the checked-in `repos.json`), `github.ts` (the fail-closed reader: `readFile` and `readApi`),
+  `scan.ts` (one cell), `checks/` (the six checks, SATL-34, wired by `checks/index.ts`) and
+  `scan-all.ts` (one scan of `repos.json`, prints counts only; `GITHUB_TOKEN=... bun server/src/practices/scan-all.ts`).
+  Persistence is SATL-35. Recorded GitHub responses for the reader tests are in
+  `server/test/lib/fixtures/github/`, for the checks in `server/test/lib/fixtures/practices/` (`SOURCES.txt` says what is recorded and what is synthetic).
 - `Dockerfile`, `.dockerignore` — the server image (multi-stage, Bun).
 - `client/` — `@satlink/client`. Vue 3 + Vite, Composition API. `src/styles/tokens.css`
   holds the light and dark tokens (`data-theme` override, else the OS preference);
@@ -136,7 +138,10 @@ docker build -t satlink .              # add --build-arg VERSION=x.y.z GIT_SHA=<
     the token was first shown to see (GitHub answers 404 for a repo it hides, so a bare 404
     proves nothing). Network errors, 5xx, rate limits, 401/403 and a throwing check are
     `unreadable`, as are a redirect, an over-1-MiB body and a non-file at the path. `not_defined` and `not_implemented` are states of their own, not gaps. Every
-    read has a deadline and bounded retries.
+    read has a deadline and bounded retries. A check adds to this: an endpoint that answers 404
+    for a permission (the runners API) is `unreadable`, a portfolio source file that cannot be read
+    is `unreadable` for every repo, a base-image tag the check cannot decide (ubuntu:noble, a digest) is `unreadable` rather than judged, and a floating base-image tag outranks an unread file but
+    anything else unread never reads as a pass. Scan output is aggregate counts only, never per-repo values.
 11. **The `/api` surface fails closed.** One middleware (`routes/auth.ts`) gates every `/api/*`
     route: no `API_TOKEN` (blank is unset) means 401 for everything; a token must match in
     constant time. A new route goes under `/api` and inherits it. `/healthz` stays open and carries

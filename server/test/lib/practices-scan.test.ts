@@ -7,6 +7,7 @@ import { countsByState, scanCell, type CheckFn } from "../../src/practices/scan"
 
 const reader: GithubReader = {
   readFile: async () => ({ state: "unreadable", evidence: "stub" }),
+  readApi: async () => ({ state: "unreadable", evidence: "stub" }),
 };
 const service: RepoEntry = { name: "demo", kind: "service", derivation: [] };
 const site: RepoEntry = { name: "demo-site", kind: "site", derivation: [] };
@@ -51,12 +52,12 @@ describe("scanCell", () => {
   test("a repo kind outside appliesTo is not_applicable without reading", async () => {
     let called = false;
     const checks = {
-      "base-image": (async () => {
+      "portfolio-entry": (async () => {
         called = true;
         return { state: "present", evidence: "x" };
       }) as CheckFn,
     };
-    const r = await scanCell(site, byId("base_image"), { reader, checks });
+    const r = await scanCell(site, byId("portfolio"), { reader, checks });
     expect(r.state).toBe("not_applicable");
     expect(called).toBe(false);
   });
