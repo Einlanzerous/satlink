@@ -138,23 +138,40 @@ describe("B1: more than one rotation while the collector was down", () => {
     });
   }
 
-  test("a gap that cannot be closed refuses to advance instead of skipping silently", async () => {
+  test("a missing middle file is a recorded gap: the rest is read, no zeros, and it advances", async () => {
     const dayA = busy(0, 30 * 60);
     writeFileSync(path, dayA);
-    const { c, store } = mk();
+    const { c, store, logged } = mk();
+    at(T0 + 20 * MIN);
+    const before = [...(await run(c)), ...(await run(c))];
+    const saved = JSON.stringify(store.saved);
+    writeFileSync(`${path}.2.gz`, gzipSync(Buffer.from(dayA))); // A is there, B (.1) is gone
+    writeFileSync(path, busy(60 * 60, 80 * 60));
+    at(T0 + 90 * MIN);
+    const got = [...before, ...(await drain(c))];
+    expect(JSON.stringify(store.saved)).not.toBe(saved);
+    expect(get(got, "a@file", "requests", 25)).toBeGreaterThan(0); // from .2.gz
+    expect(get(got, "a@file", "requests", 70)).toBeGreaterThan(0); // from the live file
+    for (const m of [35, 45, 55]) expect(get(got, "a@file", "requests", m)).toBeUndefined();
+    expect(logged.filter((l) => l.includes("ROTATED FILE LOST"))).toHaveLength(1);
+  });
+
+  test("a saved file found in no generation restarts from the oldest available, as a gap", async () => {
+    writeFileSync(path, busy(0, 30 * 60));
+    const { c, store, logged } = mk();
     at(T0 + 20 * MIN);
     await run(c);
     await run(c);
-    const saved = JSON.stringify(store.saved);
-    writeFileSync(`${path}.2.gz`, gzipSync(Buffer.from(dayA))); // A is there, B (.1) is gone
+    rmSync(path);
+    writeFileSync(`${path}.1`, busy(40 * 60, 50 * 60)); // not ours
     writeFileSync(path, busy(60 * 60, 70 * 60));
     at(T0 + 90 * MIN);
-    for (let i = 0; i < 3; i++) {
-      expect(await outcome(c)).toEqual({
-        unavailable: expect.stringContaining("rotated history gap"),
-      });
-    }
-    expect(JSON.stringify(store.saved)).toBe(saved);
+    const got = await drain(c);
+    expect(get(got, "a@file", "requests", 45)).toBeGreaterThan(0);
+    expect(get(got, "a@file", "requests", 65)).toBeGreaterThan(0);
+    expect(get(got, "a@file", "requests", 30)).toBeUndefined(); // the hole before it: no zeros
+    expect(store.saved!.lastCompleteMinute).toBeGreaterThan(T0 + 60 * MIN);
+    expect(logged.join("\n")).toContain("ROTATED FILE LOST");
   });
 });
 

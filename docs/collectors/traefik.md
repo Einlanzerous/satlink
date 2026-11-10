@@ -128,13 +128,17 @@ among the rotations (`<rotated>` plain under `delaycompress`, `<rotated>.gz`, `<
 from the saved offset, then EVERY newer rotation in order, then the live file from byte 0
 (gzip via `node:zlib`). So a second rotation while the collector was down loses nothing.
 
-- If a rotation between ours and the live file is missing, the run is `unavailable: rotated
-history gap` and does not advance: it cannot be read honestly. (Clear it by deleting the
-  collector's `collector_state` row; the next run starts from the live file.)
-- If our own file is gone, or a rotated file cannot be read to its end (corrupt or truncated gzip),
-  it is declared lost once (`ROTATED FILE LOST` in the run log), the run continues with the next
-  file, and the minutes it covered are a GAP: no samples, never zeros. A gzip modified in the
-  last 5 minutes is assumed to be mid-compression and waited for (`unavailable`).
+- A rotation missing between ours and the live file (deleted, or never created) is not an
+  error and never blocks: the minutes it would have covered are a recorded GAP (no samples,
+  never zeros), the run carries on with the next file that exists and then the live file.
+- If our own file is gone from every generation, the oldest rotation that exists is read first
+  (then the rest, then the live file) and the history before it is a gap, the same way.
+- A rotated file that cannot be read to its end (corrupt or truncated gzip) is the same: lost
+  once, its minutes a gap, the run continues. A gzip modified in the last 5 minutes is assumed
+  to be mid-compression and waited for (`unavailable`, the only rotation case that is).
+- Every loss is logged once as `ROTATED FILE LOST (n)` (a count, no names) and the gap itself is
+  kept in the saved state (`gaps`, minute ranges) until the minutes after it are written, so it is
+  visible in the run log and in `collector_state`, and the collector keeps advancing.
 - A live file smaller than the saved offset (copytruncate) is lost history in the same way and
   restarts at 0.
 - A rotated file's unterminated last line counts as a line; a live file's does not.

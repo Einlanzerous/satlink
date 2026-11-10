@@ -108,6 +108,8 @@ interface Segment {
   limit: number;
   head: Buffer;
   mtimeMs: number;
+  /** History between the previous file and this one is missing: its minutes are a gap. */
+  gapBefore: boolean;
 }
 
 interface Cell {
@@ -164,8 +166,6 @@ async function headOf(path: string, gz: boolean): Promise<Buffer> {
 
 interface Plan {
   segments: Segment[];
-  /** Unread history that no longer exists: its minutes are a gap. */
-  lost: boolean;
   rotated: { ino: number; size: number } | null;
 }
 
@@ -187,11 +187,12 @@ async function planSegments(input: ChunkInput): Promise<Plan> {
     limit: st.size,
     head,
     mtimeMs: st.mtimeMs,
+    gapBefore: false,
   });
   const rotSt = await statFile(input.rotatedPath);
   const rotated = rotSt ? { ino: rotSt.ino, size: rotSt.size } : null;
   const pos = input.state?.pos;
-  if (!pos) return { segments: [live(0)], lost: false, rotated };
+  if (!pos) return { segments: [live(0)], rotated };
 
   if (st.ino === pos.inode && st.size >= pos.offset && headMatches(head, pos)) {
     // Nothing new in the live file while the newest rotation grows: Traefik is writing to the
@@ -208,10 +209,10 @@ async function planSegments(input: ChunkInput): Promise<Plan> {
         "log not being written at the live path (the rotated file is growing)",
       );
     }
-    return { segments: [live(pos.offset)], lost: false, rotated };
+    return { segments: [live(pos.offset)], rotated };
   }
   // A different file is at the path. Nothing was consumed from the old one at offset 0.
-  if (pos.offset === 0) return { segments: [live(0)], lost: false, rotated };
+  if (pos.offset === 0) return { segments: [live(0)], rotated };
 
   const found = new Map<number, Segment>();
   let ours = 0;
@@ -230,30 +231,29 @@ async function planSegments(input: ChunkInput): Promise<Plan> {
         limit: gz ? Infinity : rs.size,
         head: h,
         mtimeMs: rs.mtimeMs,
+        gapBefore: false,
       });
       if (ours === 0 && headMatches(h, pos) && (gz || rs.size >= pos.offset)) ours = n;
       break;
     }
   }
-  if (ours > 0) {
-    // Everything newer than our file, in order, then the live file: a second rotation while
-    // the collector was down must not skip the file in between.
-    const chain: Segment[] = [];
-    for (let n = ours; n >= 1; n--) {
-      const seg = found.get(n);
-      if (!seg) {
-        throw new SourceUnreadable(
-          `rotated history gap: generation ${n} is missing between the saved position and the live file`,
-        );
-      }
-      chain.push(n === ours ? { ...seg, start: pos.offset } : seg);
-    }
-    return { segments: [...chain, live(0)], lost: false, rotated };
-  }
-  // Our file is gone. Read what rotations exist (contiguous from the newest) and call the rest a gap.
+  // Every rotation from our file (or, if it is gone, the oldest that exists) up to the newest,
+  // in order, then the live file. A generation that is missing is not an error: the minutes it
+  // would have covered are a gap, recorded and carried past, so one lost file is not silence.
   const chain: Segment[] = [];
-  for (let n = 1; found.has(n); n++) chain.unshift(found.get(n)!);
-  return { segments: [...chain, live(0)], lost: true, rotated };
+  let hole = ours === 0; // our file is gone: whatever is read first follows a hole
+  for (let n = ours > 0 ? ours : MAX_ROTATIONS; n >= 1; n--) {
+    const seg = found.get(n);
+    if (!seg) {
+      hole ||= chain.length > 0;
+      continue;
+    }
+    chain.push({ ...seg, start: n === ours ? pos.offset : 0, gapBefore: hole });
+    hole = false;
+  }
+  const tail = live(0);
+  tail.gapBefore = hole || (chain.length === 0 && ours === 0);
+  return { segments: [...chain, tail], rotated };
 }
 
 /** Nearest-rank percentile of an ascending array. */
@@ -318,10 +318,10 @@ export async function rollupChunk(input: ChunkInput): Promise<ChunkResult> {
   };
   const nextUnwritten = () =>
     Math.max(lastComplete ?? horizonMinute - MINUTE_MS, lateFloor) + MINUTE_MS;
-  if (plan.lost) {
+  const loseHistory = () => {
     stats.segmentsLost++;
-    startGap(lastComplete === null ? 0 : lastComplete + MINUTE_MS);
-  }
+    startGap(buckets.size > 0 ? Math.max(...buckets.keys()) : nextUnwritten());
+  };
   const observe = (t: number) => {
     // A silence longer than the clock may bridge: the minutes in its middle are a gap.
     if (Number.isFinite(watermark) && t - watermark > 2 * IDLE_CLOSE_MS) {
@@ -346,6 +346,7 @@ export async function rollupChunk(input: ChunkInput): Promise<ChunkResult> {
     const seg = segments[si]!;
     end = { seg: si, offset: seg.start };
     let n = 0;
+    if (seg.gapBefore) loseHistory();
     try {
       for await (const line of readLines(seg.path, seg.gz, seg.start, seg.limit)) {
         if (!line.terminated && !seg.finished) break; // a line still being written
@@ -437,9 +438,7 @@ export async function rollupChunk(input: ChunkInput): Promise<ChunkResult> {
       if (seg.gz && input.nowMs - seg.mtimeMs < GZ_SETTLE_MS) {
         throw new SourceUnreadable("rotated file is still being compressed");
       }
-      stats.segmentsLost++;
-      const newest = buckets.size > 0 ? Math.max(...buckets.keys()) : nextUnwritten();
-      startGap(newest);
+      loseHistory();
     }
   }
   stats.atEof = !budgetHit;

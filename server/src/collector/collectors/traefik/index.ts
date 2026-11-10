@@ -71,7 +71,7 @@ export function traefikCollector(opts: TraefikOptions): Collector {
       log(
         `read ${s.linesRead} lines, skipped ${s.skippedOlder} older than the horizon, ` +
           `${s.malformed} malformed, ${s.unrouted} unrouted, ${s.late} late, ` +
-          `${s.oversizedName} oversized router names, ${s.minutesEmitted} minutes emitted` +
+          `${s.oversizedName} oversized router names, ${s.minutesEmitted} minutes emitted, ` +
           `${s.routerOverflow} dropped for the router cap, ${s.idleGaps} idle gaps` +
           `${s.rotatedRead ? ", rotated file read" : ""}${s.segmentsLost > 0 ? `, ROTATED FILE LOST (${s.segmentsLost})` : ""}` +
           `${s.atEof ? "" : ", more to read"}`,
