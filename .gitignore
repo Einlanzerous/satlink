@@ -1,0 +1,26 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.vite/
+.bun/
+coverage/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Local environment (.env.example IS committed; .env and variants are not)
+.env
+.env.local
+.env.*.local
+
+# Claude Code per-clone state
+.claude/
+.mcp.json
+
+# Never commit secrets
+.secrets/
+*.log
+
+# NOT ignored, on purpose: bun.lock (reproducible installs), server/drizzle/ migrations
