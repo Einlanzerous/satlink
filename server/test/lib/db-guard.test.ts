@@ -15,6 +15,43 @@ async function runIntegrationGuard(vars: Record<string, string>) {
   return { stderr, code };
 }
 
+// The guard is a preload, so a one-line script is enough to see whether it throws.
+async function runPreloadOnly(vars: Record<string, string>) {
+  const { DATABASE_URL_TEST: _dropped, ...env } = process.env;
+  const proc = Bun.spawn(["bun", "--preload", "./test/db-guard.ts", "-e", "console.log('ran')"], {
+    cwd: `${import.meta.dir}/../..`,
+    env: { ...env, ...vars },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  return { stdout, stderr, code };
+}
+
+test("integration tier refuses a database whose name does not end in _test", async () => {
+  const { stderr, code } = await runIntegrationGuard({
+    DATABASE_URL: "postgres://prod-like/satlink",
+    DATABASE_URL_TEST: "postgres://u@127.0.0.1:5432/livedb",
+  });
+
+  expect(code).not.toBe(0);
+  expect(stderr).toContain("must name a throwaway database ending in _test");
+});
+
+test("the guard lets a _test database through", async () => {
+  const { stdout, code } = await runPreloadOnly({
+    DATABASE_URL: "postgres://prod-like/satlink",
+    DATABASE_URL_TEST: "postgres://u@127.0.0.1:5432/satlink_test",
+  });
+
+  expect(code).toBe(0);
+  expect(stdout).toContain("ran");
+});
+
 test("integration tier refuses to run without DATABASE_URL_TEST", async () => {
   const { stderr, code } = await runIntegrationGuard({
     DATABASE_URL: "postgres://prod-like/satlink",

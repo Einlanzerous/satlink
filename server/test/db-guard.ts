@@ -15,5 +15,21 @@ if (url === process.env.DATABASE_URL) {
   throw new Error("DATABASE_URL_TEST must not equal DATABASE_URL.");
 }
 
+// Refuse by NAME before anything runs. The migrator and these tests write to
+// whatever this points at, so "is it a throwaway?" cannot be left to an assertion
+// that fires after the first write (a database named livedb got a
+// drizzle.__drizzle_migrations table that way).
+let name: string;
+try {
+  name = new URL(url).pathname.slice(1);
+} catch {
+  throw new Error("DATABASE_URL_TEST is not a valid URL.");
+}
+if (!/_test$/.test(name)) {
+  throw new Error(
+    `DATABASE_URL_TEST must name a throwaway database ending in _test (got "${name}").`,
+  );
+}
+
 // Redirect the app-side pool before any test module is evaluated.
 process.env.DATABASE_URL = url;

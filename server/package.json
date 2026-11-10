@@ -4,15 +4,21 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "start": "bun src/index.ts",
+    "db:generate": "drizzle-kit generate",
     "typecheck": "tsc -p tsconfig.json",
     "test:unit": "bun test --timeout 20000 test/lib/",
     "test:integration": "bun test --parallel=1 --timeout 20000 --preload ./test/db-guard.ts test/integration/"
   },
   "dependencies": {
-    "@satlink/shared": "workspace:*"
+    "@satlink/shared": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "hono": "4.13.14",
+    "postgres": "3.4.9",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/bun": "1.4.4",
-    "postgres": "3.4.9"
+    "drizzle-kit": "0.31.11"
   }
 }
