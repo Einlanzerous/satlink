@@ -1,6 +1,13 @@
 import { and, asc, desc, eq, gte, lt } from "drizzle-orm";
 import { samples } from "../schema";
-import type { Db } from "./types";
+import {
+  DAY_MS,
+  MAX_ABS_VALUE,
+  WEIGHTED_BY,
+  WRITE_HORIZON_DAYS,
+  floorToHour,
+  type Db,
+} from "./types";
 
 export interface SampleInput {
   subject: string;
@@ -19,40 +26,71 @@ export interface StoredSample {
 // 5 columns per row against postgres's 65534-parameter ceiling.
 const CHUNK = 5000;
 
+export interface InsertResult {
+  inserted: number;
+  /**
+   * Samples refused because their hour is past the write horizon (29 days). The
+   * caller must surface this (a run `reason`), never swallow it: it is real data
+   * that was not stored.
+   */
+  rejectedStale: number;
+}
+
 /**
- * Append samples; returns how many rows were new. A repeat of an existing
- * (subject, metric, ts) is ignored, so a retried collector run cannot double count.
+ * Append samples. A repeat of an existing (subject, metric, ts) is ignored and the
+ * FIRST value stays, even if a retry carries a different one: history is not
+ * rewritten by a re-send.
  *
- * The whole batch is refused if any value is not a finite number. NaN and Infinity
- * are what a failed parse or a 0/0 produces, and a dashboard would draw them as a
- * reading. A collector that has nothing to report calls `recordRun` with
- * `unavailable` and inserts nothing: there is deliberately no default and no
- * coalescing to 0 anywhere in the store.
+ * The whole batch is refused (thrown, nothing written) if any value is not a finite
+ * number within +-1e15, or a `requests` value is negative. NaN and Infinity are what
+ * a failed parse or a 0/0 produces, and a dashboard would draw them as a reading; the
+ * bound keeps an hour's sum() from overflowing, which would make the hour un-rollable.
+ * A collector that has nothing to report calls `recordRun` with `unavailable` and
+ * inserts nothing: there is deliberately no default and no coalescing to 0.
+ *
+ * Samples older than the write horizon are counted in `rejectedStale` and not
+ * stored: their hour may already be rolled up and pruned, and merging them into it
+ * would rewrite or lose history (docs/design.md, "Late samples").
  */
-export async function insertSamples(db: Db, batch: readonly SampleInput[]): Promise<number> {
+export async function insertSamples(
+  db: Db,
+  batch: readonly SampleInput[],
+  now: Date = new Date(),
+): Promise<InsertResult> {
+  const weights = new Set(Object.values(WEIGHTED_BY));
   for (const s of batch) {
     if (typeof s.value !== "number" || !Number.isFinite(s.value)) {
       throw new Error(`refusing non-finite value for ${s.subject}/${s.metric}: ${String(s.value)}`);
+    }
+    if (Math.abs(s.value) > MAX_ABS_VALUE) {
+      throw new Error(`refusing out-of-range value for ${s.subject}/${s.metric}: ${s.value}`);
+    }
+    if (weights.has(s.metric) && s.value < 0) {
+      throw new Error(`refusing negative weight for ${s.subject}/${s.metric}: ${s.value}`);
     }
     if (Number.isNaN(s.ts.getTime())) {
       throw new Error(`refusing invalid timestamp for ${s.subject}/${s.metric}`);
     }
   }
-  if (batch.length === 0) return 0;
+  const horizon = floorToHour(new Date(now.getTime() - WRITE_HORIZON_DAYS * DAY_MS));
+  const fresh = batch.filter((s) => s.ts >= horizon);
+  const rejectedStale = batch.length - fresh.length;
+  if (fresh.length === 0) return { inserted: 0, rejectedStale };
 
-  return db.transaction(async (tx) => {
-    let inserted = 0;
-    for (let i = 0; i < batch.length; i += CHUNK) {
-      const rows = batch.slice(i, i + CHUNK).map((s) => ({ ...s, labels: s.labels ?? null }));
+  const inserted = await db.transaction(async (tx) => {
+    let count = 0;
+    for (let i = 0; i < fresh.length; i += CHUNK) {
+      const rows = fresh.slice(i, i + CHUNK).map((s) => ({ ...s, labels: s.labels ?? null }));
       const done = await tx
         .insert(samples)
         .values(rows)
         .onConflictDoNothing()
         .returning({ ts: samples.ts });
-      inserted += done.length;
+      count += done.length;
     }
-    return inserted;
+    return count;
   });
+  return { inserted, rejectedStale };
 }
 
 /** The newest sample of a series, or null when there is none (never a zero). */

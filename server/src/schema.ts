@@ -38,12 +38,14 @@ export const samples = pgTable(
     // roughly ts order, which is what BRIN needs, and it costs kilobytes where a btree
     // on ts would cost a third of the table.
     index("samples_ts_brin_idx").using("brin", t.ts),
-    // Postgres orders NaN above Infinity, so one range check rejects NaN, +Inf and -Inf.
-    // A missing reading is the absence of a row, never a value.
-    check(
-      "samples_value_finite",
-      sql`${t.value} > '-Infinity'::double precision AND ${t.value} < 'Infinity'::double precision`,
-    ),
+    // Postgres orders NaN above Infinity, so a range check rejects NaN and both
+    // infinities. The bound (1e15) also keeps an hour's sum() far from overflowing to
+    // Infinity, which would make that hour un-rollable. A missing reading is the
+    // absence of a row, never a value.
+    check("samples_value_range", sql`${t.value} BETWEEN -1e15 AND 1e15`),
+    // `requests` is the weight of the weighted p50 rollup; a negative weight would
+    // corrupt it.
+    check("samples_requests_nonnegative", sql`${t.metric} <> 'requests' OR ${t.value} >= 0`),
   ],
 );
 
@@ -61,6 +63,7 @@ export const collectorRuns = pgTable(
   },
   (t) => [
     index("collector_runs_collector_started_idx").on(t.collector, t.startedAt.desc()),
+    check("collector_runs_samples_written", sql`${t.samplesWritten} >= 0`),
     check("collector_runs_status", sql`${t.status} IN ('ok', 'unavailable', 'error')`),
     // Not-ok says why, and an unreadable source leaves no sample behind.
     check("collector_runs_reason", sql`${t.status} = 'ok' OR ${t.reason} IS NOT NULL`),
@@ -92,6 +95,10 @@ export const hourlyRollups = pgTable(
     sumValue: doublePrecision("sum_value").notNull(),
     weightedSum: doublePrecision("weighted_sum"),
     weightSum: doublePrecision("weight_sum"),
+    // How many minute p50s were paired with a weight. Retention compares it with the
+    // raw pairs still present, so a weight sample that arrived after the rollup keeps
+    // the hour raw instead of being pruned against a stale weighted_sum.
+    weightN: integer("weight_n"),
   },
   (t) => [uniqueIndex("hourly_rollups_series_hour_key").on(t.subject, t.metric, t.hourStart)],
 );

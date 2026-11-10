@@ -56,12 +56,47 @@ metric names are the contract with the Traefik collector (SATL-21), listed in
 `store/types.ts`. A collector with a different kind of weighted value adds one entry
 to `WEIGHTED_BY`.
 
-**Retention.** `applyRetention` deletes raw samples older than 30 days (the cutoff
-floored to a UTC hour) only for a series-hour whose rollup row exists and whose `n`
-equals the raw rows still there; a late sample that landed after the rollup keeps its
-hour raw until `rollupHour` is re-run. Whoever schedules it (SATL-18) must roll each
-finished hour up before retention can reach it, and re-roll an hour after a backfill.
-Size figures and what they mean for the budget: `docs/size-budget.md`.
+**Retention.** `applyRetention` deletes raw samples whose hour ended more than 30
+days ago (cutoff floored to a UTC hour, so an hour goes whole), only where the
+series-hour has a rollup row counting exactly the raw rows still present. Rollups
+are never deleted; run history is trimmed to the latest 500 per collector. A weighted
+series also has to agree on its weight pairs (`weight_n`), and `requests` is kept while
+a `latency_p50_ms` raw row in the same hour is not being deleted with it.
+
+**The invariant.** A rollup is only ever written from a complete set of raw rows for
+its hour, and raw is only deleted when exactly those rows were rolled. It holds
+because of four rules, each enforced in code and tested:
+
+1. Raw is append-only until retention deletes a series-hour whole, so inside the
+   window a rollup whose `n` equals the raw count was computed from that very set of
+   rows (a count can only match if nothing was added).
+2. `rollupHour` overwrites an existing row only if the recomputed `n` and `weight_n`
+   are at least the stored ones. A re-run over a pruned remainder (60 minutes down to
+   one row) is a no-op, never a silent loss.
+3. **Late samples.** `insertSamples` refuses a sample older than the write horizon
+   (29 days, hour-floored) and returns it in `rejectedStale` instead of storing it.
+   Retention only touches hours older than 30 days, so no write can ever target an
+   hour that is being or has been pruned: a pruned hour cannot grow new raw rows, and
+   count equality cannot be fooled by a different set of rows of the same size. The
+   one-day gap is also the tolerance for clock skew between inserting and pruning.
+   Samples are never merged into an already-pruned hour. The collector runtime must
+   put `rejectedStale` in the run's `reason` (an `ok` run may carry a note), so lost
+   late data is visible.
+4. On a primary-key conflict the first value wins: a retry that carries a different
+   value for the same (subject, metric, ts) does not rewrite history.
+
+**Scheduler contract (SATL-18).** Call `rollupHour(db, hour)` for each hour as soon as
+it has ended, and again for every hour a backfill or late write touched, within 29
+days of that hour (later writes are refused anyway). Re-rolling is idempotent and safe
+at any time; hours older than 30 days cannot be re-rolled once pruned (the call is a
+no-op for them), and need not be, since nothing can add to them. If the scheduler was
+down, roll the missed hours whenever it returns: a series with no row yet is rolled
+even for an old hour, and retention keeps unrolled raw. Call `applyRetention(db, now)`
+daily; it is independent of the rollup job. Values are bounded to +-1e15 (so an hour's
+`sum()` cannot overflow) and `requests` must be non-negative; both are refused at insert
+and CHECKed in the table. Readers: use `worstMinuteP95` and `requestWeightedP50`, whose
+names say what they are, rather than reading `max_value` off a p95 series. Size figures
+and what they mean for the budget: `docs/size-budget.md`.
 
 ## Collectors never write zero when a source is unreadable
 

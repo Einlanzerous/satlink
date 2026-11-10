@@ -29,6 +29,15 @@ test("insertSamples refuses a non-number value (no coercion to 0)", async () => 
   ).rejects.toThrow(/non-finite/);
 });
 
+test("insertSamples refuses a value that would overflow an hour's sum, and a negative weight", async () => {
+  await expect(
+    insertSamples(untouchable, [{ subject: "s", metric: "m", ts, value: 1.7e308 }]),
+  ).rejects.toThrow(/out-of-range/);
+  await expect(
+    insertSamples(untouchable, [{ subject: "s", metric: "requests", ts, value: -1 }]),
+  ).rejects.toThrow(/negative weight/);
+});
+
 test("insertSamples refuses an invalid timestamp", async () => {
   const bad = { subject: "s", metric: "m", ts: new Date("nope"), value: 1 };
   await expect(insertSamples(untouchable, [bad])).rejects.toThrow(/invalid timestamp/);

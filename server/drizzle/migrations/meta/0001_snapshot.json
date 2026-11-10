@@ -1,5 +1,5 @@
 {
-  "id": "f3112404-2217-42b7-bb0f-6105f2ab80ce",
+  "id": "7705f71e-b559-47be-a0c6-205629b1fa83",
   "prevId": "7d100416-3691-4084-a08a-f30ccfcd1874",
   "version": "7",
   "dialect": "postgresql",
@@ -90,6 +90,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "collector_runs_samples_written": {
+          "name": "collector_runs_samples_written",
+          "value": "\"collector_runs\".\"samples_written\" >= 0"
+        },
         "collector_runs_status": {
           "name": "collector_runs_status",
           "value": "\"collector_runs\".\"status\" IN ('ok', 'unavailable', 'error')"
@@ -160,6 +164,12 @@
         "weight_sum": {
           "name": "weight_sum",
           "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "weight_n": {
+          "name": "weight_n",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         }
@@ -262,9 +272,13 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "samples_value_finite": {
-          "name": "samples_value_finite",
-          "value": "\"samples\".\"value\" > '-Infinity'::double precision AND \"samples\".\"value\" < 'Infinity'::double precision"
+        "samples_value_range": {
+          "name": "samples_value_range",
+          "value": "\"samples\".\"value\" BETWEEN -1e15 AND 1e15"
+        },
+        "samples_requests_nonnegative": {
+          "name": "samples_requests_nonnegative",
+          "value": "\"samples\".\"metric\" <> 'requests' OR \"samples\".\"value\" >= 0"
         }
       },
       "isRLSEnabled": false

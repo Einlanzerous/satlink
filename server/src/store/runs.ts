@@ -3,7 +3,8 @@ import { collectorRuns } from "../schema";
 import type { Db } from "./types";
 
 export type RunResult =
-  | { status: "ok"; samplesWritten: number }
+  // `reason` on an ok run is a note about a partial success (e.g. samples refused as stale).
+  | { status: "ok"; samplesWritten: number; reason?: string }
   // `unavailable` (source unreadable) and `error` (collector broke) both say why;
   // `unavailable` also never carries samples, enforced by a CHECK as well.
   | { status: "unavailable"; reason: string; samplesWritten?: 0 }
@@ -27,7 +28,7 @@ export async function recordRun(db: Db, run: RunRecord): Promise<void> {
     startedAt: run.startedAt,
     finishedAt: run.finishedAt,
     status: run.status,
-    reason: run.status === "ok" ? null : run.reason,
+    reason: run.reason ?? null,
     samplesWritten: run.samplesWritten ?? 0,
   });
 }

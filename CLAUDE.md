@@ -89,10 +89,13 @@ docker build -t satlink .              # add --build-arg VERSION=x.y.z GIT_SHA=<
    the same step.
 4. **A collector never writes zero when a source is unreadable** (see
    `docs/design.md`). Absence is a value; zero is a claim. The store enforces
-   it: `insertSamples` rejects NaN/Infinity (and `samples.value` is CHECKed finite),
+   it: `insertSamples` rejects NaN/Infinity and out-of-range values (the table CHECKs
+   them too),
    an `unavailable` run records a reason and zero samples, and no store function
    coalesces missing data to 0. Raw samples are append-only (no UPDATE path); only
-   retention deletes, and only an hour already rolled up.
+   retention deletes, and only an hour already rolled up and older than 30 days; samples
+   older than 29 days are refused (`rejectedStale`), so a pruned hour never grows.
+   A rollup is never overwritten by a smaller recomputation.
 5. **No self-hosted runner jobs yet.** CI runs on `ubuntu-latest`. Do not add
    `pr-review.yml` or any `self-hosted` job until the runner is onboarded.
 6. **/healthz is the PRINCIPLES.md section 4 contract** and is unauthenticated:

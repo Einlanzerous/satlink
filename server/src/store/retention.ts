@@ -1,63 +1,86 @@
 import { sql } from "drizzle-orm";
-import type { Db } from "./types";
+import { DAY_MS, RAW_RETENTION_DAYS, WEIGHTED_BY, floorToHour, type Db } from "./types";
 
-export const RAW_RETENTION_DAYS = 30;
 export const RUNS_KEPT_PER_COLLECTOR = 500;
 
-const DAY_MS = 86_400_000;
-
 /**
- * Delete raw samples older than 30 days, but only an hour of a series whose rollup
- * row exists AND counts exactly the raw rows still present (n matches). The count
- * check is what protects a late sample or backfill that landed after the hour was
- * rolled up: that hour stays raw until `rollupHour` is re-run for it, instead of
- * vanishing without ever being counted. Rollups are never deleted. The cutoff is
- * floored to a UTC hour so an hour is kept or dropped whole.
+ * Delete raw samples whose hour ended before now minus 30 days (floored to a UTC
+ * hour, so an hour is kept or dropped whole), but only where the rows are exactly
+ * the ones the rollup counted. Rollups are never deleted. Also trims each
+ * collector's run history to its latest RUNS_KEPT_PER_COLLECTOR.
  *
- * Also trims each collector's run history to its latest RUNS_KEPT_PER_COLLECTOR.
+ * Why "exactly": raw rows are append-only until this deletes them, so inside the
+ * window a rollup whose `n` equals the raw count was computed from that same set of
+ * rows (a count can only match if no row was added). A late sample therefore keeps
+ * its hour raw until `rollupHour` is re-run. A weighted series also has to agree on
+ * its weight pairs (`weight_n`), and a weight series (`requests`) is kept while a
+ * dependent series (`latency_p50_ms`) in the same hour still has raw rows that are
+ * not being deleted. After this runs for an hour nothing can add rows to it, because
+ * insertSamples refuses samples older than 29 days; that, not the count, is what
+ * stops a re-sent hour from being counted as the old one.
  */
 export async function applyRetention(
   db: Db,
   now: Date,
 ): Promise<{ deletedSamples: number; trimmedRuns: number }> {
-  const cutoff = new Date(now.getTime() - RAW_RETENTION_DAYS * DAY_MS).toISOString();
+  const cutoff = floorToHour(new Date(now.getTime() - RAW_RETENTION_DAYS * DAY_MS)).toISOString();
+  const pairs = sql.join(
+    Object.entries(WEIGHTED_BY).map(([m, w]) => sql`(${m}::text, ${w}::text)`),
+    sql`, `,
+  );
 
   // Driven from the old raw rows (few, at steady state) rather than from every
   // rollup ever written, so the cost does not grow with the years of history.
   const deleted = await db.execute(sql`
-    WITH ready AS (
-      SELECT d.subject, d.metric, d.h
-      FROM (
-        SELECT subject, metric, date_trunc('hour', ts, 'UTC') AS h, count(*) AS c
-        FROM samples
-        WHERE ts < date_trunc('hour', ${cutoff}::timestamptz, 'UTC')
-        GROUP BY 1, 2, 3
-      ) d
-      JOIN hourly_rollups r
-        ON r.subject = d.subject AND r.metric = d.metric AND r.hour_start = d.h AND r.n = d.c
-    ), gone AS (
-      DELETE FROM samples s USING ready
-      WHERE s.subject = ready.subject AND s.metric = ready.metric
-        AND s.ts >= ready.h AND s.ts < ready.h + interval '1 hour'
-      RETURNING 1
-    )
-    SELECT count(*)::int AS n FROM gone
-  `);
+      WITH ready AS (
+        SELECT d.subject, d.metric, d.h
+        FROM (
+          SELECT s.subject, s.metric, date_trunc('hour', s.ts, 'UTC') AS h,
+                 count(DISTINCT s.ts) AS c, count(w.ts) AS pairs
+          FROM samples s
+          LEFT JOIN (VALUES ${pairs}) AS m(metric, weight_metric) ON m.metric = s.metric
+          LEFT JOIN samples w
+            ON w.subject = s.subject AND w.metric = m.weight_metric AND w.ts = s.ts
+          WHERE s.ts < ${cutoff}::timestamptz
+          GROUP BY 1, 2, 3
+        ) d
+        JOIN hourly_rollups r
+          ON r.subject = d.subject AND r.metric = d.metric AND r.hour_start = d.h
+         AND r.n = d.c AND coalesce(r.weight_n, 0) = d.pairs
+      ), deletable AS (
+        SELECT ready.* FROM ready
+        WHERE NOT EXISTS (
+          SELECT 1 FROM (VALUES ${pairs}) AS m(metric, weight_metric)
+          JOIN samples p ON p.metric = m.metric AND p.subject = ready.subject
+            AND p.ts >= ready.h AND p.ts < ready.h + interval '1 hour'
+          WHERE m.weight_metric = ready.metric
+            AND NOT EXISTS (
+              SELECT 1 FROM ready r2
+              WHERE r2.subject = ready.subject AND r2.metric = m.metric AND r2.h = ready.h)
+        )
+      ), gone AS (
+        DELETE FROM samples s USING deletable
+        WHERE s.subject = deletable.subject AND s.metric = deletable.metric
+          AND s.ts >= deletable.h AND s.ts < deletable.h + interval '1 hour'
+        RETURNING 1
+      )
+      SELECT count(*)::int AS n FROM gone
+    `);
 
   const trimmed = await db.execute(sql`
-    WITH gone AS (
-      DELETE FROM collector_runs
-      WHERE id IN (
-        SELECT id FROM (
-          SELECT id, row_number() OVER (
-            PARTITION BY collector ORDER BY started_at DESC, id DESC) AS rn
-          FROM collector_runs
-        ) ranked WHERE rn > ${RUNS_KEPT_PER_COLLECTOR}
+      WITH gone AS (
+        DELETE FROM collector_runs
+        WHERE id IN (
+          SELECT id FROM (
+            SELECT id, row_number() OVER (
+              PARTITION BY collector ORDER BY started_at DESC, id DESC) AS rn
+            FROM collector_runs
+          ) ranked WHERE rn > ${RUNS_KEPT_PER_COLLECTOR}
+        )
+        RETURNING 1
       )
-      RETURNING 1
-    )
-    SELECT count(*)::int AS n FROM gone
-  `);
+      SELECT count(*)::int AS n FROM gone
+    `);
 
   return {
     deletedSamples: Number(deleted[0]?.n ?? 0),

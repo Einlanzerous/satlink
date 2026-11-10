@@ -23,3 +23,22 @@ export const WEIGHTED_BY: Readonly<Record<string, string>> = {
 };
 
 export const HOUR_MS = 3_600_000;
+
+export const DAY_MS = 86_400_000;
+
+/** Raw samples are pruned once their hour is older than this and rolled up. */
+export const RAW_RETENTION_DAYS = 30;
+
+/**
+ * Samples older than this are refused at insert. One day short of retention on
+ * purpose: no write can ever target an hour that retention may be deleting, so a
+ * pruned hour can never grow new raw rows (which would be rolled up wrongly or
+ * deleted uncounted). The one-day gap is also the clock-skew tolerance between the
+ * process that inserts and the one that prunes.
+ */
+export const WRITE_HORIZON_DAYS = 29;
+
+export const floorToHour = (d: Date): Date => new Date(d.getTime() - (d.getTime() % HOUR_MS));
+
+/** Bound on |value|, mirrored by the samples_value_range CHECK. */
+export const MAX_ABS_VALUE = 1e15;

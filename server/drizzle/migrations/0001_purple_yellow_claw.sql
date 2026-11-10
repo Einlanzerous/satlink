@@ -11,6 +11,7 @@ CREATE TABLE "collector_runs" (
 	"status" text NOT NULL,
 	"reason" text,
 	"samples_written" integer NOT NULL,
+	CONSTRAINT "collector_runs_samples_written" CHECK ("collector_runs"."samples_written" >= 0),
 	CONSTRAINT "collector_runs_status" CHECK ("collector_runs"."status" IN ('ok', 'unavailable', 'error')),
 	CONSTRAINT "collector_runs_reason" CHECK ("collector_runs"."status" = 'ok' OR "collector_runs"."reason" IS NOT NULL),
 	CONSTRAINT "collector_runs_unavailable_empty" CHECK ("collector_runs"."status" <> 'unavailable' OR "collector_runs"."samples_written" = 0)
@@ -25,7 +26,8 @@ CREATE TABLE "hourly_rollups" (
 	"max_value" double precision NOT NULL,
 	"sum_value" double precision NOT NULL,
 	"weighted_sum" double precision,
-	"weight_sum" double precision
+	"weight_sum" double precision,
+	"weight_n" integer
 );
 --> statement-breakpoint
 CREATE TABLE "samples" (
@@ -35,7 +37,8 @@ CREATE TABLE "samples" (
 	"value" double precision NOT NULL,
 	"labels" jsonb,
 	CONSTRAINT "samples_subject_metric_ts_pk" PRIMARY KEY("subject","metric","ts"),
-	CONSTRAINT "samples_value_finite" CHECK ("samples"."value" > '-Infinity'::double precision AND "samples"."value" < 'Infinity'::double precision)
+	CONSTRAINT "samples_value_range" CHECK ("samples"."value" BETWEEN -1e15 AND 1e15),
+	CONSTRAINT "samples_requests_nonnegative" CHECK ("samples"."metric" <> 'requests' OR "samples"."value" >= 0)
 );
 --> statement-breakpoint
 CREATE INDEX "collector_runs_collector_started_idx" ON "collector_runs" USING btree ("collector","started_at" DESC NULLS LAST);--> statement-breakpoint
