@@ -6,6 +6,7 @@ import {
   PROBE_STATE_CODES,
 } from "@satlink/shared";
 
+import { parseEnv } from "../../src/env";
 import { buildCollectors } from "../../src/collector/registry";
 import {
   containerSamples,
@@ -485,7 +486,7 @@ describe("docker collector", () => {
 describe("registry", () => {
   test("registers probe and docker, with no config at all", async () => {
     const collectors = buildCollectors({
-      env: { PORT: 4015, DATABASE_URL: "postgres://x/y_test" } as never,
+      env: parseEnv({ DATABASE_URL: "postgres://x/y_test" }),
       db: {} as never,
     });
     const byName = Object.fromEntries(collectors.map((c) => [c.name, c]));

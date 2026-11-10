@@ -47,3 +47,24 @@ export const DOCKER_METRIC = {
   restartCount: "container_restart_count",
   health: "container_health",
 } as const;
+
+// One numeric code per delivery state of a (service, environment) pair, stored as the
+// `delivery_state` sample value. Defined once so the collector that writes it and the
+// boards that read it cannot drift. Codes start at 1: 0 is never a state, so a stray
+// zero cannot read as one (docs/design.md, absence is a value). The names mirror
+// Switchyard's matrix (`probe_state`, `claimed_not_confirmed`, a claim's `status`).
+// Append only: a stored code must keep its meaning.
+export const DELIVERY_STATE_CODES = {
+  observed: 1,
+  claimed_not_confirmed: 2,
+  in_flight: 3,
+  stopped_reporting: 4,
+  failed: 5,
+  rolled_back: 6,
+  unreachable: 7,
+  no_version: 8,
+  never_observed: 9,
+  not_probed: 10,
+} as const;
+export type DeliveryState = keyof typeof DELIVERY_STATE_CODES;
+export * from "./host";

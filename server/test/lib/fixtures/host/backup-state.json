@@ -1,0 +1,16 @@
+{
+  "hub": {
+    "read_data_cursor": 3,
+    "last_check_at": "2026-01-04T03:10:00Z",
+    "last_readdata_at": "2026-01-02T03:20:00Z"
+  },
+  "preflight_failed_count": 0,
+  "unavailable_clusters": [],
+  "destinations": {
+    "offsite-a": {
+      "last_attempt_at": "2026-01-10T03:41:07Z",
+      "last_success_at": "2026-01-10T03:41:07Z",
+      "consecutive_misses": 0
+    }
+  }
+}

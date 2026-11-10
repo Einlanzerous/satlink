@@ -43,6 +43,7 @@ is SATL-14, secrets fan-out SATL-15).
   `scan-all.ts` (one scan of `repos.json`, prints counts only; `GITHUB_TOKEN=... bun server/src/practices/scan-all.ts`).
   Persistence is SATL-35. Recorded GitHub responses for the reader tests are in
   `server/test/lib/fixtures/github/`, for the checks in `server/test/lib/fixtures/practices/` (`SOURCES.txt` says what is recorded and what is synthetic).
+- `server/src/collector/collectors/host/` — disk, memory, GPU and backup collectors (SATL-20) and `server/src/forecast.ts`; see `docs/collectors/host.md`.
 - `Dockerfile`, `.dockerignore` — the server image (multi-stage, Bun).
 - `client/` — `@satlink/client`. Vue 3 + Vite, Composition API. `src/styles/tokens.css`
   holds the light and dark tokens (`data-theme` override, else the OS preference);
@@ -50,6 +51,7 @@ is SATL-14, secrets fan-out SATL-15).
 - `shared/` — `@satlink/shared`. Types and constants used by both sides; a
   change here is a two-consumer change.
 - `docs/collectors/probe-docker.md` — the probe and Docker-state collectors (SATL-19).
+- `docs/collectors/ledger.md` — the delivery-ledger collector (SATL-22): samples, unavailable cases.
 - `docs/design.md` — architecture decisions so far. `docs/size-budget.md` — store size arithmetic and measurement.
 - `.github/workflows/` — `ci.yml` (`check`, `unit`, `integration`,
   `client-build`) and `release.yml` (release-please).
