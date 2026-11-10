@@ -55,6 +55,7 @@ is SATL-14, secrets fan-out SATL-15).
 - `client/src/` also holds the Overview board (SATL-29, `docs/ui.md`): `api/` (typed client, interim
   sessionStorage token), `composables/usePolled.ts`, `components/ReadingView.vue` (every reading kind,
   exhaustive) and the board parts, `views/OverviewBoard.vue`. The Practices board (SATL-36, `docs/ui.md`) is `views/PracticesBoard.vue`, `components/Practices*.vue`, `GapDetail.vue`, `PracticeMark.vue`, `api/practices-shape.ts` and `lib/practices.ts`; `lib/state-spec.ts` is the single glyph/tone table for every state. `client/dev/` is the synthetic seed and mock API for screenshots (`bun run --cwd client mock`), never bundled; it and the Vite config have their own `tsconfig.node.json` (the only place Bun globals are visible).
+- `client/src/` also holds the Service board (SATL-47, `docs/ui.md`): `views/ServiceBoard.vue` (route `/services/:name`), `components/service/`, `api/service-shape.ts`, `lib/service.ts` and `lib/chart.ts`; `client/dev/seed-service.ts` is its synthetic seed and the mock serves it.
 - `shared/` — `@satlink/shared`. Types and constants used by both sides; a
   change here is a two-consumer change.
 - `docs/collectors/probe-docker.md` — the probe and Docker-state collectors (SATL-19).
@@ -186,7 +187,7 @@ docker build -t satlink .              # add --build-arg VERSION=x.y.z GIT_SHA=<
 16. **The client never draws absence as a value.** Each reading kind is interpreted in one exhaustive
     place: `ReadingView` (via `describeReading` and `staleAsOf` in `lib/reading.ts`) for `Reading` and
     `Unprobed`, `DayCells` for `StatusCell`, `trendPoints` for `TrendPoint`, `StatusBanner` for severity and
-    `BoxCard`/`lib/box.ts` for the disk forecast and backup result; each ends in a `never` check or a
+    `BoxCard`/`lib/box.ts` for the disk forecast and backup result, `describeAvailability` and `hourlyValues` (`lib/service.ts`) for the Service board's availability results and hourly points (a percent only from a `percent` result, a gap hour is `null`); each ends in a `never` check or a
     `Record` over the union, so a new kind is a compile error. `unprobed` is never green, a gap hour is never
     a good one, a banner whose counts contradict its severity is drawn neutral and "inconsistent", a failed
     refresh keeps the last good data flagged (never dimmed) and a malformed answer is the "unreadable"

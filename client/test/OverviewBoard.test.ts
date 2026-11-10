@@ -1,4 +1,4 @@
-import { flushPromises, mount } from "@vue/test-utils";
+import { config, flushPromises, mount, RouterLinkStub } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type {
   BannerSeverity,
@@ -12,6 +12,9 @@ import { POLL_INTERVAL_MS } from "../src/composables/usePolled";
 import OverviewBoard from "../src/views/OverviewBoard.vue";
 import boardSource from "../src/views/OverviewBoard.vue?raw";
 import { syntheticOverview } from "../dev/seed";
+
+// The services table links to the Service board; these tests mount the board without a router.
+config.global.stubs = { RouterLink: RouterLinkStub };
 
 const fetchMock = vi.fn();
 const json = (status: number, body: unknown = {}) => new Response(JSON.stringify(body), { status });
@@ -283,6 +286,17 @@ describe("OverviewBoard", () => {
     expect(w.text()).toContain("Loading the overview");
     await flushPromises();
     expect(w.get(".updated").text()).toMatch(/^updated \d\d:\d\d:\d\d$/);
+  });
+
+  test("each service name links to its Service board, by an encoded route param", async () => {
+    fetchMock.mockResolvedValue(json(200, syntheticOverview("prod")));
+    const w = await board();
+    const links = w.findAllComponents(RouterLinkStub);
+    expect(links.map((l) => l.text())).toContain("svc-alpha");
+    expect(links.find((l) => l.text() === "svc-alpha")?.props("to")).toEqual({
+      name: "service",
+      params: { name: "svc-alpha" },
+    });
   });
 
   test("an empty estate says so", async () => {

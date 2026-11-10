@@ -3,6 +3,7 @@
 // (nothing in src/ imports it) and never talks to a real estate.
 import { OVERVIEW_ENVS, type OverviewEnv } from "@satlink/shared";
 import { syntheticOverview, syntheticPractices, type PracticesScenario } from "./seed";
+import { syntheticService } from "./seed-service";
 
 // Screenshots need the other states of the practices board: GET /__scenario/<name> switches it.
 let scenario: PracticesScenario = "ok";
@@ -19,12 +20,19 @@ Bun.serve({
       return new Response(scenario);
     }
     if (url.pathname === "/api/practices") return Response.json(syntheticPractices(scenario));
-    if (url.pathname !== "/api/overview") return new Response("not found", { status: 404 });
+    const service = /^\/api\/services\/([^/]+)$/.exec(url.pathname);
+    if (url.pathname !== "/api/overview" && service === null) {
+      return new Response("not found", { status: 404 });
+    }
     const env = url.searchParams.get("env") ?? "prod";
     if (!OVERVIEW_ENVS.includes(env as OverviewEnv)) {
       return Response.json({ error: "bad env" }, { status: 400 });
     }
-    return Response.json(syntheticOverview(env as OverviewEnv));
+    if (service === null) return Response.json(syntheticOverview(env as OverviewEnv));
+    const body = syntheticService(decodeURIComponent(service[1] ?? ""), env as OverviewEnv);
+    return body === null
+      ? Response.json({ error: "not found" }, { status: 404 })
+      : Response.json(body);
   },
 });
 

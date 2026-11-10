@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { computed, onErrorCaptured, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { getPractices } from "../api/client";
 import Card from "../components/Card.vue";
 import ConnectForm from "../components/ConnectForm.vue";
 import GapDetail from "../components/GapDetail.vue";
 import PracticesKpis from "../components/PracticesKpis.vue";
 import PracticesMatrix from "../components/PracticesMatrix.vue";
+import { useBoardFeedback } from "../composables/useBoardFeedback";
 import { usePolled } from "../composables/usePolled";
-import { ERROR_TEXT } from "../lib/api-errors";
 import { formatClock, formatTime } from "../lib/format";
 import {
   PRACTICES_POLL_MS,
@@ -18,27 +18,14 @@ import {
   type RowFilter,
 } from "../lib/practices";
 
+const key = ref("practices");
 const { data, error, loading, updatedAt, refresh } = usePolled(
   getPractices,
-  ref("practices"),
+  key,
   PRACTICES_POLL_MS,
 );
 
-// Belt for api/practices-shape.ts, as on the Overview.
-const renderFailed = ref(false);
-onErrorCaptured(() => {
-  renderFailed.value = true;
-  return false;
-});
-watch(data, () => (renderFailed.value = false));
-
-const failure = computed(() =>
-  renderFailed.value
-    ? ERROR_TEXT.invalid
-    : error.value === null || error.value === "unauthorized"
-      ? null
-      : ERROR_TEXT[error.value],
-);
+const { renderFailed, failure } = useBoardFeedback(data, error, key);
 
 const ok = computed<PracticesOk | null>(() => (data.value?.kind === "ok" ? data.value : null));
 

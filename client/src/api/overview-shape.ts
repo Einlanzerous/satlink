@@ -4,21 +4,22 @@ import { UNAVAILABLE_REASONS, type OverviewEnv, type OverviewResponse } from "@s
 // missing nested field is `invalid` at the boundary instead of a render error half way down the
 // page. It does not re-validate the server's contract (the views switch on `kind` exhaustively);
 // it refuses a body the views would crash on.
-type Rec = Record<string, unknown>;
+export type Rec = Record<string, unknown>;
 
-const rec = (x: unknown): x is Rec => typeof x === "object" && x !== null && !Array.isArray(x);
-const str = (x: unknown): x is string => typeof x === "string";
-const num = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
-const bool = (x: unknown): x is boolean => typeof x === "boolean";
-const list = (x: unknown, each: (item: unknown) => boolean): boolean =>
+export const rec = (x: unknown): x is Rec =>
+  typeof x === "object" && x !== null && !Array.isArray(x);
+export const str = (x: unknown): x is string => typeof x === "string";
+export const num = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+export const bool = (x: unknown): x is boolean => typeof x === "boolean";
+export const list = (x: unknown, each: (item: unknown) => boolean): boolean =>
   Array.isArray(x) && x.every(each);
 
-const STATES = ["healthy", "unhealthy", "unreachable"];
+export const STATES = ["healthy", "unhealthy", "unreachable"];
 const SEVERITIES = ["ok", "degraded", "down", "unknown"];
 const CELL_KINDS = ["value", "unprobed", "unavailable"];
 const FORECASTS = ["days_to_full", "not_filling", "not_enough_history", "not_forecastable"];
 
-function reading(x: unknown, inner: (v: unknown) => boolean = () => true, unprobed = false) {
+export function reading(x: unknown, inner: (v: unknown) => boolean = () => true, unprobed = false) {
   if (!rec(x)) return false;
   switch (x.kind) {
     case "value":

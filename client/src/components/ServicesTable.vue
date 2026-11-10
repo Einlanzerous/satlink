@@ -71,7 +71,9 @@ function uptime(startedAt: string): string {
         <tbody>
           <tr v-for="{ key, row, block } in lines" :key="key">
             <th scope="row" class="name">
-              {{ row.name }}
+              <RouterLink :to="{ name: 'service', params: { name: row.name } }" class="link">{{
+                row.name
+              }}</RouterLink>
               <span v-if="env === 'both'" class="env-tag">{{ block.env }}</span>
             </th>
             <td>
@@ -237,6 +239,15 @@ td > .reading {
   white-space: nowrap;
   font-size: 14px;
   font-weight: 600;
+}
+
+.link {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.link:hover {
+  text-decoration: underline;
 }
 
 .env-tag {

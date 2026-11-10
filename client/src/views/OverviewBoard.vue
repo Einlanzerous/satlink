@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onErrorCaptured, ref, watch } from "vue";
+import { ref } from "vue";
 import { getOverview } from "../api/client";
 import type { OverviewEnv } from "@satlink/shared";
 import BoxCard from "../components/BoxCard.vue";
@@ -9,48 +9,14 @@ import EnvToggle from "../components/EnvToggle.vue";
 import OverviewKpis from "../components/OverviewKpis.vue";
 import ServicesTable from "../components/ServicesTable.vue";
 import StatusBanner from "../components/StatusBanner.vue";
+import { useBoardFeedback } from "../composables/useBoardFeedback";
 import { usePolled } from "../composables/usePolled";
-import { ERROR_TEXT } from "../lib/api-errors";
 import { formatClock } from "../lib/format";
 
 const env = ref<OverviewEnv>("prod");
 const { data, error, loading, updatedAt, refresh } = usePolled(() => getOverview(env.value), env);
 
-// Belt for the boundary check in api/overview-shape.ts: if a board part still throws while
-// rendering, say the answer is unreadable instead of leaving half a page.
-const renderFailed = ref(false);
-onErrorCaptured(() => {
-  renderFailed.value = true;
-  return false;
-});
-watch(data, () => (renderFailed.value = false));
-
-const failure = computed(() =>
-  renderFailed.value
-    ? ERROR_TEXT.invalid
-    : error.value === null || error.value === "unauthorized"
-      ? null
-      : ERROR_TEXT[error.value],
-);
-
-// One short polite message when refreshing starts working again after a failure; the failure
-// itself is the stale note in the same live region. Not repeated on every poll.
-const RECOVERED_SHOWN_MS = 8_000;
-const recovered = ref(false);
-let recoveredTimer: ReturnType<typeof setTimeout> | undefined;
-watch(error, (now, before) => {
-  clearTimeout(recoveredTimer);
-  recovered.value = false;
-  if (now === null && before !== null && before !== "unauthorized" && data.value !== null) {
-    recovered.value = true;
-    recoveredTimer = setTimeout(() => (recovered.value = false), RECOVERED_SHOWN_MS);
-  }
-});
-watch(env, () => {
-  clearTimeout(recoveredTimer);
-  recovered.value = false;
-});
-onBeforeUnmount(() => clearTimeout(recoveredTimer));
+const { renderFailed, failure, recovered } = useBoardFeedback(data, error, env);
 </script>
 
 <template>
