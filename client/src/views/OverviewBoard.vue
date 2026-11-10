@@ -75,24 +75,6 @@ const { renderFailed, failure, recovered } = useBoardFeedback(data, error, env);
   gap: 10px 14px;
 }
 
-.updated {
-  font-size: 13px;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-}
-
-.refresh {
-  min-height: 36px;
-  padding: 0 14px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
 .state p {
   margin: 0;
   color: var(--text-muted);
@@ -108,16 +90,6 @@ const { renderFailed, failure, recovered } = useBoardFeedback(data, error, env);
   border-radius: var(--radius-control);
   background: var(--chip-ok-bg);
   color: var(--chip-ok-fg);
-  font-weight: 600;
-  font-size: 13px;
-}
-
-.stale-note {
-  margin: 0;
-  padding: 10px 14px;
-  border-radius: var(--radius-control);
-  background: var(--chip-warn-bg);
-  color: var(--chip-warn-fg);
   font-weight: 600;
   font-size: 13px;
 }

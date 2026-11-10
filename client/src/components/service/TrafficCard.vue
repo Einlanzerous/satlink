@@ -41,8 +41,8 @@ const reported = computed(() =>
         <template #value="{ value }">
           <span class="big">{{ value.count }}</span>
           <span class="note"
-            >counted over {{ value.coveredMinutes }} of {{ value.windowMinutes }} observed
-            minutes<template v-if="value.coveredMinutes < value.windowMinutes"
+            >counted in the {{ value.coveredMinutes }} of {{ value.windowMinutes }} minutes Traefik
+            was observed<template v-if="value.coveredMinutes < value.windowMinutes"
               >: a lower bound, the collector missed the rest</template
             ></span
           >

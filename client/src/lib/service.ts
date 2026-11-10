@@ -10,14 +10,17 @@ import { assertNever } from "./reading";
 const HOUR_MS = 3_600_000;
 
 /** The coverage as a whole percent, rounded DOWN: 49.9% observed must not read "50%". */
-export const formatCoverage = (fraction: number): string => `${Math.floor(fraction * 100)}%`;
+// The epsilon absorbs binary error (0.29 * 100 is 28.999...) without ever rounding up a real shortfall.
+const floorTo = (x: number, scale: number): number => Math.floor(x * scale + 1e-9);
+
+export const formatCoverage = (fraction: number): string => `${floorTo(fraction, 100)}%`;
 
 /**
  * An availability percent that never rounds up into a claim it did not earn: 99.996 is
  * "99.99", and only an exact 100 reads "100".
  */
 export function formatAvailability(percent: number): string {
-  return percent >= 100 ? "100" : (Math.floor(percent * 100) / 100).toFixed(2);
+  return percent >= 100 ? "100" : (floorTo(percent, 100) / 100).toFixed(2);
 }
 
 export interface AvailabilityText {

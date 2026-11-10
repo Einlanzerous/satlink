@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import { useRoute } from "vue-router";
-import type { OverviewEnv, ServiceEnvBlock } from "@satlink/shared";
+import { computed } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { OVERVIEW_ENVS, type OverviewEnv, type ServiceEnvBlock } from "@satlink/shared";
 import { getService, type ApiResult } from "../api/client";
 import Card from "../components/Card.vue";
 import ConnectForm from "../components/ConnectForm.vue";
@@ -28,7 +28,12 @@ const name = computed(() => {
   return typeof raw === "string" && NAME.test(raw) ? raw : null;
 });
 
-const env = ref<OverviewEnv>("prod");
+// The env lives in the URL (?env=) so a reload keeps Dev or Both; anything else is prod.
+const router = useRouter();
+const env = computed<OverviewEnv>({
+  get: () => OVERVIEW_ENVS.find((e) => e === route.query.env) ?? "prod",
+  set: (value) => void router.replace({ query: { ...route.query, env: value } }),
+});
 const key = computed(() => `${name.value ?? ""}|${env.value}`);
 const unknownName: ApiResult<never> = { ok: false, error: "not_found" };
 const { data, error, loading, updatedAt, refresh } = usePolled(
@@ -74,7 +79,11 @@ const unknown = computed(() => error.value === "not_found" && data.value === nul
     <ConnectForm v-if="error === 'unauthorized'" @connected="refresh" />
     <Card v-else-if="unknown" class="state" title="Unknown service">
       <p role="alert">
-        The Satlink server has no service by this name.
+        {{
+          name === null
+            ? "That is not a valid service name."
+            : "The Satlink server has no service by this name."
+        }}
         <RouterLink to="/">Back to the Overview</RouterLink>
       </p>
     </Card>
@@ -88,11 +97,13 @@ const unknown = computed(() => error.value === "not_found" && data.value === nul
       <header class="head">
         <h2>{{ data.name }}</h2>
         <template v-for="b in blocks" :key="b.env">
+          <span v-if="b.status.kind !== 'value'" class="lab">{{ b.env }} status</span>
           <ReadingView :reading="b.status" compact>
             <template #value="{ value }">
               <StatusChip :state="value.state" />
             </template>
           </ReadingView>
+          <span v-if="b.identity.kind !== 'value'" class="lab">{{ b.env }} version</span>
           <ReadingView :reading="b.identity" compact>
             <template #value="{ value }">
               <span class="chip mono">
@@ -195,6 +206,11 @@ h2 {
   border-radius: var(--radius-chip);
   background: var(--track);
   font-size: 12px;
+}
+
+.lab {
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 .sha {

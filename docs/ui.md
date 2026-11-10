@@ -1,4 +1,4 @@
-# UI: the Overview board (SATL-29)
+# UI: the Overview board (SATL-29) and the Practices board (SATL-36)
 
 The client (`client/`, Vue 3 + Vite) draws `GET /api/overview` (`docs/api.md`, types in
 `shared/src/overview.ts`). The board invents nothing: every number is a `value` reading, and every
@@ -32,6 +32,31 @@ other kind (`unprobed`, `not_wired`, `unavailable`) is drawn as itself.
 - Cut on purpose: the Users column, the time-range picker, "Ask Relay", the incident link, the alerts
   list, the GPU 24 h chart. Practices and Evals are `not_wired` tiles, not boards.
 
+## The Practices board (SATL-36)
+
+`views/PracticesBoard.vue` draws `GET /api/practices` through the same `apiGet` and `usePolled` (every 5 minutes,
+`PRACTICES_POLL_MS`: the scan is daily) and the same failure words (`lib/api-errors.ts`, shared with the Overview).
+`api/practices-shape.ts` is its boundary check. Pure rules are in `lib/practices.ts`; `lib/state-spec.ts` is the one
+glyph, label and tone table for every state (`StatusChip` and `PracticeMark` both read it).
+
+- Every state has its own glyph and words, never colour alone: present ✓, stale !, missing ✕ (the only red),
+  not applicable –, unreadable ? (neutral, dashed), undefined ○, not implemented ◇, and "not in this scan" ⋯ for a
+  practice the scan stored no entry for. Unreadable, undefined and not-in-scan are never a gap.
+- A gap is a `missing` or `stale` cell in a defined column. "Has a gap" and "Services only" are client filters, counts
+  included. A selection the filter hides is dropped.
+  "Unreadable" is a fourth filter (a repo with an unreadable defined cell, also marked "? unreadable" in the grid): such a repo
+  is neither covered nor a gap, so it has its own way to be found. The panel count says what is not known
+  ("7 of 8 present, 1 not known", "Nothing could be read for this repo"), never a smaller denominator.
+- A `not_defined`/`not_implemented` column is drawn as that for every row (header note names `decidedBy`, SATL-33).
+- KPIs: no trend number without a trend: `short_history` reads "N of 30 days of history", `no_baseline_in_window` reads
+  "history has a hole where the 30-day baseline should be". Biggest gap names its column's unreadable cells.
+- The gap panel lists every defined cell that is not present, with the scan's evidence and the registry's fix and a
+  copyable path (fix only for missing or stale; an unreadable cell is "not known").
+- `unavailable` is said by reason (no scan yet, scanner unavailable, scanner error); `not_wired` names its ticket;
+  `scan.stale` and `scan.datedInFuture` are a banner above the KPIs.
+- Cut on purpose: the design "Draft a ticket for these" button. The grid scrolls inside its own container with the
+  repo column pinned.
+
 ## Run it against the mock (synthetic data)
 
 ```sh
@@ -39,7 +64,7 @@ bun run --cwd client mock                                 # synthetic seed on 12
 SATLINK_API_URL=http://127.0.0.1:4590 bun run --cwd client dev
 ```
 
-`client/dev/seed.ts` is invented (`svc-alpha`, ...): screenshots for PRs come from it and from nothing
+`client/dev/seed.ts` is invented (`svc-alpha`, `repo-alpha`, ...); `GET /__scenario/<name>` on the mock (`partial`, `short_history`, `no_baseline`, `stale`, `future`, `unavailable`, `not_wired`) switches the practices answer: screenshots for PRs come from it and from nothing
 else, because Trestle is public and permanent. `client/dev/` is not part of the production bundle.
 
 ## Run it against a real server
@@ -79,7 +104,8 @@ what both boards say about a failing read.
   unchanged (there is no list page). The name is a router param: it is checked against the shape of a
   service name before anything is sent (a name that fails is "unknown" with no request), encoded into the
   path by `getService`, and only ever drawn as text. A 404 is the "unknown service" state with a link back;
-  the server's body is never read or shown.
+  the server's body is never read or shown (a name that fails the check says "not a valid service name").
+  The env is the `?env=` query parameter (junk falls back to prod), so a reload keeps Dev or Both.
 - **Availability tiles (24 h, 7 d, 30 d).** A percent only for a `percent` result, truncated rather than
   rounded up (99.996 reads 99.99), with how much of the window was observed. `insufficient_coverage` shows
   "N% of the window observed" and no percent; `insufficient_history` shows "N days of history"; `unprobed`
@@ -89,7 +115,10 @@ what both boards say about a failing read.
   was last recreated") and uptime.
 - **The 24 h charts.** Requests per minute and worst p95 as lines, 5xx per hour as bars, in plain SVG. An
   hour with no sample is a shaded gap (the line breaks, there is no bar); a measured 0 is a point on the
-  baseline or a hairline bar, so the two never look alike. Deploy marks are the reporter's claim:
+  baseline or a hairline bar, so the two never look alike (a real count is at least 2 px tall). A gap
+  band has a dashed edge as well as a fill. Each chart has a sentence (peak, latest, hours with no data)
+  and a visually hidden hourly table. A deploy mark is for the whole service, so in Both it appears on
+  both environments' charts and the legend says so. Deploy marks are the reporter's claim:
   "reported deploy (the reporter's claim, not observed)", never "deployed". WebSocket upgrades are a
   separate block with their covered minutes (a lower bound when the collector missed some).
 - **Prod vs dev, Delivery, People.** The comparison is drawn only when the API says both sides are

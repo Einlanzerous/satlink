@@ -59,11 +59,14 @@ const WINDOWS: Array<{ key: AvailabilityWindow; label: string }> = [
     <KpiTile label="Error rate, 24 h">
       <ReadingView :reading="block.traffic.errorRate">
         <template #value="{ value }">
-          <span class="figure"
-            ><span class="big">{{ formatErrorPercent(value.percent, value.errors) }}</span
-            ><span class="unit">% 5xx</span></span
-          >
-          <span class="note">{{ value.errors }} of {{ value.requests }} requests</span>
+          <template v-if="value.requests > 0">
+            <span class="figure"
+              ><span class="big">{{ formatErrorPercent(value.percent, value.errors) }}</span
+              ><span class="unit">% 5xx</span></span
+            >
+            <span class="note">{{ value.errors }} of {{ value.requests }} requests</span>
+          </template>
+          <span v-else class="note">No requests in the window, so no rate.</span>
         </template>
       </ReadingView>
     </KpiTile>

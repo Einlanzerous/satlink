@@ -13,6 +13,7 @@ const props = defineProps<{ series: TrafficPoint[]; reportedDeploys: string[] }>
 
 const W = 480;
 const H = 72;
+const MIN_BAR = 2;
 
 interface Panel {
   metric: HourMetric;
@@ -35,10 +36,21 @@ const panels = computed(() =>
     const known = values.filter((v): v is number => v !== null);
     const max = known.length === 0 ? 0 : Math.max(...known);
     const opts = { w: W, h: H, min: 0, max, centered: true };
+    const latest = known.at(-1) ?? null;
+    const gaps = values.flatMap((v, i) => (v === null ? [i] : []));
     return {
       ...panel,
+      // The text alternative: what a sighted reader gets from the shape, in words.
+      summary:
+        known.length === 0
+          ? `${panel.title}: no data in the window.`
+          : `${panel.title}, hourly: peak ${Math.round(max * 10) / 10} ${panel.unit}, latest ${Math.round((latest ?? 0) * 10) / 10} ${panel.unit}, ${gaps.length} ${gaps.length === 1 ? "hour" : "hours"} with no data.`,
+      rows: values.map((v, i) => ({
+        hour: props.series[i]?.hour ?? "",
+        text: v === null ? "no data" : `${Math.round(v * 10) / 10} ${panel.unit}`,
+      })),
       peak: known.length === 0 ? null : Math.round(max * 10) / 10,
-      gaps: values.flatMap((v, i) => (v === null ? [i] : [])),
+      gaps,
       runs: panel.bars ? [] : polylineRuns(values, opts),
       bars: panel.bars
         ? values.flatMap((v, i) =>
@@ -49,9 +61,10 @@ const panels = computed(() =>
                     i,
                     count: v,
                     x: slotX(i, n.value, opts) - slot.value * 0.3,
-                    // A measured 0 keeps a hairline so it is distinguishable from a gap.
-                    y: v === 0 ? H - 3 : yOf(v, opts),
-                    h: v === 0 ? 1 : H - 2 - yOf(v, opts),
+                    // A measured 0 keeps a hairline so it is distinguishable from a gap, and any
+                    // real count at least MIN_BAR so a 1 beside a peak of 1000 is still visible.
+                    y: v === 0 ? H - 3 : H - 2 - Math.max(MIN_BAR, H - 2 - yOf(v, opts)),
+                    h: v === 0 ? 1 : Math.max(MIN_BAR, H - 2 - yOf(v, opts)),
                   },
                 ],
           )
@@ -83,7 +96,8 @@ const ticks = computed(() =>
       <span><i class="sw err" />5xx</span>
       <span><i class="sw gap" />shaded: no data for the hour</span>
       <span v-if="marks.length > 0"
-        ><i class="sw mark" />reported deploy (the reporter's claim, not observed)</span
+        ><i class="sw mark" />reported deploy (the reporter's claim, not observed; whole service,
+        not per environment)</span
       >
     </div>
     <div v-for="p in panels" :key="p.metric" class="panel" :data-panel="p.metric">
@@ -96,13 +110,14 @@ const ticks = computed(() =>
       </div>
       <svg
         role="img"
-        :aria-label="`${p.title}, one value per hour, ${p.gaps.length} hours with no data`"
+        :aria-label="p.summary"
         :viewBox="`0 0 ${W} ${H}`"
         preserveAspectRatio="none"
         width="100%"
         :height="H"
         fill="none"
       >
+        <desc>{{ p.summary }}</desc>
         <line :x1="0" :y1="H - 1" :x2="W" :y2="H - 1" class="base" />
         <rect
           v-for="i in p.gaps"
@@ -145,6 +160,20 @@ const ticks = computed(() =>
           :height="b.h"
         />
       </svg>
+      <table class="sr-only">
+        <caption>
+          {{
+            p.title
+          }}
+          by hour
+        </caption>
+        <tbody>
+          <tr v-for="r in p.rows" :key="r.hour">
+            <th scope="row">{{ formatTime(r.hour) }}</th>
+            <td>{{ r.text }}</td>
+          </tr>
+        </tbody>
+      </table>
     </div>
     <div class="axis" aria-hidden="true">
       <span v-for="t in ticks" :key="t">{{ t }}</span>
@@ -223,8 +252,21 @@ svg {
   stroke: var(--border);
   vector-effect: non-scaling-stroke;
 }
+/* The fill alone is 1.2:1 against the card, so the band also has a dashed edge (3:1 and up). */
 .gap {
   fill: var(--track);
+  stroke: var(--text-faint);
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .mark {
   stroke: var(--state-info);

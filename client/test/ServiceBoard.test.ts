@@ -15,9 +15,10 @@ import ComparisonCard from "../src/components/service/ComparisonCard.vue";
 import PeopleCard from "../src/components/service/PeopleCard.vue";
 import ServiceKpis from "../src/components/service/ServiceKpis.vue";
 import TrafficChart from "../src/components/service/TrafficChart.vue";
-import { describeAvailability } from "../src/lib/service";
+import { describeAvailability, formatAvailability, formatCoverage } from "../src/lib/service";
 import { createAppRouter } from "../src/router";
 import ServiceBoard from "../src/views/ServiceBoard.vue";
+import chartSource from "../src/components/service/TrafficChart.vue?raw";
 
 const NOW = new Date("2026-11-10T12:30:00.000Z");
 const iso = NOW.toISOString();
@@ -233,7 +234,7 @@ describe("the traffic chart", () => {
     expect(marks).toHaveLength(3);
     expect(marks[0]?.attributes("data-basis")).toBe("reported_claim");
     expect(marks[0]?.attributes("x1")).toBe(String((2.5 / 6) * 480));
-    expect(w.text()).toContain("reported deploy (the reporter's claim, not observed)");
+    expect(w.text()).toContain("reported deploy (the reporter's claim, not observed;");
     expect(w.html()).not.toMatch(/\bdeployed\b/i);
   });
 
@@ -282,7 +283,7 @@ describe("the board", () => {
     expect(w.text()).toContain("reported, not observed");
     expect(w.text()).not.toMatch(/\bdeployed\b/i);
     expect(w.text()).toContain("WebSocket upgrades");
-    expect(w.text()).toContain("1380 of 1440 observed minutes");
+    expect(w.text()).toContain("1380 of 1440 minutes Traefik was observed");
   });
 
   test("a 404 is the unknown-service state with a way back, never the server's body", async () => {
@@ -436,5 +437,121 @@ describe("the board", () => {
     const { w } = await boardAt("/services/svc-charlie");
     expect(w.find("[data-state=healthy]").exists()).toBe(false);
     expect(w.find('[data-tile="availability-d7"] .big').exists()).toBe(false);
+  });
+});
+
+describe("review fixes", () => {
+  const T0 = Date.parse("2026-11-10T06:00:00.000Z");
+  const hours = (counts: Array<number | null>): TrafficPoint[] =>
+    counts.map((count, i): TrafficPoint => {
+      const hour = new Date(T0 + i * 3_600_000).toISOString();
+      const none = { kind: "unavailable", reason: "no_samples" } as const;
+      return count === null
+        ? { hour, p95: none, requestRate: none, errors5xx: none }
+        : {
+            hour,
+            p95: { kind: "value", ms: 50, minutes: 60 },
+            requestRate: { kind: "value", perMinute: 5, minutes: 60 },
+            errors5xx: { kind: "value", count },
+          };
+    });
+
+  test("a count of 1 beside a peak of 1000 still draws a visible bar", () => {
+    const w = mount(TrafficChart, { props: { series: hours([1, 1000, 0]), reportedDeploys: [] } });
+    const bars = w.get('[data-panel="errors5xx"]').findAll("rect.bar");
+    const h = (c: string) =>
+      Number(bars.find((b) => b.attributes("data-count") === c)?.attributes("height"));
+    expect(h("1")).toBeGreaterThanOrEqual(2);
+    expect(h("0")).toBe(1);
+  });
+
+  test("each chart has a text alternative: peak, latest, gap hours, and a table", () => {
+    const w = mount(TrafficChart, {
+      props: { series: hours([3, null, 9, 4]), reportedDeploys: [] },
+    });
+    const svg = w.get('[data-panel="errors5xx"] svg');
+    expect(svg.attributes("aria-label")).toBe(
+      "5xx responses, hourly: peak 9 / hour, latest 4 / hour, 1 hour with no data.",
+    );
+    expect(svg.find("desc").text()).toContain("peak 9");
+    const rows = w.get('[data-panel="errors5xx"]').findAll("table tr");
+    expect(rows).toHaveLength(4);
+    expect(rows[1]?.text()).toContain("no data");
+  });
+
+  test("gap bands carry a dashed edge in the stylesheet, not only a fill", () => {
+    expect(chartSource).toMatch(/\.gap \{[^}]*stroke: var\(--text-faint\);[^}]*stroke-dasharray/);
+  });
+
+  test("the deploy legend says the mark is for the whole service", () => {
+    const at = new Date(T0 + 1_800_000).toISOString();
+    const w = mount(TrafficChart, { props: { series: hours([1, 2]), reportedDeploys: [at] } });
+    expect(w.text()).toContain("whole service, not per environment");
+  });
+
+  test("an invalid name says so; an unknown valid name says the server has none", async () => {
+    fetchMock.mockResolvedValue(json(404, {}));
+    const bad = await boardAt("/services/a%2Fb");
+    expect(bad.w.text()).toContain("not a valid service name");
+    const unknown = await boardAt("/services/svc-nope");
+    expect(unknown.w.text()).toContain("no service by this name");
+  });
+
+  test("env is read from the URL, junk falls back to prod, and the toggle writes it back", async () => {
+    fetchMock.mockImplementation((url: string) =>
+      Promise.resolve(
+        json(
+          200,
+          fixture("svc-alpha", new URL(url, "http://x").searchParams.get("env") as OverviewEnv),
+        ),
+      ),
+    );
+    const dev = await boardAt("/services/svc-alpha?env=dev");
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/services/svc-alpha?env=dev");
+    fetchMock.mockClear();
+    await boardAt("/services/svc-alpha?env=%3Cscript%3E");
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/services/svc-alpha?env=prod");
+    await dev.w
+      .findAll(".toggle button")
+      .find((b) => b.text() === "both")!
+      .trigger("click");
+    await flushPromises();
+    expect(dev.router.currentRoute.value.query.env).toBe("both");
+  });
+
+  test("all-unavailable header chips are labelled so they can be told apart", async () => {
+    fetchMock.mockResolvedValue(json(200, fixture("svc-echo")));
+    const { w } = await boardAt("/services/svc-echo");
+    const head = w.get(".head").text();
+    expect(head).toContain("prod status");
+    expect(head).toContain("prod version");
+  });
+
+  test("no requests means no error-rate figure, even if a zero rate arrives", () => {
+    const block = prodOf();
+    const errorRate = {
+      kind: "value" as const,
+      source: "traefik",
+      asOf: iso,
+      stale: false,
+      value: { percent: 0, errors: 0, requests: 0, windowHours: 24 },
+    };
+    const w = mount(ServiceKpis, {
+      props: { block: { ...block, traffic: { ...block.traffic, errorRate } } },
+    });
+    expect(w.text()).toContain("No requests in the window");
+    expect(w.text()).not.toMatch(/0\s*% 5xx/);
+  });
+});
+
+describe("flooring", () => {
+  test("coverage and percent floor without binary error, and never round up", () => {
+    expect(formatCoverage(0.29)).toBe("29%");
+    expect(formatCoverage(0.58)).toBe("58%");
+    expect(formatCoverage(0.499)).toBe("49%");
+    expect(formatAvailability(0.29)).toBe("0.29");
+    expect(formatAvailability(99.99)).toBe("99.99");
+    expect(formatAvailability(99.996)).toBe("99.99");
+    expect(formatAvailability(100)).toBe("100");
   });
 });

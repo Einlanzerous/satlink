@@ -1,5 +1,11 @@
-import type { OverviewEnv, OverviewResponse, ServiceResponse } from "@satlink/shared";
+import type {
+  OverviewEnv,
+  OverviewResponse,
+  PracticesResponse,
+  ServiceResponse,
+} from "@satlink/shared";
 import { isOverview } from "./overview-shape";
+import { isPractices } from "./practices-shape";
 import { isService } from "./service-shape";
 import { clearToken, getToken } from "./token";
 
@@ -90,6 +96,10 @@ export function getOverview(
   signal?: AbortSignal,
 ): Promise<ApiResult<OverviewResponse>> {
   return apiGet("/overview", (body) => (isOverview(body, env) ? body : null), { env }, signal);
+}
+
+export function getPractices(signal?: AbortSignal): Promise<ApiResult<PracticesResponse>> {
+  return apiGet("/practices", (body) => (isPractices(body) ? body : null), {}, signal);
 }
 
 /** The name is a path segment: encoded here, so no name can add a segment or a query. */

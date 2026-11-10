@@ -1,15 +1,6 @@
 import { computed, onBeforeUnmount, onErrorCaptured, ref, watch, type Ref } from "vue";
 import type { ApiError } from "../api/client";
-
-// Words for a failure, never the raw error. `unauthorized` has its own form (ConnectForm).
-export const ERROR_TEXT: Record<Exclude<ApiError, "unauthorized">, string> = {
-  server: "The Satlink server reported an error.",
-  network: "The Satlink server could not be reached.",
-  invalid: "The Satlink server sent an answer this board cannot read.",
-  not_found: "The Satlink server does not know this one.",
-  config:
-    "The API address is not allowed: sending the token over plain http to a non-local host would expose it. Use https or a local address (VITE_API_BASE).",
-};
+import { ERROR_TEXT } from "../lib/api-errors";
 
 // One short polite message when refreshing starts working again after a failure; the failure
 // itself is the stale note in the same live region. Not repeated on every poll.

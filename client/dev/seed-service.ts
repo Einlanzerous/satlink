@@ -230,6 +230,8 @@ export function syntheticService(
   env: OverviewEnv,
   now: Date = new Date(),
 ): ServiceResponse | null {
+  // hasOwn: a plain lookup would find "constructor" and "__proto__" on the prototype.
+  if (!Object.hasOwn(SERVICES, name)) return null;
   const spec = SERVICES[name];
   if (spec === undefined) return null;
   const { profile, hasDev } = spec;
