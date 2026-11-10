@@ -280,7 +280,7 @@ describe("base image", () => {
   test("the recorded Dockerfile is present and says EOL is not evaluated", async () => {
     const r = await run(
       { "demo:deploy/Dockerfile": present(await fx("trestle.Dockerfile")) },
-      tree("README.md", "deploy/Dockerfile"),
+      api(JSON.parse(await fx("trestle.tree.json"))),
     );
     expect(r.state).toBe("present");
     expect(r.evidence).toContain("EOL status is not evaluated");
