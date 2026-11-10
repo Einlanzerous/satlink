@@ -44,6 +44,7 @@ is SATL-14, secrets fan-out SATL-15).
   Persistence is SATL-35. Recorded GitHub responses for the reader tests are in
   `server/test/lib/fixtures/github/`, for the checks in `server/test/lib/fixtures/practices/` (`SOURCES.txt` says what is recorded and what is synthetic).
 - `server/src/collector/collectors/host/` — disk, memory, GPU and backup collectors (SATL-20) and `server/src/forecast.ts`; see `docs/collectors/host.md`.
+- `server/src/collector/collectors/traefik/` — the Traefik access-log rollup (SATL-21); `docs/collectors/traefik.md` is its contract.
 - `Dockerfile`, `.dockerignore` — the server image (multi-stage, Bun).
 - `client/` — `@satlink/client`. Vue 3 + Vite, Composition API. `src/styles/tokens.css`
   holds the light and dark tokens (`data-theme` override, else the OS preference);

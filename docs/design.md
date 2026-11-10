@@ -157,6 +157,8 @@ a store whose newest sample is itself older than 30 days is not pruned until dat
 that hour's raw and the skipped-hours pass re-rolls it. Hours older than the newest rolled hour
 that were never rolled (a gap) are likewise found by retention, not by the rollup job.
 
+Collectors keep their own read position in `collector_state` (SATL-21); the Traefik rollup is specified in `docs/collectors/traefik.md`.
+
 **Run status and the API.** `GET /api/collectors` lists each registered task with its latest run
 (`latestRuns`) and `stale` (no run finished within 2x the interval; a never-run task counts from
 scheduler start). `/healthz` carries only counts (`total, ok, unavailable, error, stale`; `stale`
