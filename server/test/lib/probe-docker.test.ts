@@ -18,9 +18,11 @@ import {
   createProbeCollector,
 } from "../../src/collector/collectors/probe-docker/probe";
 import {
-  deriveTargets,
   parseTargetOverride,
+  readCandidates,
+  toTarget,
 } from "../../src/collector/collectors/probe-docker/targets";
+import targetsJson from "../../src/collector/collectors/probe-docker/targets.json";
 import inspectFixture from "./fixtures/docker/inspect.json";
 
 const ctx = () => ({ signal: new AbortController().signal });
@@ -98,9 +100,20 @@ describe("classifyResponse", () => {
       expect(classifyResponse(200, JSON_CT, body).state).toBe("unreachable");
     }
   });
-  test("a non-contract status code is unreachable even with a contract body", () => {
-    expect(classifyResponse(404, JSON_CT, contract("ok")).state).toBe("unreachable");
-    expect(classifyResponse(503, JSON_CT, contract("ok")).state).toBe("unhealthy");
+  test("any 4xx/5xx carrying the contract body is unhealthy and keeps its identity", () => {
+    for (const status of [404, 500, 503]) {
+      expect(classifyResponse(status, JSON_CT, contract("ok", "v1.4.0"))).toEqual({
+        state: "unhealthy",
+        cause: `http-${status}`,
+        version: "v1.4.0",
+        sha: SHA,
+      });
+    }
+  });
+  test("an error status without the contract body stays unreachable", () => {
+    expect(classifyResponse(500, "text/html", "<html>").state).toBe("unreachable");
+    expect(classifyResponse(404, JSON_CT, '{"error":"x"}').state).toBe("unreachable");
+    expect(classifyResponse(301, JSON_CT, contract("ok")).state).toBe("unreachable");
   });
 });
 
@@ -108,6 +121,8 @@ function fakeFetch(routes: Record<string, () => Promise<Response> | Response>) {
   const calls: string[] = [];
   const fetchImpl = (url: string, init: RequestInit) => {
     calls.push(url);
+    // Following a redirect would report another host's health as this service's.
+    if (init.redirect !== "manual") throw new Error("probe must not follow redirects");
     const route = routes[url];
     if (!route) return Promise.reject(new Error("ECONNREFUSED"));
     const result = route();
@@ -233,18 +248,49 @@ services:
     image: ghcr.io/einlanzerous/catenary:latest
     restart: "no"
 `;
-  test("first-party only; /healthz healthchecks probed, everything else unprobed", () => {
+  test("first-party only; a compose /healthz healthcheck is probed, the rest carry a reason", () => {
     const names = new Set(["lyceum", "amber", "project-eidolon", "cook_book", "catenary"]);
-    expect(deriveTargets(COMPOSE, names)).toEqual([
-      { name: "lyceum", url: "http://lyceum:4005/healthz", hostPort: 4005 },
-      { name: "amber", url: null, hostPort: null },
-      { name: "eidolon", url: "http://eidolon:8095/healthz", hostPort: 8095 },
-      { name: "cook_book", url: null, hostPort: null },
+    const targets = readCandidates(COMPOSE, names).map((c) => toTarget(c, null));
+    expect(targets).toEqual([
+      {
+        name: "lyceum",
+        url: "http://lyceum:4005/healthz",
+        hostPort: 4005,
+        basis: "compose healthcheck on /healthz",
+      },
+      { name: "amber", url: null, hostPort: null, basis: "no published port to verify" },
+      {
+        name: "eidolon",
+        url: "http://eidolon:8095/healthz",
+        hostPort: 8095,
+        basis: "compose healthcheck on /healthz",
+      },
+      { name: "cook_book", url: null, hostPort: null, basis: "no HTTP port in compose" },
     ]);
   });
-  test("the checked-in list is valid override input", () => {
-    const list = JSON.stringify(deriveTargets(COMPOSE, new Set(["lyceum"])));
-    expect(parseTargetOverride(list.replace(/,"hostPort":\d+/g, ""))).toHaveLength(1);
+  test("a live check promotes a service with no /healthz healthcheck, and records why not otherwise", () => {
+    const [cand] = readCandidates(
+      'services:\n  x:\n    image: ghcr.io/einlanzerous/amber:1\n    ports:\n      - "9000:9000"\n',
+      new Set(["amber"]),
+    );
+    expect(toTarget(cand!, "contract")).toMatchObject({
+      url: "http://x:9000/healthz",
+      hostPort: 9000,
+      basis: "contract verified at derivation",
+    });
+    expect(toTarget(cand!, "other")).toMatchObject({
+      url: null,
+      basis: "/healthz did not answer the contract at derivation",
+    });
+    expect(toTarget(cand!, "unreachable")).toMatchObject({
+      url: null,
+      basis: "unreachable at derivation",
+    });
+  });
+  test("the checked-in list is valid override input and every target says why", () => {
+    const list = targetsJson.map(({ name, url }) => ({ name, url }));
+    expect(parseTargetOverride(JSON.stringify(list))).toHaveLength(targetsJson.length);
+    expect(targetsJson.every((t) => t.basis.length > 0)).toBe(true);
   });
 });
 
@@ -264,9 +310,11 @@ describe("docker base", () => {
   });
 });
 
+const ID = inspectFixture.Id;
+
 describe("extractContainer", () => {
   test("keeps exactly the six fields", () => {
-    expect(extractContainer(inspectFixture)).toEqual({
+    expect(extractContainer(inspectFixture, ID)).toEqual({
       name: "lyceum",
       id: inspectFixture.Id,
       imageRevision: SHA,
@@ -276,12 +324,15 @@ describe("extractContainer", () => {
     });
   });
   test("a container with no healthcheck is `none`; unreadable fields are null, never 0", () => {
-    const c = extractContainer({
-      Id: "ab".repeat(32),
-      Name: "/x",
-      State: { StartedAt: "0001-01-01T00:00:00Z" },
-      RestartCount: "2",
-    })!;
+    const c = extractContainer(
+      {
+        Id: "ab".repeat(32),
+        Name: "/x",
+        State: { StartedAt: "0001-01-01T00:00:00Z" },
+        RestartCount: "2",
+      },
+      "ab".repeat(32),
+    )!;
     expect(c).toMatchObject({
       health: "none",
       startedAtS: null,
@@ -292,11 +343,11 @@ describe("extractContainer", () => {
     expect(samples.map((s) => s.metric)).toEqual([DOCKER_METRIC.health]);
   });
   test("no usable name or id is no container", () => {
-    expect(extractContainer({ Name: "/x" })).toBeNull();
-    expect(extractContainer("x")).toBeNull();
+    expect(extractContainer({ Name: "/x" }, ID)).toBeNull();
+    expect(extractContainer("x", ID)).toBeNull();
   });
   test("a real zero restart count is kept as 0 and carries the container id", () => {
-    const c = extractContainer({ ...inspectFixture, RestartCount: 0 })!;
+    const c = extractContainer({ ...inspectFixture, RestartCount: 0 }, ID)!;
     const s = containerSamples(c, new Date()).find((x) => x.metric === DOCKER_METRIC.restartCount)!;
     expect(s.value).toBe(0);
     expect(s.labels).toMatchObject({ container_id: inspectFixture.Id });
@@ -304,10 +355,10 @@ describe("extractContainer", () => {
 });
 
 const LIST = "http://docker/containers/json?all=true";
-const ID = inspectFixture.Id;
 const dockerFetch = (routes: Record<string, () => Response>) => {
   const seen: { url: string; method?: string; unix?: string }[] = [];
   const fetchImpl = (url: string, init: RequestInit & { unix?: string }) => {
+    if (init.redirect !== "manual") throw new Error("docker client must not follow redirects");
     seen.push({ url, method: init.method, unix: init.unix });
     const route = routes[url];
     return Promise.resolve(route ? route() : new Response("{}", { status: 404 }));
@@ -443,5 +494,57 @@ describe("registry", () => {
     expect(await byName.docker!.collect(ctx())).toEqual({
       unavailable: "DOCKER_API_BASE is not set",
     });
+  });
+});
+
+describe("hostile inspect bodies (review regressions)", () => {
+  const stored = (body: unknown) => extractContainer(body, ID);
+
+  test("an Id that is not the requested id drops the container", () => {
+    expect(stored({ ...inspectFixture, Id: "x".repeat(5021) })).toBeNull();
+    expect(stored({ ...inspectFixture, Id: "a".repeat(64) })).toBeNull();
+  });
+  test("the stored container_id is the validated request id", () => {
+    expect(stored(inspectFixture)?.id).toBe(ID);
+  });
+  test("a name Docker could not have assigned drops the container", () => {
+    for (const Name of ["/" + "n".repeat(900_000), "/", "/ bad name", "/-lead", "/a\nb"]) {
+      expect(stored({ ...inspectFixture, Name })).toBeNull();
+    }
+  });
+  test("an image revision that is not a 40-hex commit is not stored", () => {
+    for (const rev of ["ghp_" + "Z".repeat(500_000), "ABCDEF".repeat(7), SHA.slice(1), ""]) {
+      const c = stored({
+        ...inspectFixture,
+        Config: { Labels: { "org.opencontainers.image.revision": rev } },
+      });
+      expect(c?.imageRevision).toBeNull();
+    }
+  });
+  test("an absurd restart count drops that sample only, never the run", async () => {
+    for (const RestartCount of [1e300, 2 ** 53, -1, 1.5]) {
+      const c = stored({ ...inspectFixture, RestartCount })!;
+      expect(c.restartCount).toBeNull();
+      expect(containerSamples(c, new Date()).map((s) => s.metric)).not.toContain(
+        DOCKER_METRIC.restartCount,
+      );
+    }
+    const fx = dockerFetch({
+      [LIST]: jsonRes([{ Id: ID }]),
+      [`http://docker/containers/${ID}/json`]: () =>
+        new Response(
+          JSON.stringify(inspectFixture).replace('"RestartCount":2', '"RestartCount":1e300'),
+        ),
+    });
+    const result = await createDockerCollector(
+      { DOCKER_API_BASE: "/s" },
+      { fetch: fx.fetchImpl },
+    ).collect(ctx());
+    expect("samples" in result).toBe(true);
+  });
+  test("an http base with a query, fragment or userinfo is refused", () => {
+    for (const base of ["http://proxy:2375?x=1", "http://proxy:2375#f", "http://u:p@proxy:2375"]) {
+      expect(() => parseDockerBase(base)).toThrow();
+    }
   });
 });

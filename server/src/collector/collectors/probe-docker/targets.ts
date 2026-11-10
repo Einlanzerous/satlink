@@ -31,9 +31,13 @@ export function parseTargetOverride(raw: string): ProbeTarget[] {
   return parsed.data;
 }
 
-/** A derived target also carries the host-published port, used only by the evidence run. */
+/**
+ * A derived target also carries the host-published port (read only by the evidence run) and
+ * `basis`, why it is probed or why not, so a reader of targets.json need not guess.
+ */
 export interface DerivedTarget extends ProbeTarget {
   hostPort: number | null;
+  basis: string;
 }
 
 // The only path the estate contract defines. A healthcheck on /readyz or `/` proves the
@@ -90,12 +94,12 @@ function readBlocks(compose: string): Block[] {
   return blocks;
 }
 
-// The port a healthcheck dials for /healthz: an http URL, or the bash /dev/tcp form.
-function healthPort(healthcheck: string): number | null {
+// The port and path a healthcheck dials: an http URL, or the bash /dev/tcp form.
+function healthTarget(healthcheck: string): { port: number; path: string } | null {
   const url = /http:\/\/[A-Za-z0-9.-]+:(\d+)(\/[^\s"'|]*)/.exec(healthcheck);
-  if (url) return url[2] === CONTRACT_PATH ? Number(url[1]) : null;
+  if (url) return { port: Number(url[1]), path: url[2]! };
   const tcp = /\/dev\/tcp\/[0-9.]+\/(\d+)[\s\S]*?GET (\/\S*) HTTP/.exec(healthcheck);
-  return tcp && tcp[2] === CONTRACT_PATH ? Number(tcp[1]) : null;
+  return tcp ? { port: Number(tcp[1]), path: tcp[2]! } : null;
 }
 
 // The host port published for a container port. `${VAR:-4005}` resolves to its default,
@@ -113,23 +117,62 @@ function publishedPort(ports: string[], containerPort: number): number | null {
   return null;
 }
 
+/** What compose says about one first-party service, before any live check. */
+export interface Candidate {
+  name: string;
+  /** The container port its healthcheck dials, else its first published container port. */
+  port: number | null;
+  hostPort: number | null;
+  /** The path its compose healthcheck dials, when that is an HTTP one. */
+  healthPath: string | null;
+}
+
 /**
- * The probe target list from compose text: first-party services only (image repo in
- * `repoNames`, the practices board's list), no one-shot containers. A service with a
- * healthcheck on exactly /healthz is probed there, on the port that check dials; any
- * other service is registered with `url: null` (unprobed).
+ * Candidates from compose text: first-party services only (image repo in `repoNames`, the
+ * practices board's list), no one-shot containers.
  */
-export function deriveTargets(compose: string, repoNames: ReadonlySet<string>): DerivedTarget[] {
-  const out: DerivedTarget[] = [];
+export function readCandidates(compose: string, repoNames: ReadonlySet<string>): Candidate[] {
+  const out: Candidate[] = [];
   for (const b of readBlocks(compose)) {
     const repo = b.image ? repoForImage(b.image) : null;
     if (!repo || !repoNames.has(repo) || b.oneShot) continue;
-    const port = healthPort(b.healthcheck);
+    const hc = healthTarget(b.healthcheck);
+    const firstPublished = /:(\d+)$/.exec(
+      (b.ports[0] ?? "").replace(/\$\{[A-Z0-9_]+:-(\d+)\}/g, "$1"),
+    );
+    const port = hc?.port ?? (firstPublished ? Number(firstPublished[1]) : null);
     out.push({
       name: b.name,
-      url: port === null ? null : `http://${b.name}:${port}${CONTRACT_PATH}`,
+      port,
       hostPort: port === null ? null : publishedPort(b.ports, port),
+      healthPath: hc?.path ?? null,
     });
   }
   return out;
+}
+
+/** What a read-only GET of /healthz at derivation time found. */
+export type Verification = "contract" | "other" | "unreachable";
+
+/**
+ * The target for a candidate. Compose's own healthcheck on exactly /healthz is the first
+ * source; failing that, a service is probed when `verified` says it answered the contract
+ * at derivation. Anything else is registered `unprobed` with the reason recorded. Unreachable
+ * at derivation means unprobed, so re-derive when a service gains the contract.
+ */
+export function toTarget(c: Candidate, verified: Verification | null): DerivedTarget {
+  const target = (url: string | null, basis: string): DerivedTarget => ({
+    name: c.name,
+    url,
+    hostPort: url === null ? null : c.hostPort,
+    basis,
+  });
+  if (c.port === null) return target(null, "no HTTP port in compose");
+  const url = `http://${c.name}:${c.port}${CONTRACT_PATH}`;
+  if (c.healthPath === CONTRACT_PATH) return target(url, "compose healthcheck on /healthz");
+  if (verified === "contract") return target(url, "contract verified at derivation");
+  if (c.hostPort === null) return target(null, "no published port to verify");
+  if (verified === "other")
+    return target(null, "/healthz did not answer the contract at derivation");
+  return target(null, "unreachable at derivation");
 }

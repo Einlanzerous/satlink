@@ -54,14 +54,16 @@ export function classifyResponse(
   }
   const identity = { version, ...(sha === null ? {} : { sha }) };
   if (status === 200 && s === "ok") return { state: "healthy", ...identity };
-  if (status === 200 || status === 503)
-    return { state: "unhealthy", cause: `status-${status}`, ...identity };
+  // Identity on the failure path is the part most worth reading (PRINCIPLES section 4), so any
+  // error status carrying the contract body is unhealthy and keeps it.
+  if (status === 200) return { state: "unhealthy", cause: "status-200", ...identity };
+  if (status >= 400) return { state: "unhealthy", cause: `http-${status}`, ...identity };
   return { state: "unreachable", cause: `http-${status}` };
 }
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
-async function probeOne(
+export async function probeOne(
   url: string,
   signal: AbortSignal,
   fetchImpl: Fetch,

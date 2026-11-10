@@ -8,12 +8,12 @@ Code: `server/src/collector/collectors/probe-docker/`. Two collectors, `probe` a
 `GET <url>` per target with a 3 s timeout, redirects not followed, body capped at 64 KiB. Subject is
 the service name.
 
-| state         | stored as `probe_state` | when                                                                                               |
-| ------------- | ----------------------- | -------------------------------------------------------------------------------------------------- |
-| `unprobed`    | 1                       | target registered with `url: null` (no `/healthz` declared); nothing is requested                  |
-| `unreachable` | 2                       | connect error, timeout, redirect, non-JSON or markup body, JSON without the contract, other status |
-| `unhealthy`   | 3                       | contract body (`status`, `version`, `sha`) with a non-ok status on 200, or any status on 503       |
-| `healthy`     | 4                       | 200, JSON content type, contract body, `status: "ok"`                                              |
+| state         | stored as `probe_state` | when                                                                                                                                                                                     |
+| ------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unprobed`    | 1                       | target registered with `url: null` (no `/healthz` declared); nothing is requested                                                                                                        |
+| `unreachable` | 2                       | connect error, timeout, redirect, non-JSON or markup body, JSON without the contract, other status                                                                                       |
+| `unhealthy`   | 3                       | contract body (`status`, `version`, `sha`) with a non-ok status on 200, or any 4xx/5xx status (identity on the failure path is the part most worth reading); version and sha labels kept |
+| `healthy`     | 4                       | 200, JSON content type, contract body, `status: "ok"`                                                                                                                                    |
 
 The codes live in `shared/` (`PROBE_STATE_CODES`); none is 0 because zero is a claim, and the order
 means nothing. `probe_latency_ms` is written only when an HTTP response arrived (so also for a
@@ -30,8 +30,7 @@ there as `*-dev` services). A service is a target when its image's repo is in
 `server/src/practices/repos.json` (first-party, the same list as the practices board) and it is not
 a one-shot (`restart: "no"`). The URL is `http://<service>:<port>/healthz`, where the port is the one
 the service's own compose healthcheck dials for exactly `/healthz` (a wget URL or the bash `/dev/tcp`
-form). Everything else, including a healthcheck on `/readyz`, `/api/health` or `/`, is `url: null`:
-registered and `unprobed`, because compose does not show it serves the contract. `hostPort` is the
+form). A first-party service with an HTTP port but no such healthcheck is checked live at derivation: one bounded, read-only `GET /healthz` on its host-published loopback port, judged by the probe's own contract check; it is probed when it answers the contract. Everything else is `url: null` (registered, `unprobed`). Each target records `basis`, why it is probed or not (no HTTP port in compose, no published port to verify, did not answer the contract, unreachable at derivation). Unreachable at derivation means unprobed, so re-derive when a service gains the contract or was down. `hostPort` is the
 host-published port for that container port (null if none) and is read only by `evidence.ts`.
 Review the diff when regenerating: a service that adds a `/healthz` healthcheck moves to probed.
 
@@ -63,3 +62,11 @@ sample. If no container yields any sample the run is `unavailable`.
 `bun server/src/collector/collectors/probe-docker/evidence.ts [socket]` runs each collector once and
 prints counts only. From the host, Docker DNS names do not resolve, so it rewrites each probed target to
 `127.0.0.1:<hostPort>` and counts the targets with no published port as not probable.
+
+## Partial reads
+
+If some containers cannot be inspected (a failed or oversized inspect, a name or Id that fails
+validation) the run is still `ok` with the samples that were read: `CollectResult` has no note field,
+so the dropped containers are visible only as missing series. Stored strings are bounded: the
+container id is the one the request was validated with, the name must match Docker's own rule, and
+`image_revision` is stored only when it is a 40-hex commit; a restart count beyond 1e15 gets no sample.
