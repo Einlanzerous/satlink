@@ -1,12 +1,20 @@
-Both files are SYNTHETIC, not recordings: no token existed to record the live API (SATL-15).
-Shape DERIVED from Switchyard's own schema, shared/src/schemas/delivery.ts (DeliveryMatrix,
-MatrixRow, MatrixCell, MatrixDrift, Deployment, Environment, Service) and docs/delivery.md, with
-field defaults modelled on server/test/lib/delivery-history.test.ts. Values are invented.
+All files are SYNTHETIC, not recordings: no token existed to record the live API (SATL-15).
 
-matrix-mixed.json  equal, dev ahead (drift, `v` prefix on the version), dev behind, a
-                   claimed_not_confirmed pair (with drift), prod never observed (not
-                   comparable), an archived service, and an unknown top-level field.
-matrix-empty.json  a successful call with zero services.
+matrix-mixed.json          DERIVED from Switchyard's schema, shared/src/schemas/delivery.ts
+                           (DeliveryMatrix, MatrixRow, MatrixCell, MatrixDrift, Deployment),
+                           docs/delivery.md and server/test/lib/delivery-history.test.ts. Equal,
+                           dev ahead (a `v` prefix on the version), dev behind, a
+                           claimed_not_confirmed pair (with drift), prod never observed, and an
+                           unknown top-level field.
+matrix-mapper-shaped.json  DERIVED from Switchyard's own assembly, server/src/lib/delivery.ts
+                           (mapEnvironment, mapService, mapDeployment and the cell and row
+                           construction in buildMatrix), with timestamps in postgres text form
+                           ("2026-11-10 06:00:00.000000+00") as its string-mode columns return
+                           them. Three environments: a service where staging leads (drift names
+                           staging, not dev), a digest-only `:latest` image, dev ahead with prod
+                           unreachable, and a failed newest prod deploy. Values are invented.
+matrix-empty.json          A successful call with zero services (Switchyard answers this for an
+                           empty or reset ledger; the collector treats it as unavailable).
 
-When a token exists, replace these with recorded bodies (scrub nothing secret: the matrix holds
-no credentials) and keep the synthetic cases that the live ledger cannot produce on demand.
+When a token exists, replace these with recorded bodies (the matrix holds no credentials) and keep
+the synthetic cases the live ledger cannot produce on demand.

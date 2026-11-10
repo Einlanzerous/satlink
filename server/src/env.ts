@@ -32,7 +32,16 @@ const Env = z.object({
   // The delivery-ledger reader (SATL-22). Optional, no default: a collector with either unset
   // is still registered and reports `unavailable`. The token is a per-actor Switchyard bearer
   // token, minted separately (SATL-15); it is never logged.
-  SWITCHYARD_URL: blankAsUnset(z.url({ protocol: /^https?$/, message: "must be an http(s) URL" })),
+  // The token travels as a bearer header, so cleartext http is accepted only to loopback, and a
+  // query or fragment is refused because the path is appended to this base.
+  SWITCHYARD_URL: blankAsUnset(
+    z
+      .url({ protocol: /^https?$/, message: "must be an http(s) URL" })
+      .refine((v) => safeSwitchyardBase(v), {
+        message:
+          "must be https (http only for localhost, 127.0.0.1 or ::1) with no query or fragment",
+      }),
+  ),
   SWITCHYARD_TOKEN: blankAsUnset(z.string()),
 });
 
@@ -53,4 +62,12 @@ export function parseEnv(raw: Record<string, string | undefined>): Env {
     throw new Error(`invalid environment: ${problems}`);
   }
   return result.data;
+}
+
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+function safeSwitchyardBase(raw: string): boolean {
+  const u = new URL(raw);
+  if (u.search !== "" || u.hash !== "" || raw.includes("?") || raw.includes("#")) return false;
+  return u.protocol === "https:" || LOOPBACK.has(u.hostname);
 }
