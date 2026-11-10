@@ -1,6 +1,15 @@
 import { applyRetention } from "../store/retention";
 import { latestRolledHour, rollupHour } from "../store/rollup";
-import { DAY_MS, HOUR_MS, WRITE_HORIZON_DAYS, clock, floorToHour, type Db } from "../store/types";
+import { newestSampleTs } from "../store/samples";
+import {
+  DAY_MS,
+  HOUR_MS,
+  RAW_RETENTION_DAYS,
+  WRITE_HORIZON_DAYS,
+  clock,
+  floorToHour,
+  type Db,
+} from "../store/types";
 import type { Task } from "./scheduler";
 
 /** The store calls the jobs make; a seam so the contract is testable without a DB. */
@@ -8,12 +17,14 @@ export interface MaintenanceStore {
   rollupHour(hour: Date): Promise<number>;
   applyRetention(): Promise<{ deletedSamples: number; trimmedRuns: number; skippedHours: Date[] }>;
   latestRolledHour(): Promise<Date | null>;
+  newestSampleTs(): Promise<Date | null>;
 }
 
 export const dbMaintenanceStore = (db: Db): MaintenanceStore => ({
   rollupHour: (hour) => rollupHour(db, hour),
   applyRetention: () => applyRetention(db),
   latestRolledHour: () => latestRolledHour(db),
+  newestSampleTs: () => newestSampleTs(db),
 });
 
 /** Run names in the run history; the prefix keeps them apart from collectors. */
@@ -66,6 +77,7 @@ export function maintenanceTasks(deps: MaintenanceDeps): Task[] {
 
   const rollup: Task = {
     name: ROLLUP_TASK,
+    kind: "maintenance",
     intervalMs: ROLLUP_INTERVAL_MS,
     timeoutMs: MAINTENANCE_TIMEOUT_MS,
     async run(signal) {
@@ -112,9 +124,21 @@ export function maintenanceTasks(deps: MaintenanceDeps): Task[] {
 
   const retention: Task = {
     name: RETENTION_TASK,
+    kind: "maintenance",
     intervalMs: RETENTION_INTERVAL_MS,
     timeoutMs: MAINTENANCE_TIMEOUT_MS,
     async run(signal) {
+      // Retention deletes by the store clock. A clock far ahead of the data (a bad tick) would
+      // roll and prune the CURRENT hour; once the clock is fixed that hour's later samples
+      // could never be rolled in (a smaller recomputation is refused), and retention would
+      // throw on it daily forever. So refuse when the cutoff is not behind the newest sample.
+      const newest = await store.newestSampleTs();
+      if (newest !== null) {
+        const cutoff = floorToHour(new Date(clock.now().getTime() - RAW_RETENTION_DAYS * DAY_MS));
+        if (cutoff.getTime() > newest.getTime() - DAY_MS) {
+          throw new Error("clock ahead of data: refusing to prune live hours");
+        }
+      }
       const first = await store.applyRetention();
       // skippedHours are stuck, not finished: roll each (allowed at any age, its raw
       // is complete), then retention again. Rolling first, always, is the point:

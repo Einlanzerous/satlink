@@ -14,6 +14,7 @@ const run = (collector: string, status: StoredRun["status"], finishedAgoMs: numb
 });
 const task = (name: string, intervalMs = 60_000) => ({
   name,
+  kind: name.startsWith("maintenance:") ? ("maintenance" as const) : ("collector" as const),
   intervalMs,
   running: false,
   skippedTicks: 0,

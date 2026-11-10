@@ -51,7 +51,12 @@ async function main(): Promise<void> {
   ];
   const scheduler = createScheduler({
     tasks,
-    record: (run) => recordRun(db, run),
+    record: async (run) => {
+      await recordRun(db, run);
+      // Name and status only, never the reason: a collector that fails every tick must be
+      // visible in `docker logs`, and a reason can carry whatever its source said.
+      if (run.status === "error") console.warn(`[scheduler] ${run.collector}: run ended in error`);
+    },
     log: (m) => console.warn(`[scheduler] ${m}`),
   });
   const status = createCollectorStatus({
@@ -101,7 +106,10 @@ async function main(): Promise<void> {
 
 // Collector code is third-party to the runtime: the scheduler handles every promise it
 // owns, and this catches a stray one a collector leaves behind, so a bad collector
-// cannot take the dashboard down.
+// cannot take the dashboard down. It swallows rejections process-wide, including ones that
+// are not a collector's: that is acceptable because the failures that matter still end the
+// process by other routes (the DB watchdog exits on sustained database failure, boot errors
+// exit in main().catch), and the rejection is logged, not hidden.
 process.on("unhandledRejection", (reason) => {
   console.error(`[${SERVICE_NAME}] unhandled rejection (not fatal):`, reason);
 });

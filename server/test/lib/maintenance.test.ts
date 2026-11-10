@@ -30,6 +30,7 @@ function fakeStore(over: Partial<MaintenanceStore> = {}) {
       return { deletedSamples: 0, trimmedRuns: 0, skippedHours: [] };
     },
     latestRolledHour: async () => hour("2026-06-01T00:00:00Z"),
+    newestSampleTs: async () => clock.now(),
     ...over,
   };
   return { store, calls };
@@ -138,6 +139,25 @@ describe("rollup job", () => {
     c.abort(new Error("stopping"));
     await expect(rollup.run(c.signal)).rejects.toThrow("stopping");
     expect(calls).toEqual([]);
+  });
+});
+
+describe("retention job: clock guard", () => {
+  test("refuses to prune when the clock is ahead of the data, touching nothing", async () => {
+    const { store, calls } = fakeStore({
+      newestSampleTs: async () => hour("2026-06-01T12:20:00Z"),
+    });
+    setNow("2026-07-31T12:30:00Z"); // 60 days fast
+    await expect(tasks(store).retention.run(signal())).rejects.toThrow(
+      "clock ahead of data: refusing to prune live hours",
+    );
+    expect(calls).toEqual([]);
+  });
+
+  test("an empty table has nothing to guard", async () => {
+    const { store, calls } = fakeStore({ newestSampleTs: async () => null });
+    await tasks(store).retention.run(signal());
+    expect(calls).toEqual(["retention"]);
   });
 });
 

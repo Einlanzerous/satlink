@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { collectorTask } from "../../src/collector/run";
+import { collectorTask, WRITE_DEADLINE_MS } from "../../src/collector/run";
+import { createScheduler } from "../../src/collector/scheduler";
+import type { RunRecord } from "../../src/store/runs";
+import { deferred, fakeTimers } from "../fake-timers";
 import type { CollectResult, Collector } from "../../src/collector/types";
 import type { InsertResult, SampleInput } from "../../src/store/samples";
 
@@ -107,5 +110,118 @@ describe("collectorTask", () => {
       throw new Error("source exploded");
     });
     await expect(run(task)).rejects.toThrow("source exploded");
+  });
+});
+
+describe("collectorTask under a scheduler: the deadline bounds collect, not the write", () => {
+  const gate = () => deferred();
+  function build(insertGate: ReturnType<typeof gate>, collect?: Collector["collect"]) {
+    const timers = fakeTimers();
+    const runs: RunRecord[] = [];
+    const inserts: number[] = [];
+    const task = collectorTask(
+      {
+        name: "c",
+        intervalMs: 1000,
+        timeoutMs: 300,
+        collect: collect ?? (async () => ({ samples: [sample(1)] })),
+      },
+      {
+        timers,
+        insertSamples: async (b) => {
+          inserts.push(b.length);
+          await insertGate.promise;
+          return { inserted: b.length, rejectedStale: 0, rejectedFuture: 0, touchedHours: [] };
+        },
+        onTouched: () => {},
+      },
+    );
+    const scheduler = createScheduler({
+      tasks: [task],
+      timers,
+      random: () => 0.5,
+      record: async (r) => void runs.push(r),
+    });
+    return { timers, runs, inserts, scheduler };
+  }
+
+  // Regression (review A2/B4): the old runtime put collect AND the write under one
+  // deadline, recorded `error / 0` while the insert was still running, freed the slot
+  // and let a second run write concurrently.
+  test("a write still running past timeoutMs is not recorded as error, and no second run starts", async () => {
+    const g = gate();
+    const { timers, runs, inserts, scheduler } = build(g);
+    scheduler.start();
+    await timers.advance(400); // collect finished at once; write is stuck past timeoutMs
+    expect(runs).toEqual([]);
+    expect(scheduler.status()[0]!.running).toBe(true);
+    await timers.advance(2000); // several ticks while the write is in flight
+    expect(inserts).toEqual([1]); // no overlapping run reached the database
+    expect(scheduler.status()[0]!.skippedTicks).toBeGreaterThan(0);
+
+    g.resolve();
+    await timers.advance(0);
+    expect(runs[0]).toMatchObject({ status: "ok", samplesWritten: 1 }); // the real count
+    const stopping = scheduler.stop(10);
+    await timers.advance(10);
+    await stopping;
+  });
+
+  test("a hung write is recorded error at the write deadline but keeps the slot until it settles", async () => {
+    const g = gate();
+    const { timers, runs, inserts, scheduler } = build(g);
+    scheduler.start();
+    await timers.advance(WRITE_DEADLINE_MS + 1000);
+    expect(runs[0]).toMatchObject({ status: "error" });
+    expect(runs[0]!.reason).toContain("timed out");
+    expect(scheduler.status()[0]!.running).toBe(true);
+    expect(inserts).toEqual([1]);
+    g.resolve();
+    await timers.advance(2000);
+    expect(inserts.length).toBe(2); // slot freed only once the write settled
+    g.resolve();
+    const stopping = scheduler.stop(10);
+    await timers.advance(10);
+    await stopping;
+  });
+
+  test("a collect that exceeds timeoutMs is an error, aborts its signal and writes nothing", async () => {
+    let signal: AbortSignal | undefined;
+    const g = gate();
+    const { timers, runs, inserts, scheduler } = build(g, (ctx) => {
+      signal = ctx.signal;
+      return new Promise(() => {});
+    });
+    scheduler.start();
+    await timers.advance(400);
+    expect(runs[0]).toMatchObject({ status: "error", reason: "Error: timed out after 300ms" });
+    expect(signal?.aborted).toBe(true);
+    expect(inserts).toEqual([]);
+    expect(scheduler.status()[0]!.running).toBe(false);
+    const stopping = scheduler.stop(10);
+    await timers.advance(10);
+    await stopping;
+  });
+
+  test("a collector may not take the maintenance: prefix", () => {
+    expect(() =>
+      collectorTask(
+        {
+          name: "maintenance:x",
+          intervalMs: 1,
+          timeoutMs: 1,
+          collect: async () => ({ unavailable: "x" }),
+        },
+        {
+          insertSamples: async () => ({
+            inserted: 0,
+            rejectedStale: 0,
+            rejectedFuture: 0,
+            touchedHours: [],
+          }),
+          onTouched: () => {},
+        },
+      ),
+    ).toThrow("maintenance:");
   });
 });

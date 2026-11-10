@@ -61,7 +61,7 @@ export function createCollectorStatus(deps: StatusDeps): CollectorStatusSource {
       const since = run ? run.finishedAt.getTime() : deps.startedAt.getTime();
       return {
         name: t.name,
-        kind: t.name.startsWith("maintenance:") ? "maintenance" : "collector",
+        kind: t.kind,
         intervalMs: t.intervalMs,
         lastRun: run
           ? {

@@ -8,8 +8,16 @@ export type TaskOutcome =
 /** A unit of scheduled work: a collector run or a store-maintenance job. */
 export interface Task {
   name: string;
+  kind: "collector" | "maintenance";
   intervalMs: number;
+  /** Deadline for the whole run. A run that hits it is recorded `error` and its signal fires. */
   timeoutMs: number;
+  /**
+   * Keep the slot occupied after the deadline until the run actually settles. For a run
+   * ending in a store write, which cannot be aborted: freeing the slot would let the next
+   * run write concurrently with it. The deadline still records `error` on time.
+   */
+  holdSlotUntilSettled?: boolean;
   run(signal: AbortSignal): Promise<TaskOutcome>;
 }
 
@@ -29,8 +37,11 @@ export const realTimers: Timers = {
 /** Ticks drift by up to +-10% of the interval so collectors do not all fire together. */
 export const JITTER_FRACTION = 0.1;
 
+export const MAX_TIMER_MS = 2_147_483_647;
+
 export interface TaskStatus {
   name: string;
+  kind: Task["kind"];
   intervalMs: number;
   running: boolean;
   /** Ticks that found the previous run still going. Not queued, not in run history. */
@@ -83,10 +94,11 @@ function reasonOf(err: unknown): string {
  * - No overlap: the next tick is scheduled BEFORE the run starts, and a tick that
  *   finds the previous run in flight is counted as skipped, never queued. A queue
  *   behind a hung source would fire a burst of stale reads when it recovered.
- * - A timeout records `error`, fires the run's AbortSignal and frees the slot. The
- *   abandoned promise's eventual result is dropped (tasks check the signal before
- *   they write) and its rejection is handled, so a collector that ignores the
- *   signal costs at most one lingering promise per interval, not a crash.
+ * - A timeout records `error` and fires the run's AbortSignal. Normally it also frees
+ *   the slot: the abandoned promise's eventual result is dropped (tasks check the
+ *   signal before they write) and its rejection is handled, so a task that ignores
+ *   the signal costs at most one lingering promise per interval, not a crash. A task
+ *   that ends in a write (`holdSlotUntilSettled`) keeps the slot until it settles.
  */
 export function createScheduler(deps: SchedulerDeps): Scheduler {
   const timers = deps.timers ?? realTimers;
@@ -98,11 +110,12 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     if (t.name.trim() === "") throw new Error("a task needs a name");
     if (names.has(t.name)) throw new Error(`duplicate task name: ${t.name}`);
     names.add(t.name);
-    if (!(Number.isFinite(t.intervalMs) && t.intervalMs > 0)) {
-      throw new Error(`task ${t.name}: intervalMs must be positive`);
-    }
-    if (!(Number.isFinite(t.timeoutMs) && t.timeoutMs > 0)) {
-      throw new Error(`task ${t.name}: timeoutMs must be positive`);
+    for (const field of ["intervalMs", "timeoutMs"] as const) {
+      const v = t[field];
+      // Over 2^31-1 ms Bun clamps a timer to 1ms, which would be a hot loop.
+      if (!(Number.isFinite(v) && v > 0 && v <= MAX_TIMER_MS)) {
+        throw new Error(`task ${t.name}: ${field} must be in (0, ${MAX_TIMER_MS}]`);
+      }
     }
   }
 
@@ -150,10 +163,12 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     const work = (async () => task.run(controller.signal))();
     work.catch(() => {}); // an abandoned run may reject later; that must not be unhandled
 
+    let timedOut = false;
     let outcome: TaskOutcome | { status: "error"; reason: string };
     try {
       const raced = await Promise.race([work, deadline]);
       if (raced === TIMED_OUT) {
+        timedOut = true;
         const reason = `timed out after ${task.timeoutMs}ms`;
         controller.abort(new Error(reason));
         outcome = { status: "error", reason };
@@ -184,6 +199,13 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     } catch (err) {
       log(`${task.name}: could not record a ${run.status} run: ${reasonOf(err)}`);
     }
+    // The deadline already recorded this run; for a write that cannot be aborted, the slot
+    // stays held until it truly finishes, so the next run cannot overlap it at the database.
+    if (timedOut && task.holdSlotUntilSettled)
+      await work.then(
+        () => {},
+        () => {},
+      );
   }
 
   return {
@@ -223,6 +245,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     status() {
       return slots.map((s) => ({
         name: s.task.name,
+        kind: s.task.kind,
         intervalMs: s.task.intervalMs,
         running: s.inFlight !== null,
         skippedTicks: s.skippedTicks,

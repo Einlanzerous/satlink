@@ -24,6 +24,7 @@ function harness(tasks: Task[], random: () => number = MID) {
 
 const okTask = (name: string, over: Partial<Task> = {}): Task => ({
   name,
+  kind: "collector",
   intervalMs: 1000,
   timeoutMs: 400,
   run: async () => ({ status: "ok", samplesWritten: 1 }),
@@ -236,5 +237,10 @@ describe("scheduler", () => {
     expect(mk([okTask("a", { intervalMs: 0 })])).toThrow("intervalMs");
     expect(mk([okTask("a", { timeoutMs: Number.NaN })])).toThrow("timeoutMs");
     expect(mk([okTask(" ")])).toThrow("needs a name");
+    expect(mk([okTask("a", { intervalMs: 2_147_483_648 })])).toThrow("intervalMs");
+    expect(mk([okTask("a", { timeoutMs: 2_147_483_648 })])).toThrow("timeoutMs");
+    expect(() =>
+      harness([okTask("a", { intervalMs: 2_147_483_647, timeoutMs: 2_147_483_647 })]),
+    ).not.toThrow();
   });
 });

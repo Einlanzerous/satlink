@@ -128,11 +128,17 @@ reason is an `error` run that wrote nothing; `insertSamples` refuses non-finite 
 tick that finds the previous run in flight is counted (`skippedTicks`, in memory, visible in the
 status API) and dropped: queueing behind a hung source would fire a burst of stale reads on
 recovery. Ticks drift by up to +-10% of the interval, and the first run lands within the first
-10%. A run is bounded by `timeoutMs` (collect plus the store write): at the deadline its
+10%. A collector's `timeoutMs` bounds the read, `collect()`, and nothing else: at the deadline its
 `AbortSignal` fires, the run is recorded `error` with a reason and the slot is freed; whatever the
 abandoned promise later returns is dropped and its rejection is handled. A collector that ignores
 the signal can therefore leave one lingering promise per interval, but cannot stall itself
-forever or take the process down. `stop` clears the timers and waits for in-flight runs up to a
+forever or take the process down. The write that follows is one transaction and is not
+abortable, so it is NOT under that deadline and the slot stays held until it finishes: recording
+`error` while rows are still landing, or starting a second run beside it, would both be lies
+about the database. A write stuck for `WRITE_DEADLINE_MS` (2 minutes) is recorded `error` on
+time but still holds the slot until it settles; a truly dead write is ended by the pool's own
+limits and, for a dead database, the watchdog exiting the process. Maintenance tasks keep a
+whole-run deadline (they check the signal between hours). `stop` clears the timers and waits for in-flight runs up to a
 deadline, then aborts and names the rest. Clock and timers are injected; tests never sleep.
 
 **Maintenance as tasks.** The scheduler contract above is implemented in `maintenance.ts` as two
@@ -142,7 +148,10 @@ in the status API. `maintenance:rollup` (every 5 minutes) rolls each hour once
 the write horizon on an empty store) and advancing only after each success; hours touched by
 inserts after their roll are re-rolled from an in-memory set. `maintenance:retention` (daily)
 runs `applyRetention`, rolls every `skippedHours` entry, runs it again, and records `error` if
-hours are still stuck. The set is lost on a crash, which is safe: retention's count check keeps
+hours are still stuck. It first refuses (an `error` run) if the store clock is ahead of the data, meaning the cutoff is
+newer than the newest sample minus a day: a clock 60 days fast for one tick would otherwise roll
+and prune the current hour, whose later samples could then never be rolled in. The price is that
+a store whose newest sample is itself older than 30 days is not pruned until data resumes. The set is lost on a crash, which is safe: retention's count check keeps
 that hour's raw and the skipped-hours pass re-rolls it. Hours older than the newest rolled hour
 that were never rolled (a gap) are likewise found by retention, not by the rollup job.
 
@@ -152,7 +161,12 @@ scheduler start). `/healthz` carries only counts (`total, ok, unavailable, error
 overlaps the status counts) and never changes its status for them. The whole `/api` surface sits
 behind one bearer-token middleware that fails closed: no `API_TOKEN` configured means 401 for
 every request. This shared token is a placeholder: how the dashboard is actually reached is
-SATL-16, and that decision replaces the middleware.
+SATL-16, and that decision replaces the middleware. `API_TOKEN` must not be the literal `undefined` or `null` (a JS interpolation accident), which
+fails boot. Timers are monotonic but `startedAt`, `finishedAt` and staleness use the wall clock,
+so a forward clock jump marks everything stale until each collector's next run. Scheduler
+intervals and timeouts are capped at 2^31-1 ms, because Bun clamps a larger timer to 1 ms.
+Error runs are logged by name and status (never the reason) so a collector failing every tick
+shows in `docker logs`.
 
 ## Collectors never write zero when a source is unreadable
 

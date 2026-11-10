@@ -16,7 +16,7 @@ import { createDatabase } from "../../src/db";
 import { runMigrations } from "../../src/lib/migrate";
 import { applyRetention } from "../../src/store/retention";
 import { rollupRange } from "../../src/store/rollup";
-import { latestRuns, recordRun } from "../../src/store/runs";
+import { latestRuns, recordRun, type RunRecord } from "../../src/store/runs";
 import { insertSamples, type SampleInput } from "../../src/store/samples";
 import { clock } from "../../src/store/types";
 import { fakeTimers } from "../fake-timers";
@@ -80,10 +80,10 @@ async function runCollectors(collectors: Collector[], ms: number) {
   return { scheduler, timers, touched };
 }
 
-const col = (name: string, collect: Collector["collect"]): Collector => ({
+const col = (name: string, collect: Collector["collect"], timeoutMs = 800): Collector => ({
   name,
   intervalMs: 1000,
-  timeoutMs: 800,
+  timeoutMs: timeoutMs,
   collect,
 });
 
@@ -126,6 +126,36 @@ describe("run recording against a real database", () => {
   });
 });
 
+describe("a slow write is not cut off by the collect deadline (review B4)", () => {
+  // The old runtime recorded `error / 0` at timeoutMs while a large insert was still
+  // running, and the rows landed anyway.
+  test("a 60k-sample batch with timeoutMs 5 is recorded ok with its real count", async () => {
+    const batch: SampleInput[] = [];
+    for (let i = 0; i < 60_000; i++) batch.push(sampleAt(new Date(NOW.getTime() - i * 1000), i));
+    const runs: RunRecord[] = [];
+    clock.now = () => NOW;
+    const scheduler = createScheduler({
+      tasks: [
+        collectorTask(
+          col("big", async () => ({ samples: batch }), 5),
+          { insertSamples: (b) => insertSamples(db, b), onTouched: () => {} },
+        ),
+      ],
+      random: () => 0, // real timers, first run immediately
+      record: async (r) => {
+        runs.push(r);
+        await recordRun(db, r);
+      },
+    });
+    scheduler.start();
+    const until = Date.now() + 30_000;
+    while (runs.length === 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 20));
+    expect(await scheduler.stop(5000)).toEqual({ abandoned: [] });
+    expect(runs[0]).toMatchObject({ status: "ok", samplesWritten: 60_000 });
+    expect(await count("samples")).toBe(60_000);
+  });
+});
+
 describe("the /api surface and /healthz over real run history", () => {
   async function appWith(token: string | undefined, now = NOW) {
     const timers = fakeTimers(now.toISOString());
@@ -133,6 +163,7 @@ describe("the /api surface and /healthz over real run history", () => {
       tasks: [
         {
           name: "probe",
+          kind: "collector" as const,
           intervalMs: 60_000,
           timeoutMs: 1000,
           run: async () => ({ status: "ok", samplesWritten: 0 }),
@@ -257,6 +288,9 @@ describe("maintenance against the real store: the scheduler contract", () => {
 
   test("the retention job rolls the stuck hour first, then prunes: history survives as a rollup", async () => {
     await seedOld();
+    // A live series: with only 61-day-old data the clock guard would (rightly) not trust "now".
+    clock.now = () => NOW;
+    await insertSamples(db, [sampleAt(NOW, 9, "live")]);
     const tasks = maintenanceTasks({
       store: dbMaintenanceStore(db),
       touched: new TouchedHours(),
@@ -265,10 +299,48 @@ describe("maintenance against the real store: the scheduler contract", () => {
     const retention = tasks.find((t) => t.name === RETENTION_TASK)!;
     const out = await retention.run(signal());
     expect(out.status).toBe("ok");
-    expect(await count("samples")).toBe(0);
+    expect(await count("samples")).toBe(1); // only the live sample is left
     const rolled = await rollupRange(db, "svc", "up", new Date("2026-04-01T00:00:00Z"), NOW);
     expect(rolled).toHaveLength(1);
     expect(rolled[0]).toMatchObject({ n: 3, min: 1, max: 5, mean: 3 });
+  });
+
+  // Regression (review C1): one retention tick under a clock 60 days fast used to roll and
+  // prune the CURRENT hour; its later samples were then refused as a smaller re-roll and
+  // retention threw for that hour every day, forever.
+  test("a retention tick under a fast clock refuses, and the live hour is still rolled correctly", async () => {
+    clock.now = () => NOW;
+    await insertSamples(db, [
+      sampleAt(new Date("2026-06-01T12:00:00Z"), 1),
+      sampleAt(new Date("2026-06-01T12:10:00Z"), 2),
+    ]);
+    const touched = new TouchedHours();
+    const [rollup, retention] = ["maintenance:rollup", "maintenance:retention"].map((n) =>
+      maintenanceTasks({ store: dbMaintenanceStore(db), touched, collectorLagMs: 0 }).find(
+        (t) => t.name === n,
+      )!,
+    );
+    clock.now = () => new Date(NOW.getTime() + 60 * 86_400_000);
+    await expect(retention!.run(signal())).rejects.toThrow("clock ahead of data");
+    expect(await count("samples")).toBe(2);
+
+    clock.now = () => NOW; // clock fixed, the hour continues
+    const late = await insertSamples(db, [sampleAt(new Date("2026-06-01T12:20:00Z"), 3)]);
+    touched.add(late.touchedHours);
+    clock.now = () => new Date(NOW.getTime() + 3 * 3_600_000);
+    await rollup!.run(signal());
+    const rows = await rollupRange(
+      db,
+      "svc",
+      "up",
+      new Date("2026-06-01T12:00:00Z"),
+      new Date("2026-06-01T13:00:00Z"),
+    );
+    expect(rows[0]).toMatchObject({ n: 3 });
+    clock.now = () => new Date(NOW.getTime() + 40 * 86_400_000);
+    // Collectors keep running in the meantime: the newest sample is current.
+    await insertSamples(db, [sampleAt(clock.now(), 9, "other")]);
+    await expect(retention!.run(signal())).resolves.toMatchObject({ status: "ok" });
   });
 
   test("the rollup job rolls a finished hour, then re-rolls it when a late minute lands", async () => {

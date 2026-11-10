@@ -16,6 +16,14 @@ describe("API_TOKEN env", () => {
     expect(parseEnv(base).API_TOKEN).toBeUndefined();
     expect(parseEnv({ ...base, API_TOKEN: "s3cret" }).API_TOKEN).toBe("s3cret");
   });
+  test("the literals undefined and null (a JS interpolation accident) fail boot", () => {
+    for (const v of ["undefined", "null", " Undefined ", "NULL"]) {
+      expect(() => parseEnv({ ...base, API_TOKEN: v })).toThrow("API_TOKEN");
+    }
+    expect(parseEnv({ ...base, API_TOKEN: "undefined-but-longer" }).API_TOKEN).toBe(
+      "undefined-but-longer",
+    );
+  });
 });
 
 describe("/api bearer gate", () => {

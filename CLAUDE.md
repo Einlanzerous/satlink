@@ -149,13 +149,19 @@ docker build -t satlink .              # add --build-arg VERSION=x.y.z GIT_SHA=<
     service is up, the collectors are what is observed. Access design is SATL-16; the shared
     token is a placeholder.
 12. **One collector never affects another.** The scheduler gives each task its own timer chain,
-    awaits each run in its own try/catch, aborts a run at `timeoutMs` (recorded `error`), never
-    overlaps a task with itself (a busy tick is skipped, not queued) and drops a result that
-    arrives after its abort. A collector returns `{ samples }` (non-empty) or `{ unavailable: reason }`
+    awaits each run in its own try/catch, never overlaps a task with itself (a busy tick is skipped,
+    not queued) and drops a result that arrives after its abort. A collector's `timeoutMs` bounds
+    `collect()` only: at the deadline the signal fires and the run is an `error`. The store write
+    after it is one transaction and cannot be aborted, so it is not under that deadline and the
+    slot stays held until it finishes (no overlap at the database); a write stuck past
+    `WRITE_DEADLINE_MS` is recorded `error` but still holds the slot until it settles (the pool and
+    the DB watchdog are what end a dead one). Collector names must not start with `maintenance:`;
+    `API_TOKEN` must not be the literal `undefined` or `null`; timers are capped at 2^31-1 ms. A collector returns `{ samples }` (non-empty) or `{ unavailable: reason }`
     (non-empty reason) and nothing else; anything else is an `error` run that wrote nothing.
 13. **Maintenance obeys the store's scheduler contract** (`collector/maintenance.ts`): roll each
     hour after `H + 1h + collector interval + timeout`, re-roll touched hours, run retention daily
     and ALWAYS roll its `skippedHours` before pruning again. Retention that still finds stuck hours
-    after re-rolling is an `error` run, not a quiet ok.
+    after re-rolling is an `error` run, not a quiet ok. Retention also refuses (an `error` run) when the
+    store clock is ahead of the data: cutoff newer than the newest sample minus a day.
 14. `release.yml` skips cleanly while `RELEASE_BOT_APP_ID` and
     `RELEASE_BOT_PRIVATE_KEY` are absent (Signet fans them out in SATL-15).
