@@ -35,7 +35,7 @@ bun run format:check
 bun run lint            # eslint --max-warnings 0
 bun run typecheck       # tsc / vue-tsc, strict, every package
 bun run test:unit       # no database, no env
-DATABASE_URL_TEST=postgres://user:pass@localhost:5432/satlink_test bun run test:integration
+DATABASE_URL_TEST=postgres://localhost:5432/satlink_test bun run test:integration
 bun run test            # unit, then integration
 bun run build           # client build
 ```
