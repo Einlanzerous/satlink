@@ -1,0 +1,176 @@
+[
+  {
+    "name": "aperture-backend",
+    "url": null,
+    "hostPort": null,
+    "basis": "/healthz did not answer the contract at derivation"
+  },
+  {
+    "name": "aperture-frontend",
+    "url": null,
+    "hostPort": null,
+    "basis": "/healthz did not answer the contract at derivation"
+  },
+  {
+    "name": "plimsoll",
+    "url": "http://plimsoll:4016/healthz",
+    "hostPort": 4016,
+    "basis": "compose healthcheck on /healthz"
+  },
+  {
+    "name": "cook_book",
+    "url": null,
+    "hostPort": null,
+    "basis": "no HTTP port in compose"
+  },
+  {
+    "name": "argosy",
+    "url": "http://argosy:8096/healthz",
+    "hostPort": 8096,
+    "basis": "contract verified at derivation"
+  },
+  {
+    "name": "switchyard",
+    "url": "http://switchyard:4002/healthz",
+    "hostPort": null,
+    "basis": "compose healthcheck on /healthz"
+  },
+  {
+    "name": "switchyard-frontend",
+    "url": "http://switchyard-frontend:4002/healthz",
+    "hostPort": 4002,
+    "basis": "contract verified at derivation"
+  },
+  {
+    "name": "switchyard-mcp",
+    "url": "http://switchyard-mcp:4080/healthz",
+    "hostPort": null,
+    "basis": "compose healthcheck on /healthz"
+  },
+  {
+    "name": "centrifuge-backend",
+    "url": "http://centrifuge-backend:8080/healthz",
+    "hostPort": 4003,
+    "basis": "compose healthcheck on /healthz"
+  },
+  {
+    "name": "centrifuge-frontend",
+    "url": null,
+    "hostPort": null,
+    "basis": "/healthz did not answer the contract at derivation"
+  },
+  {
+    "name": "lyceum",
+    "url": "http://lyceum:4005/healthz",
+    "hostPort": 4005,
+    "basis": "compose healthcheck on /healthz"
+  },
+  {
+    "name": "asr",
+    "url": "http://asr:4011/healthz",
+    "hostPort": null,
+    "basis": "compose healthcheck on /healthz"
+  },
+  {
+    "name": "chronicle",
+    "url": "http://chronicle:4009/healthz",
+    "hostPort": null,
+    "basis": "compose healthcheck on /healthz"
+  },
+  {
+    "name": "purser",
+    "url": "http://purser:4006/healthz",
+    "hostPort": 4006,
+    "basis": "compose healthcheck on /healthz"
+  },
+  {
+    "name": "placard",
+    "url": "http://placard:4009/healthz",
+    "hostPort": 4009,
+    "basis": "compose healthcheck on /healthz"
+  },
+  {
+    "name": "interlock-web",
+    "url": null,
+    "hostPort": null,
+    "basis": "/healthz did not answer the contract at derivation"
+  },
+  {
+    "name": "interlock-worker",
+    "url": null,
+    "hostPort": null,
+    "basis": "no HTTP port in compose"
+  },
+  {
+    "name": "amber",
+    "url": "http://amber:4008/healthz",
+    "hostPort": 4008,
+    "basis": "contract verified at derivation"
+  },
+  {
+    "name": "drydock-shell",
+    "url": null,
+    "hostPort": null,
+    "basis": "/healthz did not answer the contract at derivation"
+  },
+  {
+    "name": "catenary",
+    "url": "http://catenary:4012/healthz",
+    "hostPort": null,
+    "basis": "compose healthcheck on /healthz"
+  },
+  {
+    "name": "trestle",
+    "url": "http://trestle:4014/healthz",
+    "hostPort": 4014,
+    "basis": "compose healthcheck on /healthz"
+  },
+  {
+    "name": "sextant",
+    "url": null,
+    "hostPort": null,
+    "basis": "no HTTP port in compose"
+  },
+  {
+    "name": "eidolon",
+    "url": "http://eidolon:8095/healthz",
+    "hostPort": 8095,
+    "basis": "compose healthcheck on /healthz"
+  },
+  {
+    "name": "eidolon-whisper",
+    "url": null,
+    "hostPort": null,
+    "basis": "no published port to verify"
+  },
+  {
+    "name": "switchyard-dev",
+    "url": null,
+    "hostPort": null,
+    "basis": "no HTTP port in compose"
+  },
+  {
+    "name": "switchyard-frontend-dev",
+    "url": "http://switchyard-frontend-dev:4002/healthz",
+    "hostPort": 14002,
+    "basis": "contract verified at derivation"
+  },
+  {
+    "name": "argosy-dev",
+    "url": "http://argosy-dev:8096/healthz",
+    "hostPort": 18096,
+    "basis": "contract verified at derivation"
+  },
+  {
+    "name": "lyceum-dev",
+    "url": "http://lyceum-dev:4005/healthz",
+    "hostPort": 14005,
+    "basis": "contract verified at derivation"
+  },
+  {
+    "name": "purser-dev",
+    "url": "http://purser-dev:4006/healthz",
+    "hostPort": 14006,
+    "basis": "contract verified at derivation"
+  }
+]

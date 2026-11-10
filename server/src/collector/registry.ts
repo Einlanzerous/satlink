@@ -3,6 +3,7 @@ import type { Db } from "../store/types";
 import { createLedgerCollector } from "./collectors/ledger";
 import { createPostgresCollector } from "./collectors/postgres/index";
 import type { Collector } from "./types";
+import { createProbeDockerCollectors } from "./collectors/probe-docker/index";
 import { createHostCollectors } from "./collectors/host/index.js";
 
 export interface CollectorDeps {
@@ -23,6 +24,7 @@ export interface CollectorDeps {
 export function buildCollectors(deps: CollectorDeps): Collector[] {
   return [
     createPostgresCollector({ url: deps.env.PG_MONITOR_URL }),
+    ...createProbeDockerCollectors(deps),
     ...createHostCollectors(deps.env),
     createLedgerCollector({ env: deps.env }),
   ];

@@ -1,0 +1,3 @@
+inspect.json: synthetic, shaped like `GET /containers/{id}/json` (Docker Engine API). Every
+value is invented, including the secrets in Config.Env, which exist so a test can prove
+they never reach a sample, label or reason.
