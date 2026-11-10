@@ -1,0 +1,570 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import type { PracticeState, PracticesResponse } from "@satlink/shared";
+import postgres from "postgres";
+import { createApp } from "../../src/app";
+import {
+  practicesTasks,
+  RETENTION_TASK,
+  SCAN_TASK,
+} from "../../src/collector/collectors/practices";
+import { CHECKS } from "../../src/practices/checks";
+import { createDatabase } from "../../src/db";
+import { runMigrations } from "../../src/lib/migrate";
+import type { GithubReader } from "../../src/practices/github";
+import { createPractices } from "../../src/practices";
+import type { RepoEntry } from "../../src/practices/repo-scope";
+import { PRACTICES } from "../../src/practices/registry";
+import type { ScannedCell } from "../../src/practices/scan-repos";
+import type { CheckFn } from "../../src/practices/scan";
+import {
+  FINE_SCANS_KEPT,
+  SCAN_INTERVAL_MS,
+  pruneScans,
+  readDailySnapshots,
+  readLatestScan,
+  writeScan,
+} from "../../src/practices/store";
+import { clock } from "../../src/store/types";
+import { collectorStatus, noOverview } from "../support";
+
+const url = process.env.DATABASE_URL_TEST!;
+const sql = postgres(url, { max: 2 });
+const database = createDatabase(url, { pingTimeoutMs: 2000 });
+const { db } = database;
+
+beforeAll(() => runMigrations(url));
+beforeEach(async () => {
+  await sql`truncate practice_cells, practice_scans, collector_runs restart identity`;
+});
+const realNow = clock.now;
+afterEach(() => {
+  clock.now = realNow;
+});
+afterAll(async () => {
+  await sql.end();
+  await database.shutdown();
+});
+
+const DAY = 86_400_000;
+const T0 = new Date("2026-03-01T03:00:00Z");
+const at = (days: number, hours = 0) => new Date(T0.getTime() + days * DAY + hours * 3_600_000);
+const REPOS = ["alpha", "beta", "gamma"];
+
+/** A scan's cells: every repo against every practice, `state` decided per repo and practice. */
+function cellsOf(
+  finishedAt: Date,
+  state: (repo: string, practice: string) => PracticeState,
+): ScannedCell[] {
+  return REPOS.flatMap((repo) =>
+    PRACTICES.map((p) => ({
+      repo,
+      practice: p.id,
+      state: p.check.defined ? state(repo, p.id) : ("not_defined" as const),
+      evidence: `evidence for ${p.id}`,
+      observedAt: finishedAt,
+    })),
+  );
+}
+const allPresent = () => "present" as const;
+const scanAt = (finishedAt: Date, state = allPresent as Parameters<typeof cellsOf>[1]) =>
+  writeScan(db, { startedAt: finishedAt, finishedAt, cells: cellsOf(finishedAt, state) });
+
+const count = async (table: "practice_scans" | "practice_cells") =>
+  Number((await sql`select count(*)::int as n from ${sql(table)}`)[0]!.n);
+
+describe("the atomic scan write", () => {
+  test("a scan and its cells land together", async () => {
+    const stored = await scanAt(at(0));
+    expect(stored).toMatchObject({ status: "ok", reposTotal: 3, reposUnreadable: 0 });
+    expect(await count("practice_scans")).toBe(1);
+    expect(await count("practice_cells")).toBe(3 * PRACTICES.length);
+  });
+
+  test("a cell the database refuses rolls the whole scan back", async () => {
+    const cells = cellsOf(at(0), allPresent);
+    cells[cells.length - 1] = { ...cells.at(-1)!, state: "bogus" as PracticeState };
+    await expect(writeScan(db, { startedAt: at(0), finishedAt: at(0), cells })).rejects.toThrow();
+    expect(await count("practice_scans")).toBe(0);
+    expect(await count("practice_cells")).toBe(0);
+  });
+
+  test("killing the connection mid-write leaves no readable partial scan", async () => {
+    const victim = postgres(url, { max: 1 });
+    try {
+      const pid = Number((await victim`select pg_backend_pid() as pid`)[0]!.pid);
+      const dying = victim.begin(async (tx) => {
+        const [scan] = await tx`
+          insert into practice_scans (started_at, finished_at, status, repos_total, repos_unreadable, present_cells, applicable_cells)
+          values (now(), now(), 'ok', 1, 0, 1, 1) returning id`;
+        await tx`insert into practice_cells (scan_id, repo, practice, state, evidence, observed_at)
+          values (${scan!.id}, 'alpha', 'pr', 'present', 'e', now())`;
+        // Half written, from the writer's side: its scan row and one cell exist in its own view.
+        expect(await count("practice_scans")).toBe(0);
+        await sql`select pg_terminate_backend(${pid})`;
+        await new Promise((r) => setTimeout(r, 1500));
+        await tx`insert into practice_cells (scan_id, repo, practice, state, evidence, observed_at)
+          values (${scan!.id}, 'alpha', 'wiki', 'present', 'e', now())`;
+      });
+      await expect(dying).rejects.toThrow();
+    } finally {
+      await victim.end({ timeout: 1 }).catch(() => {});
+    }
+    expect(await count("practice_scans")).toBe(0);
+    expect(await count("practice_cells")).toBe(0);
+    expect(await readLatestScan(db)).toBeNull();
+  });
+
+  test("a scan with no readable cell is refused and writes nothing", async () => {
+    const cells = cellsOf(at(0), () => "unreadable");
+    await expect(writeScan(db, { startedAt: at(0), finishedAt: at(0), cells })).rejects.toThrow(
+      /no readable cell/,
+    );
+    expect(await count("practice_scans")).toBe(0);
+  });
+
+  test("evidence is cut to 300 characters, and the table refuses longer", async () => {
+    const cells = cellsOf(at(0), allPresent).map((c) => ({ ...c, evidence: "x".repeat(1000) }));
+    await writeScan(db, { startedAt: at(0), finishedAt: at(0), cells });
+    const max = await sql`select max(char_length(evidence))::int as n from practice_cells`;
+    expect(max[0]!.n).toBe(300);
+    await expect(
+      sql`insert into practice_cells (scan_id, repo, practice, state, evidence, observed_at)
+        select id, 'z', 'pr', 'present', ${"y".repeat(301)}, now() from practice_scans limit 1`,
+    ).rejects.toThrow();
+  });
+
+  test("the table knows not_defined and not_implemented but no other state", async () => {
+    await scanAt(at(0));
+    for (const state of ["not_defined", "not_implemented"]) {
+      await sql`insert into practice_cells (scan_id, repo, practice, state, evidence, observed_at)
+        select id, 'z', ${state}, ${state}, 'e', now() from practice_scans limit 1`;
+    }
+    await expect(
+      sql`insert into practice_cells (scan_id, repo, practice, state, evidence, observed_at)
+        select id, 'z', 'q', 'healthy', 'e', now() from practice_scans limit 1`,
+    ).rejects.toThrow();
+  });
+});
+
+describe("a partial scan", () => {
+  test("is stored as partial with its unreadable cells as unreadable, never missing", async () => {
+    const stored = await scanAt(at(0), (repo, p) =>
+      repo === "beta" && p === "runner" ? "unreadable" : p === "wiki" ? "missing" : "present",
+    );
+    expect(stored).toMatchObject({ status: "partial", reposTotal: 3, reposUnreadable: 1 });
+    const latest = await readLatestScan(db);
+    const beta = latest!.cells.find((c) => c.repo === "beta" && c.practice === "runner");
+    expect(beta!.state).toBe("unreadable");
+    expect(latest!.cells.filter((c) => c.state === "missing")).toHaveLength(3);
+  });
+
+  test("the table refuses a status that disagrees with its counts", async () => {
+    await expect(
+      sql`insert into practice_scans (started_at, finished_at, status, repos_total, repos_unreadable, present_cells, applicable_cells)
+        values (now(), now(), 'ok', 3, 1, 5, 6)`,
+    ).rejects.toThrow();
+  });
+
+  test("is left out of the trend's daily snapshots; a complete scan of that day is used", async () => {
+    await scanAt(at(0)); // ok, 03:00
+    await scanAt(at(0, 10), (r, p) => (r === "alpha" && p === "pr" ? "unreadable" : "present")); // partial, later
+    const snaps = await readDailySnapshots(db);
+    expect(snaps).toHaveLength(1);
+    expect(snaps[0]!.day).toBe("2026-03-01");
+    expect(snaps[0]!.presentCells).toBe(3 * 6);
+  });
+});
+
+describe("retention", () => {
+  async function seedDays(days: number) {
+    // two scans a day: a complete one at 03:00 and a partial one at 15:00
+    for (let d = 0; d < days; d++) {
+      await scanAt(at(d));
+      await scanAt(at(d, 12), (r, p) => (r === "alpha" && p === "pr" ? "unreadable" : "present"));
+    }
+  }
+
+  test("keeps cells for the newest scans only and one scan row per day, a complete one preferred", async () => {
+    await seedDays(45);
+    expect(await count("practice_scans")).toBe(90);
+    const done = await pruneScans(db);
+    // the newest 30 scans (15 days, both scans) in full, then one row for each of the 30 older days
+    expect(await count("practice_scans")).toBe(60);
+    expect(done.scansDeleted).toBe(30);
+    const withCells = Number(
+      (await sql`select count(distinct scan_id)::int as n from practice_cells`)[0]!.n,
+    );
+    expect(withCells).toBeLessThanOrEqual(FINE_SCANS_KEPT);
+    // an old day keeps its complete scan, not the later partial one
+    const old = await sql`select status from practice_scans where finished_at = ${at(2)}`;
+    expect(old.map((r) => r.status)).toEqual(["ok"]);
+    const oldPartial = await sql`select 1 from practice_scans where finished_at = ${at(2, 12)}`;
+    expect(oldPartial).toHaveLength(0);
+    // the daily snapshots the trend reads are all still there
+    expect(await readDailySnapshots(db)).toHaveLength(45);
+  });
+
+  test("is idempotent and never touches the newest scan", async () => {
+    await seedDays(3);
+    await pruneScans(db);
+    const again = await pruneScans(db);
+    expect(again).toEqual({ scansDeleted: 0, cellsDeleted: 0 });
+    expect((await readLatestScan(db))!.cells).toHaveLength(3 * PRACTICES.length);
+  });
+
+  test("the retention task runs it", async () => {
+    await seedDays(20);
+    const tasks = practicesTasks({ env: { PRACTICES_GITHUB_TOKEN: undefined }, db });
+    const retention = tasks.find((t) => t.name === RETENTION_TASK)!;
+    const out = await retention.run(new AbortController().signal);
+    expect(out.status).toBe("ok");
+    expect(await count("practice_scans")).toBe(35); // 30 newest scans + 5 older days
+  });
+});
+
+describe("the scan task", () => {
+  const repos: RepoEntry[] = REPOS.map((name) => ({ name, kind: "service", derivation: [] }));
+  const reader: GithubReader = {
+    readFile: async () => ({ state: "unreadable", evidence: "stub" }),
+    readApi: async () => ({ state: "unreadable", evidence: "stub" }),
+  };
+  const checks = (f: (repo: string, id: string) => PracticeState): Record<string, CheckFn> =>
+    Object.fromEntries(
+      Object.keys(CHECKS).map((id) => [
+        id,
+        (async (repo) => ({
+          state: f(repo.name, id),
+          evidence: "stubbed",
+        })) as CheckFn,
+      ]),
+    );
+  const scanTask = (over: Parameters<typeof practicesTasks>[0]) =>
+    practicesTasks(over).find((t) => t.name === SCAN_TASK)!;
+  const signal = () => new AbortController().signal;
+  const withToken = { PRACTICES_GITHUB_TOKEN: "test-token-not-real" };
+
+  test("without a token it is unavailable and writes nothing", async () => {
+    const out = await scanTask({ env: { PRACTICES_GITHUB_TOKEN: undefined }, db, repos }).run(
+      signal(),
+    );
+    expect(out).toEqual({
+      status: "unavailable",
+      reason: "PRACTICES_GITHUB_TOKEN is not set",
+    });
+    expect(await count("practice_scans")).toBe(0);
+    expect(await count("practice_cells")).toBe(0);
+  });
+
+  test("a scan where every repo is unreadable is unavailable, not 21 unreadable rows", async () => {
+    const out = await scanTask({
+      env: withToken,
+      db,
+      repos,
+      reader,
+      checks: checks(() => "unreadable"),
+    }).run(signal());
+    expect(out.status).toBe("unavailable");
+    expect(out.status === "unavailable" && out.reason).toMatch(/nothing stored/);
+    expect(await count("practice_scans")).toBe(0);
+    expect(await count("practice_cells")).toBe(0);
+  });
+
+  test("some repos unreadable: stored as partial, the unreadable cells stay unreadable", async () => {
+    const out = await scanTask({
+      env: withToken,
+      db,
+      repos,
+      reader,
+      checks: checks((repo) => (repo === "gamma" ? "unreadable" : "present")),
+    }).run(signal());
+    expect(out).toMatchObject({ status: "ok", samplesWritten: 3 * PRACTICES.length });
+    const latest = await readLatestScan(db);
+    expect(latest).toMatchObject({ status: "partial", reposTotal: 3, reposUnreadable: 1 });
+    const gamma = latest!.cells.filter((c) => c.repo === "gamma");
+    expect(gamma.filter((c) => c.state === "unreadable")).toHaveLength(6);
+    expect(gamma.filter((c) => c.state === "not_defined")).toHaveLength(2);
+    expect(latest!.cells.some((c) => c.state === "missing")).toBe(false);
+  });
+
+  test("a complete scan is ok, and an immediate rerun is skipped without reading", async () => {
+    let reads = 0;
+    const counting = checks(() => "present");
+    const spy = Object.fromEntries(
+      Object.entries(counting).map(([id, fn]) => [
+        id,
+        ((...a: Parameters<CheckFn>) => (reads++, fn(...a))) as CheckFn,
+      ]),
+    );
+    const task = scanTask({ env: withToken, db, repos, reader, checks: spy });
+    expect((await task.run(signal())).status).toBe("ok");
+    expect((await readLatestScan(db))!.status).toBe("ok");
+    const first = reads;
+    const second = await task.run(signal());
+    expect(second).toMatchObject({ status: "ok", samplesWritten: 0 });
+    expect(reads).toBe(first);
+    expect(await count("practice_scans")).toBe(1);
+  });
+
+  test("a scan older than half the interval is repeated", async () => {
+    const task = scanTask({ env: withToken, db, repos, reader, checks: checks(() => "present") });
+    clock.now = () => at(0);
+    await task.run(signal());
+    clock.now = () => new Date(at(0).getTime() + SCAN_INTERVAL_MS / 2 + 1);
+    await task.run(signal());
+    expect(await count("practice_scans")).toBe(2);
+  });
+
+  test("a hung read ends at the scan deadline and writes nothing", async () => {
+    const hung = Object.fromEntries(
+      Object.keys(CHECKS).map((id) => [id, (() => new Promise(() => {})) as CheckFn]),
+    );
+    const task = scanTask({ env: withToken, db, repos, reader, checks: hung, scanTimeoutMs: 50 });
+    await expect(task.run(signal())).rejects.toThrow(/timed out/);
+    expect(await count("practice_scans")).toBe(0);
+  });
+
+  test("a result that outlived the scheduler's deadline is dropped, not written", async () => {
+    const controller = new AbortController();
+    const slow = checks(() => "present");
+    const aborting = Object.fromEntries(
+      Object.entries(slow).map(([id, fn]) => [
+        id,
+        (async (...a: Parameters<CheckFn>) => {
+          controller.abort(new Error("deadline"));
+          return fn(...a);
+        }) as CheckFn,
+      ]),
+    );
+    const task = scanTask({ env: withToken, db, repos, reader, checks: aborting });
+    await expect(task.run(controller.signal)).rejects.toThrow();
+    expect(await count("practice_scans")).toBe(0);
+  });
+});
+
+describe("GET /api/practices", () => {
+  const TOKEN = "practices-test-token";
+  const listing = (run: "ok" | "unavailable" | "error" | "never" | "absent") => ({
+    list: async () =>
+      run === "absent"
+        ? []
+        : [collectorStatus(SCAN_TASK, { run: run === "never" ? "never" : run })],
+  });
+  const appFor = (run: Parameters<typeof listing>[0] = "ok", repos = REPOS) =>
+    createApp({
+      identity: { version: "dev", sha: null },
+      probeDatabase: async () => true,
+      collectors: {
+        ...listing(run),
+        summary: async () => ({ total: 0, ok: 0, unavailable: 0, error: 0, stale: 0 }),
+      },
+      overview: noOverview,
+      practices: createPractices({
+        db,
+        collectors: listing(run),
+        repos: repos.map((name) => ({ name, kind: "service" as const })),
+        cacheTtlMs: 0,
+      }),
+      apiToken: TOKEN,
+    });
+  const get = async (app = appFor(), token: string | null = TOKEN) =>
+    app.request("/api/practices", token ? { headers: { authorization: `Bearer ${token}` } } : {});
+
+  test("is behind the gate: 401 with no token, a wrong one, or none configured", async () => {
+    expect((await get(appFor(), null)).status).toBe(401);
+    expect((await get(appFor(), "wrong")).status).toBe(401);
+    const unconfigured = createApp({
+      identity: { version: "dev", sha: null },
+      probeDatabase: async () => true,
+      collectors: {
+        ...listing("ok"),
+        summary: async () => ({ total: 0, ok: 0, unavailable: 0, error: 0, stale: 0 }),
+      },
+      overview: noOverview,
+      practices: createPractices({ db, collectors: listing("ok"), cacheTtlMs: 0 }),
+      apiToken: undefined,
+    });
+    expect((await get(unconfigured, TOKEN)).status).toBe(401);
+    await scanAt(at(0));
+    expect(await (await get(appFor(), "wrong")).text()).not.toContain("alpha");
+  });
+
+  test("no scan yet: unavailable with a fixed class, no matrix, no KPI, no number", async () => {
+    for (const [run, reason] of [
+      ["never", "no_scan_yet"],
+      ["unavailable", "scanner_unavailable"],
+      ["error", "scanner_error"],
+    ] as const) {
+      const body = (await (await get(appFor(run))).json()) as PracticesResponse;
+      expect(body).toMatchObject({ kind: "unavailable", reason });
+      expect(Object.keys(body).sort()).toEqual(["generatedAt", "kind", "reason"]);
+    }
+  });
+
+  test("a task that is not registered is not_wired", async () => {
+    expect(((await (await get(appFor("absent"))).json()) as PracticesResponse).kind).toBe(
+      "not_wired",
+    );
+  });
+
+  test("a stored scan: matrix, columns, KPIs and scan metadata with known answers", async () => {
+    // alpha: all present. beta: PR missing. gamma: runner stale, wiki missing.
+    await scanAt(at(0), (repo, p) =>
+      repo === "beta" && p === "pr"
+        ? "missing"
+        : repo === "gamma" && p === "runner"
+          ? "stale"
+          : repo === "gamma" && p === "wiki"
+            ? "missing"
+            : "present",
+    );
+    clock.now = () => at(0, 1);
+    const res = await get();
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Extract<PracticesResponse, { kind: "ok" }>;
+    expect(body.kind).toBe("ok");
+    expect(body.scan).toEqual({
+      scannedAt: at(0).toISOString(),
+      status: "ok",
+      reposTotal: 3,
+      reposUnreadable: 0,
+      stale: false,
+      latestRun: "ok",
+    });
+    expect(body.rows.map((r) => r.repo)).toEqual(REPOS);
+    expect(body.rows[1]!.cells.pr).toMatchObject({ state: "missing", evidence: "evidence for pr" });
+    expect(body.columns.find((c) => c.id === "plan")).toMatchObject({
+      state: "not_defined",
+      decidedBy: "SATL-33",
+    });
+    expect(body.kpis.fullyCovered).toEqual({
+      count: 1,
+      of: 3,
+      undetermined: 0,
+      excludedColumns: ["plan", "dispatch"],
+    });
+    // pr: 1 missing (beta); wiki: 1 missing (gamma); a tie goes to the earlier column
+    expect(body.kpis.biggestGap).toEqual({ kind: "gap", practice: "pr", column: "PR", repos: 1 });
+    expect(body.kpis.staleCells).toBe(1);
+    expect(body.kpis.unreadableCells).toBe(0);
+    expect(body.kpis.coverageTrend).toEqual({
+      kind: "not_enough_history",
+      daysOfHistory: 0,
+      daysNeeded: 30,
+    });
+  });
+
+  test("a partial latest scan shows unreadable cells and counts them apart from missing", async () => {
+    await scanAt(at(0), (repo, p) =>
+      repo === "beta" && p === "runner" ? "unreadable" : "present",
+    );
+    clock.now = () => at(0, 1);
+    const body = (await (await get()).json()) as Extract<PracticesResponse, { kind: "ok" }>;
+    expect(body.scan).toMatchObject({ status: "partial", reposUnreadable: 1 });
+    expect(body.kpis.unreadableCells).toBe(1);
+    expect(body.kpis.fullyCovered).toMatchObject({ count: 2, undetermined: 1 });
+    expect(body.kpis.biggestGap).toEqual({ kind: "none" });
+    expect(body.rows[1]!.cells.runner!.state).toBe("unreadable");
+  });
+
+  test("a scan older than 2x the interval is stale, still shown with its date", async () => {
+    await scanAt(at(0));
+    clock.now = () => new Date(at(0).getTime() + 2 * SCAN_INTERVAL_MS + 1);
+    const body = (await (await get(appFor("error"))).json()) as Extract<
+      PracticesResponse,
+      { kind: "ok" }
+    >;
+    expect(body.scan).toMatchObject({
+      stale: true,
+      scannedAt: at(0).toISOString(),
+      latestRun: "error",
+    });
+    expect(body.rows).toHaveLength(3);
+  });
+
+  test("a 31-day history gives the trend; a partial scan on top does not disturb it", async () => {
+    // coverage rises: day d has present = d for the first repo's practices... use a counter of
+    // missing cells that shrinks: day 0 has 6 missing of 18, day 30 has none.
+    for (let d = 0; d <= 30; d++) {
+      let budget = Math.max(0, 6 - Math.floor(d / 5));
+      await scanAt(at(d), () => (budget-- > 0 ? "missing" : "present"));
+    }
+    await scanAt(at(30, 12), (repo, p) =>
+      repo === "beta" && p === "pr" ? "unreadable" : "present",
+    );
+    clock.now = () => at(30, 13);
+    const body = (await (await get()).json()) as Extract<PracticesResponse, { kind: "ok" }>;
+    expect(body.scan.status).toBe("partial");
+    // day 0: 12/18 = 66.7%, day 30: 18/18 = 100% (the partial scan of day 30 is not the snapshot)
+    expect(body.kpis.coverageTrend).toEqual({
+      kind: "value",
+      deltaPoints: 33.3,
+      from: { day: "2026-03-01", coveragePct: 66.7 },
+      to: { day: "2026-03-31", coveragePct: 100 },
+    });
+  });
+
+  test("a 30-day history is not a trend", async () => {
+    for (let d = 0; d < 30; d++) await scanAt(at(d));
+    clock.now = () => at(29, 1);
+    const body = (await (await get()).json()) as Extract<PracticesResponse, { kind: "ok" }>;
+    expect(body.kpis.coverageTrend).toEqual({
+      kind: "not_enough_history",
+      daysOfHistory: 29,
+      daysNeeded: 30,
+    });
+    expect(JSON.stringify(body.kpis.coverageTrend)).not.toContain("deltaPoints");
+  });
+
+  test("concurrent requests share one build and a failed build is not cached", async () => {
+    await scanAt(at(0));
+    let lists = 0;
+    const source = createPractices({
+      db,
+      collectors: {
+        list: async () => {
+          lists++;
+          return [collectorStatus(SCAN_TASK)];
+        },
+      },
+      cacheTtlMs: 60_000,
+    });
+    clock.now = () => at(0, 1);
+    await Promise.all([source(), source(), source()]);
+    await source();
+    expect(lists).toBe(1);
+
+    let fail = true;
+    const flaky = createPractices({
+      db,
+      collectors: {
+        list: async () => {
+          if (fail) throw new Error("boom");
+          return [collectorStatus(SCAN_TASK)];
+        },
+      },
+      cacheTtlMs: 60_000,
+    });
+    await expect(flaky()).rejects.toThrow();
+    fail = false;
+    expect((await flaky()).kind).toBe("ok");
+  });
+
+  test("a store failure is a 503 with no cause", async () => {
+    const broken = createApp({
+      identity: { version: "dev", sha: null },
+      probeDatabase: async () => true,
+      collectors: {
+        ...listing("ok"),
+        summary: async () => ({ total: 0, ok: 0, unavailable: 0, error: 0, stale: 0 }),
+      },
+      overview: noOverview,
+      practices: async () => {
+        throw new Error("password authentication failed for user x");
+      },
+      apiToken: TOKEN,
+    });
+    const res = await get(broken);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "practices unavailable" });
+  });
+});

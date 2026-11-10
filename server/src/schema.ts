@@ -1,3 +1,4 @@
+import { PRACTICE_STATES } from "@satlink/shared";
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -127,4 +128,66 @@ export const collectorState = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
   },
   (t) => [primaryKey({ columns: [t.collector, t.key] })],
+);
+
+/**
+ * One row per stored practices scan, written in the same transaction as its cells, so a scan is
+ * either wholly readable or absent. Only `ok` and `partial` exist: a scan with nothing readable
+ * is never stored (an `unavailable` run records why). The two coverage counts are the trend's
+ * input, kept here so the 30-day trend survives the retention of old cells.
+ */
+export const practiceScans = pgTable(
+  "practice_scans",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    startedAt: timestamp("started_at", { withTimezone: true, mode: "date" }).notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true, mode: "date" }).notNull(),
+    status: text("status").$type<"ok" | "partial">().notNull(),
+    reposTotal: integer("repos_total").notNull(),
+    /** Repos with at least one unreadable cell. */
+    reposUnreadable: integer("repos_unreadable").notNull(),
+    /** Cells that are `present`, and cells that are `present`, `stale` or `missing`. */
+    presentCells: integer("present_cells").notNull(),
+    applicableCells: integer("applicable_cells").notNull(),
+  },
+  (t) => [
+    index("practice_scans_finished_idx").on(t.finishedAt.desc()),
+    check("practice_scans_status", sql`${t.status} IN ('ok', 'partial')`),
+    check(
+      "practice_scans_counts",
+      sql`${t.reposTotal} > 0 AND ${t.reposUnreadable} BETWEEN 0 AND ${t.reposTotal} AND ${t.applicableCells} > 0 AND ${t.presentCells} BETWEEN 0 AND ${t.applicableCells}`,
+    ),
+    // A partial scan has unreadable cells by definition, and an ok one has none.
+    check(
+      "practice_scans_status_matches",
+      sql`(${t.status} = 'partial') = (${t.reposUnreadable} > 0)`,
+    ),
+    check("practice_scans_finished_after_start", sql`${t.finishedAt} >= ${t.startedAt}`),
+  ],
+);
+
+/**
+ * One cell of a scan: a repo against a practice. Append-only; rows leave only with their scan
+ * or when retention drops an old scan's cells. `unreadable` is a state of its own, never `missing`.
+ */
+export const practiceCells = pgTable(
+  "practice_cells",
+  {
+    scanId: bigint("scan_id", { mode: "number" })
+      .notNull()
+      .references(() => practiceScans.id, { onDelete: "cascade" }),
+    repo: text("repo").notNull(),
+    practice: text("practice").notNull(),
+    state: text("state").$type<(typeof PRACTICE_STATES)[number]>().notNull(),
+    evidence: text("evidence").notNull(),
+    observedAt: timestamp("observed_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.scanId, t.repo, t.practice] }),
+    check(
+      "practice_cells_state",
+      sql.raw(`state IN (${PRACTICE_STATES.map((s) => `'${s}'`).join(", ")})`),
+    ),
+    check("practice_cells_evidence_bounded", sql`char_length(${t.evidence}) <= 300`),
+  ],
 );

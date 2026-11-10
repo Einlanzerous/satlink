@@ -47,3 +47,15 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ DATABASE_URL: URL, PORT: port })).toThrow(/PORT/);
   });
 });
+
+describe("PRACTICES_GITHUB_TOKEN (SATL-35)", () => {
+  test("unset and blank are both unset, so the scan reports unavailable", () => {
+    expect(parseEnv({ DATABASE_URL: URL }).PRACTICES_GITHUB_TOKEN).toBeUndefined();
+    expect(
+      parseEnv({ DATABASE_URL: URL, PRACTICES_GITHUB_TOKEN: "  " }).PRACTICES_GITHUB_TOKEN,
+    ).toBe(undefined);
+    expect(
+      parseEnv({ DATABASE_URL: URL, PRACTICES_GITHUB_TOKEN: "t" }).PRACTICES_GITHUB_TOKEN,
+    ).toBe("t");
+  });
+});

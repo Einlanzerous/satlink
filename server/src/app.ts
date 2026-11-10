@@ -4,11 +4,15 @@ import { bearerAuth } from "./routes/auth.js";
 import { mountCollectors } from "./routes/collectors.js";
 import type { OverviewSource } from "./overview/index.js";
 import { mountOverview } from "./routes/overview.js";
+import type { PracticesSource } from "./practices/index.js";
+import { mountPractices } from "./routes/practices.js";
 import { mountHealth, type HealthDeps } from "./routes/health.js";
 
 export type AppDeps = Omit<HealthDeps, "collectors"> & {
   collectors: CollectorStatusSource;
   overview: OverviewSource;
+  /** Optional so a test of another route need not build one; main() always passes it. */
+  practices?: PracticesSource;
   /** Blank is already unset here. Unset refuses every /api request. */
   apiToken: string | undefined;
 };
@@ -25,5 +29,6 @@ export function createApp(deps: AppDeps): Hono {
   app.use("/api/*", bearerAuth(deps.apiToken));
   mountCollectors(app, deps.collectors);
   mountOverview(app, deps.overview);
+  if (deps.practices) mountPractices(app, deps.practices);
   return app;
 }
