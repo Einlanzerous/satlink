@@ -29,6 +29,9 @@ const Env = z.object({
       message: 'must not be the literal "undefined" or "null"',
     }),
   ),
+  // Optional: a pg_monitor-only role (SATL-23, created in SATL-15). Unset means the Postgres
+  // collector reports unavailable. Never the app's own DATABASE_URL credential.
+  PG_MONITOR_URL: blankAsUnset(z.url()),
 });
 
 export type Env = z.infer<typeof Env>;

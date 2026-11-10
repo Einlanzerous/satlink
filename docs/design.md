@@ -177,6 +177,9 @@ turn an outage of the thing being watched into a healthy-looking flat line, the
 worst possible failure for a health dashboard. The UI renders the gap and its
 age, so stale reads as stale.
 
+A collector whose source can be partially visible has a second case: the Postgres sampler
+(`docs/collectors/postgres.md`) returns `unavailable` rather than store an undercount.
+
 ## Per-actor tokens
 
 Every caller that writes to Satlink authenticates with its own bearer token, one
