@@ -1,5 +1,7 @@
 // Semver: release-please is configured and the manifest carries a bare semver version.
 //
+// The v-prefix test is close to vacuous: a release-please manifest never carries one, so
+// until the observed version arrives this mostly asks "are both files there".
 // The version actually running (Switchyard's delivery matrix) is a later enrichment
 // (SATL-22); nothing here calls Switchyard.
 import type { CheckFn } from "../scan.js";
@@ -48,7 +50,7 @@ export const checkSemver: CheckFn = async (repo, reader) => {
   return bad.length === 0
     ? {
         state: "present",
-        evidence: `both files exist; ${entries.length} package version(s), all bare semver`,
+        evidence: `both release-please files present; the v-prefix test is vacuous until the observed version from the delivery matrix arrives (SATL-22)`,
       }
     : {
         state: "stale",

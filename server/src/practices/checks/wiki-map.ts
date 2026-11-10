@@ -5,7 +5,9 @@
 // line range exists at the pinned commit) needs a checkout at that commit, which a
 // contents read cannot give. The stronger signal is that script's CI conclusion, the
 // "Check the architecture map" check run on the default branch; reading it is a later
-// enrichment and is not done here. Keep MAX_SOURCES in step with the script.
+// enrichment and is not done here. Keep MAX_SOURCES in step with the script. This is a
+// port of a rule another repo owns; SATL-44 replaces the ported rules with the owners'
+// own results.
 import type { CheckFn } from "../scan.js";
 
 const PATH = "docs/architecture.archify.json";
@@ -14,7 +16,8 @@ const SOURCE_KEYS = new Set(["path", "line", "end_line", "label"]);
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
-const isLine = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v >= 1;
+const isLine = (v: unknown) =>
+  typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 999_999_999;
 
 // First problem found, or null. Mirrors the script's messages in spirit, not in words.
 export function mapProblem(doc: unknown, repoName: string): string | null {
@@ -30,13 +33,18 @@ export function mapProblem(doc: unknown, repoName: string): string | null {
   if (!normalised.endsWith(`einlanzerous/${repoName.toLowerCase()}`)) {
     return "meta.repository.url names another repository";
   }
-  const components = doc.components ?? [];
-  if (!Array.isArray(components)) return "components is not an array";
+  // The script's jq iterates an object's values the same as an array's elements, so both
+  // are read; any other type makes jq fail, which here is a refusal.
+  const raw = doc.components ?? [];
+  if (typeof raw !== "object" || raw === null) return "components is not an array";
+  const components = Object.values(raw);
+  let cited = 0;
   for (const [i, c] of components.entries()) {
     if (!isObject(c) || typeof c.id !== "string" || c.id === "") {
       return `component #${i} has no string id`;
     }
     if (c.sources === undefined) continue;
+    cited++;
     if (!Array.isArray(c.sources) || c.sources.length === 0) {
       return `component ${c.id}: sources is not a non-empty array`;
     }
@@ -61,6 +69,8 @@ export function mapProblem(doc: unknown, repoName: string): string | null {
       }
     }
   }
+  // archify refuses a map that pins a revision and cites nothing.
+  if (cited === 0) return "no component carries sources[]";
   return null;
 }
 

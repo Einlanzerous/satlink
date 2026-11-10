@@ -1,33 +1,49 @@
 // Base image: every first-party Dockerfile builds FROM a tag that names a release cycle.
 //
-// Only the "not floating" rule is evaluated here. Whether a pinned cycle is past
-// end-of-life belongs to construct-server's scripts/check-base-images.sh and
-// docs/base-images.md, the single definition of that rule; this check does not
-// re-implement it and its evidence says so. Follow-up: a `--json` mode on that script,
-// after which this check should read its findings and the cycle-precision table below
-// goes away (it copies the script's per-product precision, which the script reads from
-// endoflife.date).
+// Narrow on purpose. construct-server's scripts/check-base-images.sh and
+// docs/base-images.md own the rule (floating, end-of-life, codenames, digests), and this
+// file must not grow a second copy of it. It decides only the unambiguous cases:
+//   stale       no tag, `latest`, a known floating alias, or a bare major (`alpine:3`)
+//   present     an explicit cycle its table can prove (`alpine:3.23`, `node:24-alpine`)
+//   unreadable  anything else (`ubuntu:noble`, `node:jod-alpine`, a digest with no cycle,
+//               `node:99`, an unknown image): undecidable here, never present, never stale
+// End-of-life is not evaluated at all. Follow-ups: SERV-294 (a `--json` mode for the
+// script, in construct-server) and SATL-44 (replace the ported rules here with the
+// owners' results; the table below then goes away).
 import type { CheckFn } from "../scan.js";
 
 // Dockerfile paths, as construct-server's --estate mode finds them.
 const DOCKERFILE = /(^|\/)(Dockerfile[^/]*|[^/]+\.Dockerfile|Containerfile[^/]*)$/;
 const VENDORED = /(^|\/)(node_modules|vendor)\//;
 
-// Dotted components in a release cycle's name, per image repo (alpine 3.23 is 2, node 24
-// is 1). An image not listed cannot be judged: it is unreadable, not assumed pinned.
-const CYCLE_PRECISION: Record<string, number> = {
-  alpine: 2,
-  node: 1,
-  golang: 2,
-  nginx: 2,
-  ubuntu: 2,
-  "oven/bun": 2,
-  postgres: 1,
-  redis: 2,
-  python: 2,
-  debian: 1,
+// Per image repo: how many dotted components a release cycle has, and what a cycle of
+// that many looks like, so `node:99` is not mistaken for a real cycle. Images not listed
+// are undecidable.
+const CYCLES: Record<string, { precision: number; shape: RegExp }> = {
+  alpine: { precision: 2, shape: /^3\.\d+$/ },
+  node: { precision: 1, shape: /^(1\d|2\d)$/ },
+  golang: { precision: 2, shape: /^1\.\d{1,2}$/ },
+  nginx: { precision: 2, shape: /^1\.\d{1,2}$/ },
+  ubuntu: { precision: 2, shape: /^\d\d\.(04|10)$/ },
+  "oven/bun": { precision: 2, shape: /^1\.\d{1,2}$/ },
+  postgres: { precision: 1, shape: /^(9|1\d|2\d)$/ },
+  redis: { precision: 2, shape: /^\d\.\d{1,2}$/ },
+  python: { precision: 2, shape: /^3\.\d{1,2}$/ },
+  debian: { precision: 1, shape: /^\d{1,2}$/ },
 };
-// A Debian codename names its release, so it is as precise as a version.
+// Tags that name no version at all, whatever the image.
+const FLOATING_ALIASES = new Set([
+  "latest",
+  "alpine",
+  "slim",
+  "stable",
+  "mainline",
+  "lts",
+  "edge",
+  "current",
+]);
+// A Debian codename names its release, so it is as precise as a version. Only Debian's:
+// other images' codenames (ubuntu:noble, node:jod) are the script's to resolve.
 const DEBIAN_CODENAMES = new Set(["buster", "bullseye", "bookworm", "trixie", "forky"]);
 
 type Finding = { kind: "pinned" | "floating" | "unjudged"; ref: string };
@@ -68,7 +84,6 @@ export function judgeDockerfile(text: string): Finding[] {
 
 function judgeRef(ref: string): Pick<Finding, "kind"> {
   if (ref.includes("$")) return { kind: "unjudged" };
-  const digest = ref.includes("@sha256:");
   const noDigest = ref.split("@")[0]!;
   const last = noDigest.split("/").pop()!;
   const colon = last.includes(":") ? noDigest.lastIndexOf(":") : -1;
@@ -78,13 +93,19 @@ function judgeRef(ref: string): Pick<Finding, "kind"> {
     .replace(/^library\//, "");
   // Distroless names the Debian release in the image, so any tag of it is cycle-precise.
   if (/^gcr\.io\/distroless\/.*-debian\d+$/.test(image)) return { kind: "pinned" };
-  const precision = CYCLE_PRECISION[image];
-  if (precision === undefined) return { kind: "unjudged" };
+  const cycles = CYCLES[image];
+  if (cycles === undefined) return { kind: "unjudged" };
+  const digest = ref.includes("@sha256:");
+  if (tag === "") return { kind: digest ? "unjudged" : "floating" };
+  if (!digest && FLOATING_ALIASES.has(tag)) return { kind: "floating" };
   if (image === "debian" && DEBIAN_CODENAMES.has(tag.split("-")[0]!)) return { kind: "pinned" };
   const version = /^v?(\d+(?:\.\d+)*)/.exec(tag)?.[1];
-  if (version !== undefined && version.split(".").length >= precision) return { kind: "pinned" };
-  // A digest pins the bytes but names no cycle, so the floating rule is satisfied.
-  return digest ? { kind: "pinned" } : { kind: "floating" };
+  if (version === undefined) return { kind: "unjudged" };
+  const parts = version.split(".");
+  if (parts.length < cycles.precision) return { kind: digest ? "unjudged" : "floating" };
+  return cycles.shape.test(parts.slice(0, cycles.precision).join("."))
+    ? { kind: "pinned" }
+    : { kind: "unjudged" };
 }
 
 const NOTE = "EOL status is not evaluated here (check-base-images.sh owns it)";
@@ -124,7 +145,7 @@ export const checkBaseImage: CheckFn = async (repo, reader) => {
   if (unread.length > 0 || unjudged > 0) {
     return {
       state: "unreadable",
-      evidence: `${tally}: ${unread.length} file(s) unread, ${unjudged} image(s) not judgeable. ${NOTE}`,
+      evidence: `${tally}: ${unread.length} file(s) unread, ${unjudged} image(s) undecidable here; check-base-images.sh owns the rule. ${NOTE}`,
     };
   }
   if (findings.length === 0) {

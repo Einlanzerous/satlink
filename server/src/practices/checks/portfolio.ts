@@ -63,6 +63,9 @@ export function parseSystems(source: string): PortfolioSystem[] | null {
         own = "";
         strings = [];
       }
+      // A nested value is dropped but leaves a marker, so a property's value is never
+      // mistaken for missing and the property list stays checkable below.
+      if (depth === 1) own += " \uE001 ";
       depth++;
       continue;
     }
@@ -73,16 +76,40 @@ export function parseSystems(source: string): PortfolioSystem[] | null {
       }
       depth--;
       if (depth === 0 && c === "}") {
-        const token = /\bname:\s*\uE000(\d+)/.exec(own)?.[1];
-        const name = token === undefined ? undefined : strings[Number(token) - 1];
-        if (name === undefined) return null;
-        systems.push({ name, pending: /\bpending:\s*true\b/.test(own) });
+        const entry = interpret(own, strings);
+        if (!entry) return null;
+        systems.push(entry);
       }
       continue;
     }
     if (depth === 1) own += c;
   }
   return null;
+}
+
+// A system's own properties must each be `identifier: string | nested value | number |
+// boolean`. Anything else (a quoted key, a concatenation, a call, a spread) is a
+// construct this scanner does not interpret, and a silent guess about `name` or
+// `pending` would put a wrong verdict on the board: fail closed with null instead.
+function interpret(own: string, strings: string[]): PortfolioSystem | null {
+  let name: string | undefined;
+  let pending = false;
+  for (const part of own.split(",")) {
+    if (part.trim() === "") continue;
+    const m =
+      /^\s*([A-Za-z_]\w*)\s*:\s*(\uE000\s*(\d+)|\uE001|-?\d+(?:\.\d+)?|true|false)\s*$/.exec(part);
+    if (!m) return null;
+    const [, key, value, stringIndex] = m;
+    if (key === "name") {
+      if (stringIndex === undefined) return null;
+      name = strings[Number(stringIndex) - 1];
+    }
+    if (key === "pending") {
+      if (value !== "true" && value !== "false") return null;
+      pending = value === "true";
+    }
+  }
+  return name === undefined ? null : { name, pending };
 }
 
 // `systems.ts` is the same for every repo in a scan, so it is read once per reader.

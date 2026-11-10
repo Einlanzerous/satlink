@@ -79,6 +79,19 @@ describe("pr reviewer", () => {
     expect((await cell("pr", repo("demo"), files(present(yml)))).state).toBe("stale");
   });
 
+  test("construct-server may call its own workflow by path; no other repo may", async () => {
+    const yml = "jobs:\n  pr-review:\n    uses: ./.github/workflows/pr-review-reusable.yml\n";
+    const own = fake({ [`construct-server:${PR_PATH}`]: present(yml) });
+    expect((await cell("pr", repo("construct-server", "host"), own)).state).toBe("present");
+    expect((await cell("pr", repo("demo"), files(present(yml)))).state).toBe("stale");
+  });
+
+  test("jobs as a list is stale", async () => {
+    expect((await cell("pr", repo("demo"), files(present("jobs:\n  - uses: x\n")))).state).toBe(
+      "stale",
+    );
+  });
+
   test("no file is missing; an unreadable file is unreadable", async () => {
     expect((await cell("pr", repo("demo"), files(missing))).state).toBe("missing");
     expect((await cell("pr", repo("demo"), files(unreadable))).state).toBe("unreadable");
@@ -146,8 +159,20 @@ describe("wiki map", () => {
       good({ components: [{ id: "x", sources: [{ path: "p", cite: 1 }] }] }),
     ],
     ["a component without an id", good({ components: [{}] })],
+    ["no components at all", good({ components: [] })],
+    ["components citing nothing", good({ components: [{ id: "a" }, { id: "b" }] })],
+    [
+      "a line over the bound",
+      good({ components: [{ id: "x", sources: [{ path: "p", line: 1_000_000_000 }] }] }),
+    ],
+    ["components as a string", good({ components: "x" })],
   ])("%s is stale", async (_n, content) => {
     expect((await run(present(content))).state).toBe("stale");
+  });
+
+  test("components as an object is read like the script's jq reads it", async () => {
+    const c = { a: { id: "a", sources: [{ path: "p", line: 1 }] } };
+    expect((await run(present(good({ components: c })))).state).toBe("present");
   });
 
   test("missing and unreadable stay apart", async () => {
@@ -180,6 +205,16 @@ describe("portfolio", () => {
       { name: "Beta Thing", pending: true },
       { name: "Gamma", pending: false },
     ]);
+  });
+
+  test.each([
+    ["a quoted pending key", "export const systems = [ { name: 'A', 'pending': true } ]"],
+    ["a concatenated name", "export const systems = [ { name: 'A' + 'x' } ]"],
+    ["a spread", "export const systems = [ { ...base, name: 'A' } ]"],
+    ["no name", "export const systems = [ { group: 'A' } ]"],
+  ])("%s is not interpreted: unreadable, not a silent value", async (_n, content) => {
+    expect(parseSystems(content)).toBeNull();
+    expect((await run("a", present(content))).state).toBe("unreadable");
   });
 
   test("present, stale (pending) and missing", async () => {
@@ -324,7 +359,7 @@ describe("base image", () => {
     );
   });
 
-  test("judging: ARG defaults, stages, digests, distroless, codenames", () => {
+  test("judging: ARG defaults, stages, distroless, debian codenames, proven cycles", () => {
     const kinds = judgeDockerfile(
       [
         "ARG UBUNTU=24.04",
@@ -334,12 +369,39 @@ describe("base image", () => {
         "FROM --platform=$BUILDPLATFORM node:24-alpine AS b",
         "FROM gcr.io/distroless/static-debian12:nonroot",
         "FROM debian:trixie-slim",
-        "FROM alpine@sha256:abc",
         "FROM nginx:1.30-alpine",
         "FROM ${UNSET}",
       ].join("\n"),
     ).map((x) => x.kind as string);
-    expect(kinds).toEqual([...Array(6).fill("pinned"), "unjudged"]);
+    expect(kinds).toEqual([...Array(5).fill("pinned"), "unjudged"]);
+  });
+
+  test.each([
+    ["ubuntu:noble", "unjudged"],
+    ["node:jod-alpine", "unjudged"],
+    ["node@sha256:abc", "unjudged"],
+    ["alpine:3@sha256:abc", "unjudged"],
+    ["alpine:3.23@sha256:abc", "pinned"],
+    ["node:99", "unjudged"],
+    ["mystery:1", "unjudged"],
+    ["alpine:3", "floating"],
+    ["golang:1.26-bookworm", "pinned"],
+  ])("%s is %s: undecided cases are never present and never stale", (ref, kind) => {
+    expect(judgeDockerfile(`FROM ${ref}`)[0]!.kind as string).toBe(kind);
+  });
+
+  test("one of several Dockerfiles unreadable with nothing floating is unreadable", async () => {
+    const r = await run(
+      { "demo:Dockerfile": present("FROM alpine:3.23\n"), "demo:web/Dockerfile": unreadable },
+      tree("Dockerfile", "web/Dockerfile"),
+    );
+    expect(r.state).toBe("unreadable");
+  });
+
+  test("an undecidable image says who owns the rule", async () => {
+    const r = await run({ "demo:Dockerfile": present("FROM ubuntu:noble\n") }, tree("Dockerfile"));
+    expect(r.state).toBe("unreadable");
+    expect(r.evidence).toContain("check-base-images.sh owns the rule");
   });
 });
 
