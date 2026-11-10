@@ -2,6 +2,7 @@ import type { Env } from "../env";
 import type { Db } from "../store/types";
 import { createLedgerCollector } from "./collectors/ledger";
 import { createPostgresCollector } from "./collectors/postgres/index";
+import { createTraefikCollector } from "./collectors/traefik";
 import type { Collector } from "./types";
 import { createProbeDockerCollectors } from "./collectors/probe-docker/index";
 import { createHostCollectors } from "./collectors/host/index.js";
@@ -27,5 +28,6 @@ export function buildCollectors(deps: CollectorDeps): Collector[] {
     ...createProbeDockerCollectors(deps),
     ...createHostCollectors(deps.env),
     createLedgerCollector({ env: deps.env }),
+    createTraefikCollector(deps),
   ];
 }

@@ -125,3 +125,22 @@ describe("buildOverview on hand-built snapshots", () => {
     expect(hourOf(new Date("1970-01-01T01:59:59Z"))).toBe(1);
   });
 });
+
+describe("the Traefik contract", () => {
+  test("the gate names the collector the registry registers, and reads its metric names", async () => {
+    const { buildCollectors } = await import("../../src/collector/registry");
+    const { parseEnv } = await import("../../src/env");
+    const { COLLECTOR } = await import("../../src/overview/gate");
+    const env = parseEnv({ DATABASE_URL: "postgres://localhost/x" });
+    const names = buildCollectors({ env, db: {} as never }).map((c) => c.name);
+    expect(names).toContain(COLLECTOR.traefik);
+    expect(names).toContain(COLLECTOR.probe);
+    expect(names).toContain(COLLECTOR.ledger);
+    expect(names).toContain(COLLECTOR.docker);
+  });
+
+  test("a router subject is the logged RouterName, provider suffix included", () => {
+    expect(routerName("traefik-dashboard@internal")).toBe("traefik-dashboard");
+    expect(routerName("my-svc@docker")).toBe("my-svc");
+  });
+});

@@ -1,5 +1,6 @@
 import type { NotWired, Provenance, Unavailable } from "@satlink/shared";
 import { STALE_AFTER_INTERVALS, type CollectorStatus } from "../collector/status.js";
+import { TRAEFIK_COLLECTOR } from "../collector/collectors/traefik/index.js";
 
 /** The collector behind each source, and the ticket that wires it when it is not registered. */
 export const COLLECTOR = {
@@ -10,7 +11,7 @@ export const COLLECTOR = {
   gpu: "host-gpu",
   backup: "host-backup",
   disk: (mount: string) => `host-disk:${mount}`,
-  traefik: "traefik-rollup",
+  traefik: TRAEFIK_COLLECTOR,
 } as const;
 
 /** Registration is one line in collector/registry.ts, so a missing one means its ticket has not landed. */

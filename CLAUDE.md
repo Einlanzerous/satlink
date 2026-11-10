@@ -45,6 +45,7 @@ is SATL-14, secrets fan-out SATL-15).
   `server/test/lib/fixtures/github/`, for the checks in `server/test/lib/fixtures/practices/` (`SOURCES.txt` says what is recorded and what is synthetic).
 - `server/src/collector/collectors/host/` — disk, memory, GPU and backup collectors (SATL-20) and `server/src/forecast.ts`; see `docs/collectors/host.md`.
 - `server/src/overview/` — the Overview API (SATL-28): `read.ts` (store queries), `build.ts` (pure assembly from a `Snapshot`), `gate.ts` (collector gating and staleness), `shape.ts` (join keys and small pure helpers), `index.ts` (`createOverview`); `routes/overview.ts` is `GET /api/overview`, `shared/src/overview.ts` its types, `docs/api.md` its contract.
+- `server/src/collector/collectors/traefik/` — the Traefik access-log rollup (SATL-21); `docs/collectors/traefik.md` is its contract.
 - `Dockerfile`, `.dockerignore` — the server image (multi-stage, Bun).
 - `client/` — `@satlink/client`. Vue 3 + Vite, Composition API. `src/styles/tokens.css`
   holds the light and dark tokens (`data-theme` override, else the OS preference);
