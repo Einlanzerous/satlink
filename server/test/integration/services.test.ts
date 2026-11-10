@@ -8,7 +8,7 @@ import { runMigrations } from "../../src/lib/migrate";
 import { createServices, SERVICE_CACHE_TTL_MS } from "../../src/services/index";
 import { insertSamples, type SampleInput } from "../../src/store/samples";
 import { clock, HOUR_MS } from "../../src/store/types";
-import { collectorStatus, noCollectors, noOverview } from "../support";
+import { collectorStatus, noCollectors, noOverview, noPractices } from "../support";
 
 const url = process.env.DATABASE_URL_TEST!;
 const sql = postgres(url, { max: 1 });
@@ -256,6 +256,7 @@ function appFor(statuses: CollectorStatus[], token: string | null = TOKEN) {
     probeDatabase: async () => true,
     collectors: { ...noCollectors, list: async () => statuses },
     overview: noOverview,
+    practices: noPractices,
     services,
     apiToken: token ?? undefined,
   });
@@ -790,6 +791,7 @@ describe("the route", () => {
       probeDatabase: async () => true,
       collectors: noCollectors,
       overview: noOverview,
+      practices: noPractices,
       services: {
         known: () => true,
         cache: { size: () => 0, limit: 0 },

@@ -41,8 +41,9 @@ is SATL-14, secrets fan-out SATL-15).
   into the checked-in `repos.json`), `github.ts` (the fail-closed reader: `readFile` and `readApi`),
   `scan.ts` (one cell), `checks/` (the six checks, SATL-34, wired by `checks/index.ts`) and
   `scan-all.ts` (one scan of `repos.json`, prints counts only; `GITHUB_TOKEN=... bun server/src/practices/scan-all.ts`).
-  Persistence is SATL-35. Recorded GitHub responses for the reader tests are in
+  Persistence is SATL-35 (below). Recorded GitHub responses for the reader tests are in
   `server/test/lib/fixtures/github/`, for the checks in `server/test/lib/fixtures/practices/` (`SOURCES.txt` says what is recorded and what is synthetic).
+- `server/src/practices/` also holds the snapshot (SATL-35): `scan-repos.ts` (one scan of the repo list), `store.ts` (the atomic write, latest scan, daily snapshots, retention), `kpi.ts` (pure KPIs and trend), `build.ts` (pure response), `index.ts` (`createPractices`, cached); `routes/practices.ts` is `GET /api/practices`, `shared/src/practices.ts` its types, `collector/collectors/practices/` the daily task and its retention (`docs/collectors/practices.md`).
 - `server/src/collector/collectors/host/` — disk, memory, GPU and backup collectors (SATL-20) and `server/src/forecast.ts`; see `docs/collectors/host.md`.
 - `server/src/overview/` — the Overview API (SATL-28): `read.ts` (store queries), `build.ts` (pure assembly from a `Snapshot`), `gate.ts` (collector gating and staleness), `shape.ts` (join keys and small pure helpers), `index.ts` (`createOverview`); `routes/overview.ts` is `GET /api/overview`, `shared/src/overview.ts` its types, `docs/api.md` its contract.
 - `server/src/services/` — the Service drill-down API (SATL-30): `read.ts` (store queries for one service), `build.ts` (pure assembly from a `ServiceSnapshot`), `index.ts` (`createServices`: the registered-name check and the cache); `routes/services.ts` is `GET /api/services/{name}`, `shared/src/services.ts` its types. It reuses the Overview's gates and readings (`overview/readings.ts`) and the shared cache (`lib/coalesced.ts`).
@@ -192,7 +193,22 @@ docker build -t satlink .              # add --build-arg VERSION=x.y.z GIT_SHA=<
     state, not a half-drawn board. The interim API token lives in `sessionStorage` only (SATL-16) and is
     never sent over plain http to a non-local host. PR screenshots come from `client/dev/seed.ts`
     (synthetic), never a real server: Trestle is public.
-17. **The Service drill-down obeys invariant 15 and adds three rules.** `GET /api/services/{name}` sits
+17. **A practices scan is atomic, and a scan with nothing readable is not a scan** (SATL-35). The scan
+    row and all its cells are written in one transaction (`practices/store.ts`); nothing reads a
+    scan that did not commit. The task is `unavailable` and writes NOTHING without
+    `PRACTICES_GITHUB_TOKEN` or when no cell was readable; a partial scan is stored `partial` with
+    `unreadable` cells, never `missing`. KPIs are computed at read time from the latest scan:
+    `not_defined`/`not_implemented` columns are outside every denominator, the biggest gap is an
+    argmax and never text, and the 30-day trend is `not_enough_history` without a complete snapshot
+    30 to 33 days back (partial scans are not trend points). `GET /api/practices` is under `/api`
+    (invariant 11) and `practices` is a required `createApp` dependency (a forgotten one would 404
+    quietly behind the gate). A scan dated ahead of the clock is refused at write, never blocks
+    scanning, and reads as stale. The CHECK lists mirror `PRACTICE_STATES` and
+    `PRACTICE_SCAN_STATUSES`: an integration test, and the CI `check` job (`db:generate` must leave no
+    diff), fail a state added without its migration. The route, like the Overview, never turns absence into a number (invariant 15). Cells
+    are kept for the newest 30 scans, one scan row per day forever (`pruneScans`); evidence is at
+    most 300 characters.
+18. **The Service drill-down obeys invariant 15 and adds three rules.** `GET /api/services/{name}` sits
     under `/api` and uses the Overview's reading union. (a) The name is checked against the probe's
     target list (the service name is the target without `-dev`) before anything else: an unknown one is
     a fixed `404` that never echoes it and never reaches the cache or the store, and the store reads

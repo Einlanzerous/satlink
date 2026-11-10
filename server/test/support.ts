@@ -5,6 +5,7 @@ import type {
 } from "../src/collector/status";
 import type { OverviewSource } from "../src/overview/index";
 import type { ServiceSource } from "../src/services/index";
+import type { PracticesSource } from "../src/practices/index";
 
 export const EMPTY_SUMMARY: CollectorSummary = {
   total: 0,
@@ -66,4 +67,9 @@ export const noServices: ServiceSource = {
   get: async () => {
     throw new Error("services not under test");
   },
+};
+
+/** A practices source for tests that are not about practices: it must never be reached. */
+export const noPractices: PracticesSource = async () => {
+  throw new Error("practices not under test");
 };

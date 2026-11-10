@@ -6,12 +6,15 @@ import type { OverviewSource } from "./overview/index.js";
 import { mountOverview } from "./routes/overview.js";
 import type { ServiceSource } from "./services/index.js";
 import { mountServices } from "./routes/services.js";
+import type { PracticesSource } from "./practices/index.js";
+import { mountPractices } from "./routes/practices.js";
 import { mountHealth, type HealthDeps } from "./routes/health.js";
 
 export type AppDeps = Omit<HealthDeps, "collectors"> & {
   collectors: CollectorStatusSource;
   overview: OverviewSource;
   services: ServiceSource;
+  practices: PracticesSource;
   /** Blank is already unset here. Unset refuses every /api request. */
   apiToken: string | undefined;
 };
@@ -29,5 +32,6 @@ export function createApp(deps: AppDeps): Hono {
   mountCollectors(app, deps.collectors);
   mountOverview(app, deps.overview);
   mountServices(app, deps.services);
+  mountPractices(app, deps.practices);
   return app;
 }

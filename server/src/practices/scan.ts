@@ -1,15 +1,15 @@
 // One cell of the board: a repo scored against a practice. SATL-34 supplies the
 // check functions; this decides everything around them so no check can turn an
 // unread repo into a gap.
-import { PRACTICE_CELL_STATES, type PracticeCellState } from "@satlink/shared";
+import { PRACTICE_STATES, type PracticeCellState, type PracticeState } from "@satlink/shared";
 
 import type { GithubReader } from "./github.js";
 import type { Practice } from "./registry.js";
 import type { RepoEntry } from "./repo-scope.js";
 
-// `not_defined` and `not_implemented` are not stored cell states: they say the
-// scanner had no question to ask. They are deliberately not `missing`.
-export type ScanState = PracticeCellState | "not_defined" | "not_implemented";
+// `not_defined` and `not_implemented` say the scanner had no question to ask. They are
+// stored like any state and are deliberately not `missing`.
+export type ScanState = PracticeState;
 
 export interface CellResult {
   state: ScanState;
@@ -54,11 +54,7 @@ export async function scanCell(
   }
 }
 
-export const SCAN_STATES = [
-  ...PRACTICE_CELL_STATES,
-  "not_defined",
-  "not_implemented",
-] as const satisfies readonly ScanState[];
+export const SCAN_STATES = PRACTICE_STATES;
 
 // Every state is its own bucket, so a later sum cannot fold not_defined or
 // not_implemented into missing.
