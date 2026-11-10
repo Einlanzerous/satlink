@@ -16,9 +16,12 @@ on:
 permissions:
   contents: read
 
+# Only pull requests cancel their own superseded runs. A push to main must finish:
+# a quick second merge would otherwise cancel the first main run and leave main
+# with no completed CI result.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
