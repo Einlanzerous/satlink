@@ -1,5 +1,9 @@
-import { createApp, h } from "vue";
-import { appTitle } from "./app";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
+import { createApp } from "vue";
+import App from "./App.vue";
+import { createAppRouter } from "./router";
+import "./styles/tokens.css";
+import "./styles/base.css";
 
-// A bare render function, not a component: the app shell is SATL-14.
-createApp({ render: () => h("main", appTitle) }).mount("#app");
+createApp(App).use(createAppRouter()).mount("#app");

@@ -24,6 +24,12 @@ export default tseslint.config(
   },
 
   {
+    // The design calls its generic container Card; one word is the point.
+    files: ["client/src/components/Card.vue"],
+    rules: { "vue/multi-word-component-names": "off" },
+  },
+
+  {
     rules: {
       "@typescript-eslint/no-unused-vars": [
         "error",
