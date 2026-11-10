@@ -1,5 +1,5 @@
 // The practices the board scores, one entry per column. Data only: the check
-// functions arrive with SATL-34 and are looked up by `check.id`.
+// functions live in `checks/` and are looked up by `check.id`.
 import type { RepoKind } from "./repo-scope.js";
 
 export const PRACTICE_IDS = [
@@ -32,8 +32,9 @@ export interface Practice {
 
 const ALL_KINDS: readonly RepoKind[] = ["service", "host", "site", "library"];
 
-// `appliesTo` for the six defined practices is a first guess; SATL-34 owns the
-// per-check rules and may narrow it.
+// `appliesTo`, as settled by writing the checks (SATL-34). A kind is listed only where
+// the practice can be met and the check has something to read; where a check can tell
+// for itself that it does not apply (no Dockerfile), the kind is not excluded here.
 export const PRACTICES: readonly Practice[] = [
   {
     id: "pr",
@@ -62,6 +63,8 @@ export const PRACTICES: readonly Practice[] = [
   {
     id: "runner",
     column: "Runner",
+    // Every kind: the shared PR reviewer runs on the self-hosted runner, so any repo
+    // that calls it needs one registered.
     appliesTo: ALL_KINDS,
     check: { defined: true, id: "runner" },
     fix: {
@@ -82,6 +85,8 @@ export const PRACTICES: readonly Practice[] = [
   {
     id: "portfolio",
     column: "Portfolio",
+    // Kept: the portfolio lists systems, and a site (the portfolio itself) or a library
+    // is not one. Hosts are listed (Construct Server, Signet).
     appliesTo: ["service", "host"],
     check: { defined: true, id: "portfolio-entry" },
     fix: {
@@ -92,7 +97,9 @@ export const PRACTICES: readonly Practice[] = [
   {
     id: "semver",
     column: "Semver",
-    appliesTo: ["service", "host", "library"],
+    // Widened to sites: the portfolio site releases through release-please too, and a
+    // version without a v prefix means the same for any repo that cuts releases.
+    appliesTo: ALL_KINDS,
     check: { defined: true, id: "bare-semver" },
     fix: {
       path: "release-please-config.json",
@@ -102,7 +109,9 @@ export const PRACTICES: readonly Practice[] = [
   {
     id: "base_image",
     column: "Base image",
-    appliesTo: ["service"],
+    // Widened from services: hosts and sites can ship a Dockerfile too, and the check
+    // answers not_applicable itself when a repo has none.
+    appliesTo: ALL_KINDS,
     check: { defined: true, id: "base-image" },
     fix: {
       path: "Dockerfile",

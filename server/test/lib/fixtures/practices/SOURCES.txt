@@ -1,0 +1,11 @@
+Recorded 2026-11-10 from public Einlanzerous repos with `gh api` (contents as raw):
+  trestle.pr-review.yml                    trestle  .github/workflows/pr-review.yml
+  trestle.release-please-config.json       trestle  release-please-config.json
+  trestle.release-please-manifest.json     trestle  .release-please-manifest.json
+  trestle.Dockerfile                       trestle  deploy/Dockerfile
+  construct-server.architecture.archify.json  construct-server  docs/architecture.archify.json
+  portfolio.systems.ts.txt                     portfolio  src/data/systems.ts
+Trimmed recordings (only the fields the checks read; runner id and status, no names):
+  trestle.runners.json   GET /repos/Einlanzerous/trestle/actions/runners
+  trestle.tree.json      GET /repos/Einlanzerous/trestle/git/trees/HEAD?recursive=1 (blobs filtered)
+Everything else the tests feed the checks is synthetic and built inline in the test.
