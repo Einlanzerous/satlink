@@ -123,3 +123,61 @@ ledger service whose dev and prod are not both observed. A container, router or 
 matches no probe target is not a row. Container names are compose service names only where compose
 does not rename them; a deployment whose container names differ shows `not_in_source` on every
 Docker section, which is the join telling the truth.
+
+## `GET /api/services/{name}?env=prod|dev|both` (SATL-30)
+
+The Service board's one read (the board is SATL-47). Types: `shared/src/services.ts`
+(`ServiceResponse`). It uses the Overview's reading union and every rule above ("no data is never a
+number", `stale`, `lastGoodAt`, fixed `reason` classes). `env` is validated as on the Overview (default
+`prod`; junk, repeated or `env[]` is `400`). Errors: `401` from the gate; `404 {"error":"not found"}`
+for a name that is not a registered service (fixed body, the input is never echoed; a dev face such
+as `alpha-dev` is not a name); `503 {"error":"service unavailable"}` for a store failure or a read
+past 8 s, with no cause.
+
+**Names and caching.** The registered services are the probe's target list with the `-dev` suffix
+stripped (as in "Service identity and the joins"). The name is looked up in that list first, so an
+unknown one costs a set lookup: it reaches neither the cache nor the store, and the store reads take
+only the registered target names, as bound parameters, never the request text. Builds are coalesced
+per `(env, name)` and served for 15 s (`SERVICE_CACHE_TTL_MS`, `generatedAt` is the build time); the cache holds at
+most one entry per registered service and env (oldest out), a failed build is never cached, and it sits behind the gate.
+
+### Sections
+
+- `prod` / `dev`: one block per requested `env` that has a probe target (a service with no `-dev`
+  target has no `dev` block, asked for or not). Each block: `target`; `status` and `identity` (version
+  and sha exactly as reported, a `v` prefix kept); `availability`; `traffic`; `restarts`; `uptime`.
+- `availability.h24` and `availability.d7`: from raw probe samples (an hourly rollup keeps only min,
+  max and sum of the state codes, which cannot say how many minutes were healthy; raw is kept 30
+  days). `value.result` is `percent` (`percent` = healthy / probed * 100; unhealthy and unreachable
+  count as down; `probedSamples`, `expectedSamples` = window / the probe's interval; `coverage` =
+  probed / expected, at most 1) or `insufficient_history` (`daysAvailable`, `windowDays`: less history
+  exists than the window asks for, so there is no percentage). `unprobed` samples are in neither
+  count: a service that is only unprobed reads `unprobed`, never 100%. History is not gated by the
+  probe's latest run (as the Overview's `series24h`) but is stale when that run failed.
+- `traffic`: `p95` and `requestRate` as on the Overview (the last hour of data); `series24h`, 24
+  hourly points oldest first, the last the current partial hour, each with `p95` (worst per-minute p95
+  of the hour) and `requestRate` (mean per minute, summed across the service's routers) and `minutes`
+  (samples). An hour with no sample is `{kind: "unavailable", reason: "no_samples"}`, never 0; an idle
+  hour is a measured `perMinute: 0` with a p95 gap. `wsUpgrades` is the 24 h count of WebSocket
+  upgrades, which are in neither p95 nor the rate; the collector writes them only for a minute that
+  had one, so for a router whose requests were observed no sample is a measured `count: 0`.
+  Raw samples, not rollups, because a rollup of the current hour does not exist yet. `coverage` is
+  TRAFFIC_COVERAGE.
+- `restarts` (`{count, scope: "since_recreate"}`) and `uptime` (`{seconds, startedAt}`, to the
+  sample's time) from the Docker collector. A recreate resets Docker's counter, so `0` after a new
+  container says nothing of earlier ones; the board must say "since recreate".
+- `deploys`: markers for the 24 h, `{reportedAt, basis: "reported_claim"}`, from the ledger's
+  `delivery_last_reported_deploy_ts` (the caller-supplied `deployed_at` of a succeeded report, never an
+  observation; one value per service, not per environment). Only while the ledger collector is
+  available (otherwise its `collector_*` reading), and `no_samples` while the ledger has none for the
+  service in 24 h; a time in the future is not a marker.
+- `comparison`: prod beside dev (`health`, `version`, `sha` as each service reported them,
+  `imageRevision` the Docker image's OCI label per side, and `lastReportedDeploy`, one claim for the
+  service because the ledger does not split it by environment, `scope: "service"`). It is
+  `unavailable` / `not_comparable` unless both sides have a probe state (no `-dev` target, no sample, or
+  `unprobed` is not observed). Present whatever `env` is.
+- `delivery`: the ledger's states per environment (`environments`, by key: the ledger's own state
+  name, version and sha as reported) and `drift` (Switchyard's `releases_ahead` / `ahead_since`, as the
+  Overview's dev chip, `not_comparable` unless both ends are observed). Present whatever `env` is.
+- `people`: `not_wired`, SATL-32. Cut, not built: route, errors and via columns, migrations, the
+  Bindery key and the Access AUD rows (config checks, not metrics).

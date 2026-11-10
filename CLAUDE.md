@@ -45,6 +45,7 @@ is SATL-14, secrets fan-out SATL-15).
   `server/test/lib/fixtures/github/`, for the checks in `server/test/lib/fixtures/practices/` (`SOURCES.txt` says what is recorded and what is synthetic).
 - `server/src/collector/collectors/host/` — disk, memory, GPU and backup collectors (SATL-20) and `server/src/forecast.ts`; see `docs/collectors/host.md`.
 - `server/src/overview/` — the Overview API (SATL-28): `read.ts` (store queries), `build.ts` (pure assembly from a `Snapshot`), `gate.ts` (collector gating and staleness), `shape.ts` (join keys and small pure helpers), `index.ts` (`createOverview`); `routes/overview.ts` is `GET /api/overview`, `shared/src/overview.ts` its types, `docs/api.md` its contract.
+- `server/src/services/` — the Service drill-down API (SATL-30): `read.ts` (store queries for one service), `build.ts` (pure assembly from a `ServiceSnapshot`), `index.ts` (`createServices`: the registered-name check and the cache); `routes/services.ts` is `GET /api/services/{name}`, `shared/src/services.ts` its types. It reuses the Overview's gates and readings (`overview/readings.ts`) and the shared cache (`lib/coalesced.ts`).
 - `server/src/collector/collectors/traefik/` — the Traefik access-log rollup (SATL-21); `docs/collectors/traefik.md` is its contract.
 - `Dockerfile`, `.dockerignore` — the server image (multi-stage, Bun).
 - `client/` — `@satlink/client`. Vue 3 + Vite, Composition API. `src/styles/tokens.css`
@@ -178,3 +179,17 @@ docker build -t satlink .              # add --build-arg VERSION=x.y.z GIT_SHA=<
     test names each one. The route reads the store only and sits under `/api` (invariant 11). Builds are coalesced per `env`
     and served for 10 s (`OVERVIEW_CACHE_TTL_MS`, `generatedAt` is the build time); the cache is behind
     the auth gate, keyed by `env` alone, and a failed build is never cached.
+16. **The Service drill-down obeys invariant 15 and adds three rules.** `GET /api/services/{name}` sits
+    under `/api` and uses the Overview's reading union. (a) The name is checked against the probe's
+    target list (the service name is the target without `-dev`) before anything else: an unknown one is
+    a fixed `404` that never echoes it and never reaches the cache or the store, and the store reads
+    take only the registered target names, as bound parameters. The cache (`SERVICE_CACHE_TTL_MS`, 15 s,
+    per `(env, name)`) holds at most one entry per registered service and env. (b) Availability counts
+    raw probe samples: `percent` is healthy over probed, `unprobed` samples are neither up nor down
+    and only lower `coverage`, and a window with less history than it asks for is the value
+    `insufficient_history` with the days available, never a percentage. (c) Deploy markers and the last
+    reported deploy are the ledger's reported claims (`basis: reported_claim`), shown only while the
+    ledger collector is available; Traefik history (availability, the 24 h series) is not gated by the
+    latest run but is marked stale when the run failed. WebSocket upgrades are never in p95 or the rate.
+    `restarts` always says `since_recreate`. The `people` section is `not_wired` (SATL-32); route,
+    errors, via, migrations, the Bindery key and Access AUD are cut and must not be added as numbers.
