@@ -1,5 +1,6 @@
 import type { Env } from "../env";
 import type { Db } from "../store/types";
+import { createLedgerCollector } from "./collectors/ledger";
 import { createPostgresCollector } from "./collectors/postgres/index";
 import type { Collector } from "./types";
 import { createHostCollectors } from "./collectors/host/index.js";
@@ -23,5 +24,6 @@ export function buildCollectors(deps: CollectorDeps): Collector[] {
   return [
     createPostgresCollector({ url: deps.env.PG_MONITOR_URL }),
     ...createHostCollectors(deps.env),
+    createLedgerCollector({ env: deps.env }),
   ];
 }
