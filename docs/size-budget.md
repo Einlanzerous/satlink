@@ -104,8 +104,14 @@ it the dead rows of pruned scans inflate the file and the number measures bloat)
 
 | evidence per cell                            | `practice_cells` (30 scans kept) | `practice_scans` (365 rows) | total    |
 | -------------------------------------------- | -------------------------------- | --------------------------- | -------- |
-| 120 characters (real average is 68, max 133) | 1.29 MiB                         | 104 KiB                     | 1.39 MiB |
-| 300 characters (the enforced maximum)        | 2.25 MiB                         | 104 KiB                     | 2.35 MiB |
+| 120 characters (real average is 68, max 133) | 1.29 MiB                         | 128 KiB                     | 1.41 MiB |
+| 300 characters (the enforced maximum)        | 2.25 MiB                         | 128 KiB                     | 2.38 MiB |
 
 Under the 5 MB a year budget at the worst case the schema allows. Cells are a constant window; only
-the scan rows grow, about 290 bytes a day including the index.
+the scan rows grow, about 360 bytes a day including the index.
+
+**The budget relies on autovacuum.** Retention deletes the cells of every scan past the newest 30, and
+Postgres only reuses that space after a vacuum. With no vacuum at all the same year is 14.2 MiB
+(measured, `vacuum-every-days` 0); with a vacuum every 6 days it is 1.65 MiB, every day 1.41 MiB.
+Autovacuum's default thresholds fire on these tables well inside 6 days (a daily prune deletes
+about 168 rows against a 50-row threshold plus 20%), but nothing in this repo sets or checks that.

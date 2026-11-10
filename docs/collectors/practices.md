@@ -31,14 +31,25 @@ and no flag to forget to check.
 | no cell readable (every repo unreadable, wrong token, GitHub down) | nothing                                            | `unavailable`, counts only      |
 | token unset                                                        | nothing                                            | `unavailable`                   |
 | scan deadline (10 min) or shutdown while reading                   | nothing                                            | `error`                         |
+| another run stored a scan while this one was reading               | nothing                                            | `ok`, "skipped" note            |
 | the last stored scan is under 12 h old                             | nothing (no GitHub reads)                          | `ok`, "skipped" note            |
 
 A scan with nothing readable is never stored: 21 `unreadable` rows would read as data. "Readable"
 means a cell in `present`, `stale` or `missing`; `not_applicable`, `not_defined` and
 `not_implemented` are not reads. The 12 h guard exists because the scheduler runs the first tick
 within a jitter window of every boot, and a restart loop must not add a scan row (and spend
-GitHub's rate limit) each time. `unreadable` is never written as `missing`, and
+GitHub's rate limit) each time. A scan dated in the future (age below 0) is not recent, so a
+skewed clock never blocks scanning for the length of the skew. The age is checked again inside the
+write transaction under `pg_try_advisory_xact_lock`, so two concurrent runs (a manual run beside the
+schedule, a rolling deploy) write one scan. `unreadable` is never written as `missing`, and
 `status = partial` is tied to `repos_unreadable > 0` by a CHECK.
+
+## Write hardening
+
+`writeScan` refuses a scan finished more than an hour ahead of the store clock (`FUTURE_TOLERANCE_MS`),
+clamps a finish before the start to the start (a clock stepped back during the scan must not lose it
+to the `finished_at >= started_at` CHECK), and strips NUL from evidence (Postgres rejects it in
+text, which would fail the whole scan) before cutting it to 300 characters.
 
 ## Timeouts (CLAUDE.md invariant 12)
 

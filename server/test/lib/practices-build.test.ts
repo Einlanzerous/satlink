@@ -111,6 +111,7 @@ describe("buildPractices", () => {
     expect(r.kpis.biggestGap.kind).toBe("gap");
     expect(r.kpis.coverageTrend).toEqual({
       kind: "not_enough_history",
+      reason: "short_history",
       daysOfHistory: 0,
       daysNeeded: 30,
     });
@@ -123,6 +124,28 @@ describe("buildPractices", () => {
     if (r.kind !== "ok") throw new Error("expected ok");
     expect(r.scan).toMatchObject({ status: "partial", reposUnreadable: 1 });
     expect(r.kpis.unreadableCells).toBe(1);
+  });
+
+  test("a scan dated ahead of the clock is stale and says so, never fresh", () => {
+    const r = buildPractices(input({ scan: scan({}, new Date(NOW.getTime() + 40 * 86_400_000)) }));
+    if (r.kind !== "ok") throw new Error("expected ok");
+    expect(r.scan).toMatchObject({ stale: true, datedInFuture: true });
+    const past = buildPractices(input());
+    if (past.kind !== "ok") throw new Error("expected ok");
+    expect(past.scan.datedInFuture).toBe(false);
+  });
+
+  test("columns count their missing and unreadable cells apart, for the board", () => {
+    const s = scan();
+    // alpha is all present and beta all missing; make one of beta's runner cells unreadable
+    const i = s.cells.findIndex((c) => c.repo === "beta" && c.practice === "runner");
+    s.cells[i] = { ...s.cells[i]!, state: "unreadable" };
+    const r = buildPractices(input({ scan: s }));
+    if (r.kind !== "ok") throw new Error("expected ok");
+    const col = (id: string) => r.columns.find((c) => c.id === id)!;
+    expect(col("pr")).toMatchObject({ missingCells: 1, unreadableCells: 0 });
+    expect(col("runner")).toMatchObject({ missingCells: 0, unreadableCells: 1 });
+    expect(col("plan")).toMatchObject({ missingCells: 0, unreadableCells: 0 });
   });
 
   test("the latest run is reported beside a stored scan", () => {

@@ -40,12 +40,16 @@ export function buildPractices(input: PracticesInput): PracticesResponse {
   // No scan is never an empty board of zeros: it is `unavailable`, with the class of why.
   if (!scan) return { kind: "unavailable", generatedAt, reason: UNAVAILABLE[input.task] };
 
+  const countIn = (practice: string, state: string) =>
+    scan.cells.filter((c) => c.practice === practice && c.state === state).length;
   const columns: PracticesColumn[] = PRACTICES.map((p) => ({
     id: p.id,
     column: p.column,
     state: columnState(p.id, scan.cells, p.check.defined),
     fix: p.fix,
     decidedBy: p.check.defined ? null : p.check.decidedBy,
+    missingCells: countIn(p.id, "missing"),
+    unreadableCells: countIn(p.id, "unreadable"),
   }));
 
   const kinds = new Map(input.repos.map((r) => [r.name, r.kind]));
@@ -66,6 +70,8 @@ export function buildPractices(input: PracticesInput): PracticesResponse {
       a.repo.localeCompare(b.repo),
   );
 
+  // Negative: a scan dated ahead of the clock was written under a skewed one. It is never fresh.
+  const age = input.now.getTime() - scan.finishedAt.getTime();
   return {
     kind: "ok",
     generatedAt,
@@ -74,8 +80,8 @@ export function buildPractices(input: PracticesInput): PracticesResponse {
       status: scan.status,
       reposTotal: scan.reposTotal,
       reposUnreadable: scan.reposUnreadable,
-      stale:
-        input.now.getTime() - scan.finishedAt.getTime() > STALE_AFTER_INTERVALS * SCAN_INTERVAL_MS,
+      stale: age < 0 || age > STALE_AFTER_INTERVALS * SCAN_INTERVAL_MS,
+      datedInFuture: age < 0,
       latestRun: input.task,
     },
     columns,

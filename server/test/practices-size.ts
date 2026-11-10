@@ -2,9 +2,10 @@
 // (docs/size-budget.md). Not part of either test tier; run by hand against the throwaway database:
 //
 //   DATABASE_URL_TEST=postgres://postgres@localhost:5432/satlink_test \
-//     bun --preload ./test/db-guard.ts test/practices-size.ts [evidence-chars]
+//     bun --preload ./test/db-guard.ts test/practices-size.ts [evidence-chars] [vacuum-every-days]
 //
-// The evidence length defaults to 120, a little over what the six checks write.
+// The evidence length defaults to 120, a little over what the six checks write. A vacuum runs
+// every N days (default 1; 0 = never), to show what the budget owes to autovacuum.
 import postgres from "postgres";
 import { createDatabase } from "../src/db";
 import { runMigrations } from "../src/lib/migrate";
@@ -14,8 +15,9 @@ import { pruneScans, writeScan } from "../src/practices/store";
 
 const url = process.env.DATABASE_URL_TEST!;
 const evidenceChars = Number(process.argv[2] ?? 120);
+const vacuumEvery = Number(process.argv[3] ?? 1);
 const DAYS = 365;
-const start = Date.parse("2026-01-01T03:00:00Z");
+const start = Date.now() - DAYS * 86_400_000; // a year ending now: a scan may not be dated ahead of the clock
 
 await runMigrations(url);
 const sql = postgres(url, { max: 1 });
@@ -37,7 +39,7 @@ for (let d = 0; d < DAYS; d++) {
   await pruneScans(db); // the daily job, as it would run
   // What autovacuum does after a day's deletes: without it the dead rows of every pruned scan
   // would sit in the file and the number would measure bloat, not the data.
-  await sql`vacuum practice_cells, practice_scans`;
+  if (vacuumEvery > 0 && d % vacuumEvery === 0) await sql`vacuum practice_cells, practice_scans`;
 }
 
 const sizes = await sql`

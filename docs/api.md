@@ -25,12 +25,15 @@ concurrent requests share the build, a failure is never cached; `generatedAt` is
 - `not_wired`: the scan task is not registered in this build.
 
 **`scan`**: `scannedAt`, `status` (`ok` | `partial`), `reposTotal`, `reposUnreadable` (repos with at
-least one unreadable cell), `stale` (the scan is older than 2x the 24 h scan interval; it is still
-shown, with its date) and `latestRun` (the task's newest run: `ok`, `unavailable`, `error`, `never`, so a
+least one unreadable cell), `stale` (the scan is older than 2x the 24 h scan interval, or is dated in the
+future; it is still shown, with its date), `datedInFuture` (the scan's date is ahead of this server's
+clock: a skewed clock wrote it, so say that on the board and not "scanned just now") and `latestRun` (the task's newest run: `ok`, `unavailable`, `error`, `never`, so a
 board can say the newest attempt failed while an older scan is shown).
 
 **`columns`**: the registry's eight, in board order: `id`, `column`, `state` (`defined` | `not_defined` |
-`not_implemented`, read from the scan's cells), the registry's `fix` ({`path`, `wording`}, null while
+`not_implemented`, read from the scan's cells), `missingCells` and `unreadableCells` (counts in that
+column: `biggestGap` ranks by known `missing` cells alone, so a mostly-unreadable column can lose it;
+show the unreadable count beside it), the registry's `fix` ({`path`, `wording`}, null while
 undefined) and `decidedBy`. Plan and Dispatch are `not_defined` until SATL-33.
 
 **`rows`**: one per repo, in the repo list's order: `repo`, `kind` (null once the repo has left the
@@ -49,7 +52,10 @@ repos}`; a tie goes to the earlier column; `{kind: "none"}` when nothing is miss
   own KPI, not a gap here.
 - `staleCells`, `unreadableCells`: counts of those states.
 - `coverageTrend`: `{kind: "value", deltaPoints, from, to}` or `{kind: "not_enough_history",
-daysOfHistory, daysNeeded: 30}`. Coverage is `present / (present + stale + missing)` of a scan's
+reason, daysOfHistory, daysNeeded: 30}`. `reason` is `short_history` (fewer than 30 days of complete
+  snapshots exist) or `no_baseline_in_window` (the history is long enough, so `daysOfHistory` can be above
+  `daysNeeded`, but no complete snapshot sits 30 to 33 days before the newest: word it as a gap in the
+  history, not as "wait"). Coverage is `present / (present + stale + missing)` of a scan's
   cells, in percent. The trend is the latest complete daily snapshot minus the latest one at least 30
   and at most 33 days before it (a missed night is tolerated; a longer gap is not). Anything shorter
   is `not_enough_history`, never a number from thin data. **Partial scans are excluded** from the

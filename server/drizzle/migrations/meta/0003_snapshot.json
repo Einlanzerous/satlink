@@ -1,5 +1,5 @@
 {
-  "id": "0c74a281-f016-4914-bd1b-a8c237270cec",
+  "id": "8e55c90e-ab7e-4829-bc53-5072c8da871a",
   "prevId": "fda6f2fb-3db7-404d-ada8-e94532e23ea1",
   "version": "7",
   "dialect": "postgresql",
@@ -392,6 +392,12 @@
               "isExpression": false,
               "asc": false,
               "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
             }
           ],
           "isUnique": false,
@@ -407,7 +413,7 @@
       "checkConstraints": {
         "practice_scans_status": {
           "name": "practice_scans_status",
-          "value": "\"practice_scans\".\"status\" IN ('ok', 'partial')"
+          "value": "status IN ('ok', 'partial')"
         },
         "practice_scans_counts": {
           "name": "practice_scans_counts",

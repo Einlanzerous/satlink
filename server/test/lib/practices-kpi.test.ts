@@ -152,6 +152,7 @@ describe("coverageTrend", () => {
   test("30 snapshots (29 days of span) say not_enough_history, with how many days exist", () => {
     expect(coverageTrend(series(range(0, 29)))).toEqual({
       kind: "not_enough_history",
+      reason: "short_history",
       daysOfHistory: 29,
       daysNeeded: 30,
     });
@@ -160,6 +161,7 @@ describe("coverageTrend", () => {
   test("no snapshot at all is not_enough_history with 0 days, never a number", () => {
     expect(coverageTrend([])).toEqual({
       kind: "not_enough_history",
+      reason: "short_history",
       daysOfHistory: 0,
       daysNeeded: 30,
     });
@@ -168,6 +170,7 @@ describe("coverageTrend", () => {
   test("one snapshot is not_enough_history", () => {
     expect(coverageTrend(series([0]))).toMatchObject({
       kind: "not_enough_history",
+      reason: "short_history",
       daysOfHistory: 0,
     });
   });
@@ -186,7 +189,18 @@ describe("coverageTrend", () => {
     // day 0 is 34 days before day 34: too thin to call a 30-day trend
     expect(coverageTrend(series([0, 34]))).toMatchObject({
       kind: "not_enough_history",
+      reason: "no_baseline_in_window",
       daysOfHistory: 34,
+    });
+  });
+
+  test("a long history with a hole where the baseline should be says so, with days above 30", () => {
+    // days 0-2 and 40-50: the latest is day 50, its baseline window is days 17-20, which are absent
+    expect(coverageTrend(series([0, 1, 2, ...range(40, 50)]))).toEqual({
+      kind: "not_enough_history",
+      reason: "no_baseline_in_window",
+      daysOfHistory: 50,
+      daysNeeded: 30,
     });
   });
 

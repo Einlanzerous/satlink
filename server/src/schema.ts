@@ -1,4 +1,4 @@
-import { PRACTICE_STATES } from "@satlink/shared";
+import { PRACTICE_SCAN_STATUSES, PRACTICE_STATES } from "@satlink/shared";
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -142,7 +142,7 @@ export const practiceScans = pgTable(
     id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
     startedAt: timestamp("started_at", { withTimezone: true, mode: "date" }).notNull(),
     finishedAt: timestamp("finished_at", { withTimezone: true, mode: "date" }).notNull(),
-    status: text("status").$type<"ok" | "partial">().notNull(),
+    status: text("status").$type<(typeof PRACTICE_SCAN_STATUSES)[number]>().notNull(),
     reposTotal: integer("repos_total").notNull(),
     /** Repos with at least one unreadable cell. */
     reposUnreadable: integer("repos_unreadable").notNull(),
@@ -151,8 +151,12 @@ export const practiceScans = pgTable(
     applicableCells: integer("applicable_cells").notNull(),
   },
   (t) => [
-    index("practice_scans_finished_idx").on(t.finishedAt.desc()),
-    check("practice_scans_status", sql`${t.status} IN ('ok', 'partial')`),
+    // Both columns, in the order the latest-scan query sorts by, so it reads one index entry.
+    index("practice_scans_finished_idx").on(t.finishedAt.desc(), t.id.desc()),
+    check(
+      "practice_scans_status",
+      sql.raw(`status IN (${PRACTICE_SCAN_STATUSES.map((s) => `'${s}'`).join(", ")})`),
+    ),
     check(
       "practice_scans_counts",
       sql`${t.reposTotal} > 0 AND ${t.reposUnreadable} BETWEEN 0 AND ${t.reposTotal} AND ${t.applicableCells} > 0 AND ${t.presentCells} BETWEEN 0 AND ${t.applicableCells}`,

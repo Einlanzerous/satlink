@@ -1,5 +1,10 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { PracticeState, PracticesResponse } from "@satlink/shared";
+import {
+  PRACTICE_SCAN_STATUSES,
+  PRACTICE_STATES,
+  type PracticeState,
+  type PracticesResponse,
+} from "@satlink/shared";
 import postgres from "postgres";
 import { createApp } from "../../src/app";
 import {
@@ -143,6 +148,45 @@ describe("the atomic scan write", () => {
       sql`insert into practice_cells (scan_id, repo, practice, state, evidence, observed_at)
         select id, 'z', 'q', 'healthy', 'e', now() from practice_scans limit 1`,
     ).rejects.toThrow();
+  });
+});
+
+describe("write hardening", () => {
+  test("a finish before the start (a clock stepped back) is clamped, not lost to the CHECK", async () => {
+    const stored = await writeScan(db, {
+      startedAt: at(0, 2),
+      finishedAt: at(0, 1),
+      cells: cellsOf(at(0), allPresent),
+    });
+    expect(stored!.finishedAt).toEqual(at(0, 2));
+    expect(await count("practice_scans")).toBe(1);
+  });
+
+  test("a NUL in evidence is stripped instead of failing the whole scan", async () => {
+    const cells = cellsOf(at(0), allPresent).map((c) => ({ ...c, evidence: "a\u0000b" }));
+    await writeScan(db, { startedAt: at(0), finishedAt: at(0), cells });
+    const rows = await sql`select distinct evidence from practice_cells`;
+    expect(rows.map((r) => r.evidence)).toEqual(["ab"]);
+  });
+
+  test("a scan dated more than an hour ahead of the store clock is refused", async () => {
+    const future = new Date(Date.now() + 2 * 3_600_000);
+    await expect(
+      writeScan(db, { startedAt: future, finishedAt: future, cells: cellsOf(future, allPresent) }),
+    ).rejects.toThrow(/ahead of the store clock/);
+    expect(await count("practice_scans")).toBe(0);
+  });
+
+  test("the CHECK lists are exactly the shared states and statuses: a new state needs a migration", async () => {
+    const defs = await sql`
+      select conname, pg_get_constraintdef(oid) as def from pg_constraint
+      where conname in ('practice_cells_state', 'practice_scans_status')`;
+    const quoted = (name: string) =>
+      [...defs.find((d) => d.conname === name)!.def.matchAll(/'([a-z_]+)'::text/g)].map(
+        (m) => m[1],
+      );
+    expect(quoted("practice_cells_state").sort()).toEqual([...PRACTICE_STATES].sort());
+    expect(quoted("practice_scans_status").sort()).toEqual([...PRACTICE_SCAN_STATUSES].sort());
   });
 });
 
@@ -314,6 +358,33 @@ describe("the scan task", () => {
     expect(await count("practice_scans")).toBe(2);
   });
 
+  test("two concurrent runs write one scan", async () => {
+    const make = () =>
+      scanTask({ env: withToken, db, repos, reader, checks: checks(() => "present") });
+    const [a, b] = await Promise.all([make().run(signal()), make().run(signal())]);
+    expect([a.status, b.status]).toEqual(["ok", "ok"]);
+    expect(await count("practice_scans")).toBe(1);
+    expect(await count("practice_cells")).toBe(3 * PRACTICES.length);
+  });
+
+  test("a scan dated in the future does not block scanning, and reads as stale", async () => {
+    // written by a skewed clock: raw, because writeScan refuses such a scan now
+    await sql`insert into practice_scans (started_at, finished_at, status, repos_total, repos_unreadable, present_cells, applicable_cells)
+      values (now() + interval '40 days', now() + interval '40 days', 'ok', 3, 0, 5, 5)`;
+    const task = scanTask({ env: withToken, db, repos, reader, checks: checks(() => "present") });
+    const out = await task.run(signal());
+    expect(out).toMatchObject({ status: "ok", samplesWritten: 3 * PRACTICES.length });
+    expect(await count("practice_scans")).toBe(2);
+    const source = createPractices({
+      db,
+      collectors: { list: async () => [collectorStatus(SCAN_TASK)] },
+      cacheTtlMs: 0,
+    });
+    const body = await source();
+    if (body.kind !== "ok") throw new Error("expected ok");
+    expect(body.scan).toMatchObject({ stale: true, datedInFuture: true });
+  });
+
   test("a hung read ends at the scan deadline and writes nothing", async () => {
     const hung = Object.fromEntries(
       Object.keys(CHECKS).map((id) => [id, (() => new Promise(() => {})) as CheckFn]),
@@ -428,6 +499,7 @@ describe("GET /api/practices", () => {
       reposTotal: 3,
       reposUnreadable: 0,
       stale: false,
+      datedInFuture: false,
       latestRun: "ok",
     });
     expect(body.rows.map((r) => r.repo)).toEqual(REPOS);
@@ -448,6 +520,7 @@ describe("GET /api/practices", () => {
     expect(body.kpis.unreadableCells).toBe(0);
     expect(body.kpis.coverageTrend).toEqual({
       kind: "not_enough_history",
+      reason: "short_history",
       daysOfHistory: 0,
       daysNeeded: 30,
     });
@@ -509,6 +582,7 @@ describe("GET /api/practices", () => {
     const body = (await (await get()).json()) as Extract<PracticesResponse, { kind: "ok" }>;
     expect(body.kpis.coverageTrend).toEqual({
       kind: "not_enough_history",
+      reason: "short_history",
       daysOfHistory: 29,
       daysNeeded: 30,
     });

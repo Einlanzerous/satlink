@@ -1,15 +1,41 @@
 // The practices store: plain functions over `practice_scans` and `practice_cells`, all taking the
 // db handle like `store/`. A scan is one unit: its row and every cell go in one transaction.
-import type { PracticeState } from "@satlink/shared";
+import type { PracticeState, PRACTICE_SCAN_STATUSES } from "@satlink/shared";
 import { and, desc, eq, sql } from "drizzle-orm";
 
 import { practiceCells, practiceScans } from "../schema.js";
-import type { Db } from "../store/types.js";
+import { FUTURE_TOLERANCE_MS, clock, type Db } from "../store/types.js";
 import { summariseScan, type DailySnapshot } from "./kpi.js";
 import type { ScannedCell } from "./scan-repos.js";
 
 /** The scan runs daily; a scan older than twice this is stale (docs/api.md). */
 export const SCAN_INTERVAL_MS = 86_400_000;
+
+/** A scan this recent is not repeated (restart loops, a manual run beside the schedule). */
+export const MIN_SCAN_GAP_MS = SCAN_INTERVAL_MS / 2;
+
+/**
+ * Recent enough to skip. A negative age (a scan dated ahead of the clock) is NOT recent: a future
+ * date must never block scanning for the length of the skew.
+ */
+export function scannedRecently(last: Date | null, now: Date): boolean {
+  if (!last) return false;
+  const age = now.getTime() - last.getTime();
+  return age >= 0 && age < MIN_SCAN_GAP_MS;
+}
+
+/**
+ * The latest-scan order, spelled with NULLS LAST because that is how practice_scans_finished_idx
+ * stores a DESC column: Postgres only skips the sort when the order matches the index exactly
+ * (the columns are NOT NULL, but the planner does not use that to match).
+ */
+const newestFirst = [
+  sql`${practiceScans.finishedAt} DESC NULLS LAST`,
+  sql`${practiceScans.id} DESC NULLS LAST`,
+];
+
+/** Serialises writers of one scan; a transaction-level advisory lock, so a crash releases it. */
+const SCAN_WRITE_LOCK = 3_501_035;
 
 /** Mirrored by the practice_cells_evidence_bounded CHECK. */
 export const MAX_EVIDENCE_CHARS = 300;
@@ -21,29 +47,55 @@ export interface StoredScan {
   id: number;
   startedAt: Date;
   finishedAt: Date;
-  status: "ok" | "partial";
+  status: (typeof PRACTICE_SCAN_STATUSES)[number];
   reposTotal: number;
   reposUnreadable: number;
 }
 
 /**
  * Stores one scan atomically. Refuses (throws, writes nothing) a scan with no readable cell:
- * that is the task's `unavailable`, and 21 `unreadable` rows would read as data. Evidence is cut
- * to the bound here so one verbose check cannot make the whole scan fail its CHECK.
+ * that is the task's `unavailable`, and 21 `unreadable` rows would read as data.
+ *
+ * Also refuses a scan finished more than FUTURE_TOLERANCE_MS ahead of the store clock (a skewed
+ * clock would make it the "latest" scan for the length of the skew). A finish before the start (the
+ * clock stepped back mid-scan) is clamped to the start rather than losing the scan to its CHECK.
+ * Evidence loses NUL (Postgres rejects it in text, which would kill the whole scan) and is cut to
+ * the bound, so one odd check result cannot fail the write.
+ *
+ * With `skipIfScannedWithin`, returns null instead of writing when another scan is recent or
+ * another writer holds the lock: the age is re-checked inside the transaction, so two concurrent
+ * runs write one scan.
  */
 export async function writeScan(
   db: Db,
   scan: { startedAt: Date; finishedAt: Date; cells: readonly ScannedCell[] },
-): Promise<StoredScan> {
+  options: { skipIfRecent?: boolean } = {},
+): Promise<StoredScan | null> {
   const summary = summariseScan(scan.cells);
   if (summary.applicableCells === 0) throw new Error("a scan with no readable cell is not stored");
+  const finishedAt = new Date(Math.max(scan.finishedAt.getTime(), scan.startedAt.getTime()));
+  if (finishedAt.getTime() > clock.now().getTime() + FUTURE_TOLERANCE_MS) {
+    throw new Error("a scan dated ahead of the store clock is not stored");
+  }
   const status = summary.unreadableCells > 0 ? "partial" : "ok";
   return db.transaction(async (tx) => {
+    if (options.skipIfRecent) {
+      const [lock] = await tx.execute<{ ok: boolean }>(
+        sql`select pg_try_advisory_xact_lock(${SCAN_WRITE_LOCK}) as ok`,
+      );
+      if (!lock?.ok) return null;
+      const [last] = await tx
+        .select({ finishedAt: practiceScans.finishedAt })
+        .from(practiceScans)
+        .orderBy(...newestFirst)
+        .limit(1);
+      if (scannedRecently(last?.finishedAt ?? null, clock.now())) return null;
+    }
     const [row] = await tx
       .insert(practiceScans)
       .values({
         startedAt: scan.startedAt,
-        finishedAt: scan.finishedAt,
+        finishedAt,
         status,
         reposTotal: summary.reposTotal,
         reposUnreadable: summary.reposUnreadable,
@@ -57,7 +109,7 @@ export async function writeScan(
         repo: c.repo,
         practice: c.practice,
         state: c.state,
-        evidence: c.evidence.slice(0, MAX_EVIDENCE_CHARS),
+        evidence: c.evidence.replaceAll("\u0000", "").slice(0, MAX_EVIDENCE_CHARS),
         observedAt: c.observedAt,
       })),
     );
@@ -91,7 +143,7 @@ export async function readLatestScan(db: Db): Promise<LatestScan | null> {
       reposUnreadable: practiceScans.reposUnreadable,
     })
     .from(practiceScans)
-    .orderBy(desc(practiceScans.finishedAt), desc(practiceScans.id))
+    .orderBy(...newestFirst)
     .limit(1);
   if (!scan) return null;
   const cells = await db
@@ -122,8 +174,9 @@ export async function readDailySnapshots(db: Db): Promise<DailySnapshot[]> {
     })
     .from(practiceScans)
     .where(eq(practiceScans.status, "ok"))
-    .orderBy(desc(utcDay), desc(practiceScans.finishedAt));
-  return rows.slice(0, 60).reverse();
+    .orderBy(desc(utcDay), desc(practiceScans.finishedAt))
+    .limit(60);
+  return rows.reverse();
 }
 
 export interface PruneResult {
@@ -164,7 +217,7 @@ export async function latestScanFinishedAt(db: Db): Promise<Date | null> {
   const [row] = await db
     .select({ finishedAt: practiceScans.finishedAt })
     .from(practiceScans)
-    .orderBy(desc(practiceScans.finishedAt))
+    .orderBy(...newestFirst)
     .limit(1);
   return row?.finishedAt ?? null;
 }

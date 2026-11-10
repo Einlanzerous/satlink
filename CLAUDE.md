@@ -187,6 +187,10 @@ docker build -t satlink .              # add --build-arg VERSION=x.y.z GIT_SHA=<
     `not_defined`/`not_implemented` columns are outside every denominator, the biggest gap is an
     argmax and never text, and the 30-day trend is `not_enough_history` without a complete snapshot
     30 to 33 days back (partial scans are not trend points). `GET /api/practices` is under `/api`
-    (invariant 11) and, like the Overview, never turns absence into a number (invariant 15). Cells
+    (invariant 11) and `practices` is a required `createApp` dependency (a forgotten one would 404
+    quietly behind the gate). A scan dated ahead of the clock is refused at write, never blocks
+    scanning, and reads as stale. The CHECK lists mirror `PRACTICE_STATES` and
+    `PRACTICE_SCAN_STATUSES`: an integration test, and the CI `check` job (`db:generate` must leave no
+    diff), fail a state added without its migration. The route, like the Overview, never turns absence into a number (invariant 15). Cells
     are kept for the newest 30 scans, one scan row per day forever (`pruneScans`); evidence is at
     most 300 characters.

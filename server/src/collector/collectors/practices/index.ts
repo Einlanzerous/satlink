@@ -11,6 +11,7 @@ import { scanRepos, type ScannedCell } from "../../../practices/scan-repos.js";
 import {
   SCAN_INTERVAL_MS,
   latestScanFinishedAt,
+  scannedRecently,
   pruneScans,
   writeScan,
 } from "../../../practices/store.js";
@@ -54,11 +55,11 @@ export function practicesTasks(deps: PracticesTaskDeps): Task[] {
       // A restart runs the first tick within a jitter window; without this every restart would
       // add a scan row and spend GitHub's rate limit on a board that is hours old.
       const last = await latestScanFinishedAt(deps.db);
-      if (last && clock.now().getTime() - last.getTime() < SCAN_INTERVAL_MS / 2) {
+      if (scannedRecently(last, clock.now())) {
         return {
           status: "ok",
           samplesWritten: 0,
-          note: `skipped: the last scan finished ${last.toISOString()}`,
+          note: `skipped: the last scan finished ${last!.toISOString()}`,
         };
       }
 
@@ -100,7 +101,19 @@ export function practicesTasks(deps: PracticesTaskDeps): Task[] {
       }
       // A result that outlived the scheduler's deadline is dropped, not written late.
       signal.throwIfAborted();
-      const stored = await writeScan(deps.db, { startedAt, finishedAt: clock.now(), cells });
+      const stored = await writeScan(
+        deps.db,
+        { startedAt, finishedAt: clock.now(), cells },
+        { skipIfRecent: true },
+      );
+      // Another run wrote while this one was reading: its scan stands, this one is dropped.
+      if (!stored) {
+        return {
+          status: "ok",
+          samplesWritten: 0,
+          note: "skipped: another run stored a scan first",
+        };
+      }
       return {
         status: "ok",
         samplesWritten: cells.length,

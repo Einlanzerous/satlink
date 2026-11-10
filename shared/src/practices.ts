@@ -28,6 +28,9 @@ const _everyStateListed: Exclude<PracticeState, (typeof PRACTICE_STATES)[number]
   : never = true;
 void _everyStateListed;
 
+/** Stored scan statuses. A scan with nothing readable is never stored, so there is no error status. */
+export const PRACTICE_SCAN_STATUSES = ["ok", "partial"] as const;
+
 /** States that are a question the scanner asked and got an answer to. Only these count anywhere. */
 export const APPLICABLE_STATES = ["present", "stale", "missing"] as const;
 
@@ -61,6 +64,12 @@ export interface PracticesColumn {
   fix: { path: string; wording: string } | null;
   /** The ticket that decides an undefined practice. */
   decidedBy: string | null;
+  /**
+   * Known gaps and unknowns in this column. `biggestGap` ranks columns by `missingCells` alone, so
+   * a column that is mostly unreadable can lose it: show `unreadableCells` beside it.
+   */
+  missingCells: number;
+  unreadableCells: number;
 }
 
 export interface PracticesCell {
@@ -91,6 +100,12 @@ export type CoverageTrend =
     }
   | {
       kind: "not_enough_history";
+      /**
+       * `short_history`: fewer than 30 days of complete snapshots exist. `no_baseline_in_window`: the
+       * history is long enough but has no complete snapshot 30 to 33 days before the newest (a
+       * hole), so `daysOfHistory` can be above `daysNeeded`: word it as a gap, not as "wait".
+       */
+      reason: "short_history" | "no_baseline_in_window";
       /** Days between the first and the latest complete daily snapshot (0 with one). */
       daysOfHistory: number;
       daysNeeded: typeof TREND_WINDOW_DAYS;
@@ -117,12 +132,14 @@ export interface PracticesKpis {
 export interface PracticesScanMeta {
   scannedAt: string;
   /** `partial`: some cells were unreadable and are stored as such. */
-  status: "ok" | "partial";
+  status: (typeof PRACTICE_SCAN_STATUSES)[number];
   reposTotal: number;
   /** Repos with at least one unreadable cell. */
   reposUnreadable: number;
-  /** Older than 2x the scan interval. The scan is still shown, with its date. */
+  /** Older than 2x the scan interval, or dated in the future. The scan is still shown, with its date. */
   stale: boolean;
+  /** The scan's date is ahead of this server's clock (a skewed clock wrote it): it cannot be trusted as fresh. */
+  datedInFuture: boolean;
   /** The scan task's latest run, so a board can say the newest attempt failed. */
   latestRun: "ok" | "unavailable" | "error" | "never";
 }

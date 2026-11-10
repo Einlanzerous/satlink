@@ -134,15 +134,26 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
  */
 export function coverageTrend(snapshots: readonly DailySnapshot[]): CoverageTrend {
   const latest = snapshots.at(-1);
-  if (!latest)
-    return { kind: "not_enough_history", daysOfHistory: 0, daysNeeded: TREND_WINDOW_DAYS };
+  if (!latest) {
+    return {
+      kind: "not_enough_history",
+      reason: "short_history",
+      daysOfHistory: 0,
+      daysNeeded: TREND_WINDOW_DAYS,
+    };
+  }
   const span = dayNumber(latest.day) - dayNumber(snapshots[0]!.day);
   const baseline = [...snapshots].reverse().find((s) => {
     const age = dayNumber(latest.day) - dayNumber(s.day);
     return age >= TREND_WINDOW_DAYS && age <= TREND_WINDOW_DAYS + TREND_BASELINE_TOLERANCE_DAYS;
   });
   if (!baseline) {
-    return { kind: "not_enough_history", daysOfHistory: span, daysNeeded: TREND_WINDOW_DAYS };
+    return {
+      kind: "not_enough_history",
+      reason: span >= TREND_WINDOW_DAYS ? "no_baseline_in_window" : "short_history",
+      daysOfHistory: span,
+      daysNeeded: TREND_WINDOW_DAYS,
+    };
   }
   return {
     kind: "value",
