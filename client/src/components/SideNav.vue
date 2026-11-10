@@ -12,7 +12,7 @@ defineProps<{ title: string }>();
       class="toggle"
       :aria-expanded="!collapsed"
       aria-controls="primary-nav"
-      :aria-label="collapsed ? 'Expand navigation' : 'Collapse navigation'"
+      aria-label="Navigation"
       @click="collapsed = !collapsed"
     >
       <svg

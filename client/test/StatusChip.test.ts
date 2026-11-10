@@ -40,11 +40,4 @@ describe("StatusChip", () => {
       expect(wrapper.classes()).not.toContain("tone-ok");
     }
   });
-
-  test("compact form keeps the label for assistive tech", () => {
-    const wrapper = mount(StatusChip, { props: { state: "stale", compact: true } });
-    expect(wrapper.classes()).toContain("compact");
-    expect(wrapper.find(".sr-only").text()).toBe("Stale");
-    expect(wrapper.attributes("title")).toBe("Stale");
-  });
 });

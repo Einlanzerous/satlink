@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { appTitle } from "./app";
 import SideNav from "./components/SideNav.vue";
@@ -10,16 +10,37 @@ const PHONE = "(max-width: 900px)";
 
 const route = useRoute();
 const theme = useTheme();
+const phone = window.matchMedia(PHONE);
 // A phone starts on the rail so the page content is what you see first.
-const collapsed = ref(window.matchMedia(PHONE).matches);
+const collapsed = ref(phone.matches);
 
 // Picking a destination from the floating phone nav should reveal it.
 watch(
   () => route.path,
   () => {
-    if (window.matchMedia(PHONE).matches) collapsed.value = true;
+    if (phone.matches) collapsed.value = true;
   },
 );
+
+// Shrinking into phone width (rotation, window resize) must not leave the
+// overlay open over the content.
+function onViewportChange(event: MediaQueryListEvent) {
+  if (event.matches) collapsed.value = true;
+}
+
+// Escape closes the floating phone nav; on a wide screen nothing floats.
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === "Escape" && phone.matches) collapsed.value = true;
+}
+
+onMounted(() => {
+  phone.addEventListener("change", onViewportChange);
+  document.addEventListener("keydown", onKeydown);
+});
+onUnmounted(() => {
+  phone.removeEventListener("change", onViewportChange);
+  document.removeEventListener("keydown", onKeydown);
+});
 </script>
 
 <template>

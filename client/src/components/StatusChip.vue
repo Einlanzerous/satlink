@@ -3,13 +3,19 @@ import { computed } from "vue";
 import type { PracticeCellState, ServiceHealthState } from "@satlink/shared";
 
 type Tone = "ok" | "warn" | "bad" | "neutral";
+interface Spec {
+  tone: Tone;
+  glyph: string;
+  label: string;
+  unknown?: true;
+}
 
 // The mark is never the only signal: each state has its own glyph and label as
 // well as a colour. Glyphs and tones for the practice states are the design's
 // legend; the health states follow the same four tones. Unreachable is amber
 // and unprobed/unreadable are neutral with a dashed edge: none of them may read
 // as healthy or present, and none claims a failure we did not observe.
-const STATES = {
+const STATES: Record<ServiceHealthState | PracticeCellState, Spec> = {
   healthy: { tone: "ok", glyph: "✓", label: "Healthy" },
   unhealthy: { tone: "bad", glyph: "✕", label: "Unhealthy" },
   unreachable: { tone: "warn", glyph: "!", label: "Unreachable" },
@@ -19,31 +25,17 @@ const STATES = {
   missing: { tone: "bad", glyph: "✕", label: "Missing" },
   not_applicable: { tone: "neutral", glyph: "–", label: "Not applicable" },
   unreadable: { tone: "neutral", glyph: "?", label: "Unreadable", unknown: true },
-} as const satisfies Record<
-  ServiceHealthState | PracticeCellState,
-  { tone: Tone; glyph: string; label: string; unknown?: true }
->;
+};
 
-const props = defineProps<{
-  state: ServiceHealthState | PracticeCellState;
-  // Cell form: the glyph alone in a square, label kept for assistive tech.
-  compact?: boolean;
-}>();
+const props = defineProps<{ state: ServiceHealthState | PracticeCellState }>();
 
-const spec = computed<{ tone: Tone; glyph: string; label: string; unknown?: true }>(
-  () => STATES[props.state],
-);
+const spec = computed(() => STATES[props.state]);
 </script>
 
 <template>
-  <span
-    class="chip"
-    :class="[`tone-${spec.tone}`, { compact, unknown: spec.unknown }]"
-    :data-state="state"
-    :title="compact ? spec.label : undefined"
-  >
+  <span class="chip" :class="[`tone-${spec.tone}`, { unknown: spec.unknown }]" :data-state="state">
     <span aria-hidden="true" class="glyph">{{ spec.glyph }}</span>
-    <span :class="{ 'sr-only': compact }">{{ spec.label }}</span>
+    <span>{{ spec.label }}</span>
   </span>
 </template>
 
@@ -61,15 +53,6 @@ const spec = computed<{ tone: Tone; glyph: string; label: string; unknown?: true
 
 .glyph {
   font-weight: 700;
-}
-
-.compact {
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  justify-content: center;
-  border-radius: 7px;
-  font-size: 13px;
 }
 
 .unknown {
@@ -95,14 +78,5 @@ const spec = computed<{ tone: Tone; glyph: string; label: string; unknown?: true
 .tone-neutral {
   background: var(--chip-neutral-bg);
   color: var(--chip-neutral-fg);
-}
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
 }
 </style>
