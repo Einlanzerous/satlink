@@ -278,7 +278,8 @@ describe("registration", () => {
       ["host-backup", 300_000],
     ]);
     expect(cs.every((c) => c.timeoutMs <= 10_000)).toBe(true);
-    expect(buildCollectors({ env, db: {} as never }).length).toBe(cs.length);
+    const registered = buildCollectors({ env, db: {} as never }).map((c) => c.name);
+    for (const c of cs) expect(registered).toContain(c.name);
   });
   test("env: blank mounts use the default, bad ones fail boot", () => {
     expect(

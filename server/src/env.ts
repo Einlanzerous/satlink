@@ -49,6 +49,9 @@ const Env = z.object({
   HOST_BACKUP_STATE_PATH: blankAsDefault(
     z.string().default("/var/lib/construct-backup/state.json"),
   ),
+  // Optional: a pg_monitor-only role (SATL-23, created in SATL-15). Unset means the Postgres
+  // collector reports unavailable. Never the app's own DATABASE_URL credential.
+  PG_MONITOR_URL: blankAsUnset(z.url()),
 });
 
 export type Env = z.infer<typeof Env>;
