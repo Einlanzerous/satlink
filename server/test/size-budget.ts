@@ -9,6 +9,7 @@
 import postgres from "postgres";
 import { createDatabase } from "../src/db";
 import { runMigrations } from "../src/lib/migrate";
+import { clock as storeClock } from "../src/store/types";
 import { applyRetention } from "../src/store/retention";
 import { rollupHour } from "../src/store/rollup";
 import { latestSample } from "../src/store/samples";
@@ -82,11 +83,15 @@ console.log(`latestSample at full size: ${ms(t)}`);
 
 // Everything is inside the window, so retention must delete nothing here.
 t = performance.now();
-const kept = await applyRetention(db, end);
-console.log(`applyRetention at steady state: ${JSON.stringify(kept)} in ${ms(t)}`);
+const brief = (r: Awaited<ReturnType<typeof applyRetention>>) =>
+  JSON.stringify({ ...r, skippedHours: r.skippedHours.length });
+const kept = await applyRetention(db);
+console.log(`applyRetention at steady state: ${brief(kept)} in ${ms(t)}`);
+// One day later, by moving the store clock (only tests and tools may).
+storeClock.now = () => new Date(Date.now() + 24 * 3_600_000);
 t = performance.now();
-const aged = await applyRetention(db, new Date(end.getTime() + 24 * 3_600_000));
-console.log(`applyRetention one day later: ${JSON.stringify(aged)} in ${ms(t)}`);
+const aged = await applyRetention(db);
+console.log(`applyRetention one day later: ${brief(aged)} in ${ms(t)}`);
 
 const rows = await sql<{ rel: string; n: string; total: string; heap: string; idx: string }[]>`
   select c.relname as rel, c.reltuples::bigint as n,

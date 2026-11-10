@@ -65,7 +65,7 @@ a `latency_p50_ms` raw row in the same hour is not being deleted with it.
 
 **The invariant.** A rollup is only ever written from a complete set of raw rows for
 its hour, and raw is only deleted when exactly those rows were rolled. It holds
-because of four rules, each enforced in code and tested:
+because of five rules, each enforced in code and tested:
 
 1. Raw is append-only until retention deletes a series-hour whole, so inside the
    window a rollup whose `n` equals the raw count was computed from that very set of
@@ -74,29 +74,47 @@ because of four rules, each enforced in code and tested:
    are at least the stored ones. A re-run over a pruned remainder (60 minutes down to
    one row) is a no-op, never a silent loss.
 3. **Late samples.** `insertSamples` refuses a sample older than the write horizon
-   (29 days, hour-floored) and returns it in `rejectedStale` instead of storing it.
-   Retention only touches hours older than 30 days, so no write can ever target an
-   hour that is being or has been pruned: a pruned hour cannot grow new raw rows, and
-   count equality cannot be fooled by a different set of rows of the same size. The
-   one-day gap is also the tolerance for clock skew between inserting and pruning.
-   Samples are never merged into an already-pruned hour. The collector runtime must
-   put `rejectedStale` in the run's `reason` (an `ok` run may carry a note), so lost
-   late data is visible.
-4. On a primary-key conflict the first value wins: a retry that carries a different
+   (29 days, hour-floored) and returns it in `rejectedStale` instead of storing it; a
+   sample more than an hour in the future is refused as `rejectedFuture`, so a skewed
+   collector clock cannot park a row as the "latest" reading. Retention only touches
+   hours older than 30 days, so no write can ever target an hour that is being or has
+   been pruned: a pruned hour cannot grow new raw rows, and count equality cannot be
+   fooled by a different set of rows of the same size. The one-day gap is also the
+   tolerance for clock skew between inserting and pruning. Samples are never merged
+   into an already-pruned hour. The collector runtime must put `rejectedStale` and
+   `rejectedFuture` in the run's `reason` (an `ok` run may carry a note), so dropped
+   data is visible.
+4. **One clock.** The write horizon and the retention cutoff read the same store
+   clock (`clock.now` in `store/types.ts`); neither function takes a caller-supplied
+   "now". A backdated time to insert, or a future one to retention, would each break
+   rule 3. Only tests replace the clock, and restore it.
+5. On a primary-key conflict the first value wins: a retry that carries a different
    value for the same (subject, metric, ts) does not rewrite history.
 
-**Scheduler contract (SATL-18).** Call `rollupHour(db, hour)` for each hour as soon as
-it has ended, and again for every hour a backfill or late write touched, within 29
-days of that hour (later writes are refused anyway). Re-rolling is idempotent and safe
-at any time; hours older than 30 days cannot be re-rolled once pruned (the call is a
-no-op for them), and need not be, since nothing can add to them. If the scheduler was
-down, roll the missed hours whenever it returns: a series with no row yet is rolled
-even for an old hour, and retention keeps unrolled raw. Call `applyRetention(db, now)`
-daily; it is independent of the rollup job. Values are bounded to +-1e15 (so an hour's
-`sum()` cannot overflow) and `requests` must be non-negative; both are refused at insert
-and CHECKed in the table. Readers: use `worstMinuteP95` and `requestWeightedP50`, whose
-names say what they are, rather than reading `max_value` off a p95 series. Size figures
-and what they mean for the budget: `docs/size-budget.md`.
+**Scheduler contract (SATL-18).**
+
+- Roll hour H no earlier than H + 1 hour + the collector interval + the collector's
+  maximum run time, so the last minute of H has landed. Rolling earlier is safe (a
+  re-roll heals) but wasteful.
+- `insertSamples` returns `touchedHours`, the hours of the rows it really inserted.
+  Re-roll every touched hour that is already rolled (a minute that lands after its
+  hour's roll, or a backfill), within the write horizon.
+- `applyRetention()` returns `skippedHours`: hours past the cutoff that still hold raw
+  rows (never rolled, or a count or `weight_n` mismatch). These are stuck, not
+  finished: raw stays and the table grows until each is rolled. Run `rollupHour` for
+  every one of them, then retention again. Re-rolling a stuck hour is allowed at any
+  age, because its raw rows are complete.
+- Run retention daily. It is independent of the rollup job.
+- `rollupHour` is idempotent and safe at any time. For a series-hour whose raw has
+  already been pruned it is a no-op (the recomputation is empty or smaller than the
+  stored row), so never expect it to rebuild pruned history.
+- If the scheduler was down, roll the missed hours when it returns: a series with no
+  row yet is rolled even for an old hour, and retention keeps unrolled raw.
+- Values are bounded to +-1e15 (so an hour's `sum()` cannot overflow) and `requests`
+  must be non-negative; both are refused at insert and CHECKed in the table.
+- Readers: use `worstMinuteP95` and `requestWeightedP50`, whose names say what they
+  are, rather than reading `max_value` off a p95 series. Size figures and what they
+  mean for the budget: `docs/size-budget.md`.
 
 ## Collectors never write zero when a source is unreadable
 

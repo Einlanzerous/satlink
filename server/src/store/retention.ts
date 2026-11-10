@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { DAY_MS, RAW_RETENTION_DAYS, WEIGHTED_BY, floorToHour, type Db } from "./types";
+import { DAY_MS, RAW_RETENTION_DAYS, clock, floorToHour, weightPairsSql, type Db } from "./types";
 
 export const RUNS_KEPT_PER_COLLECTOR = 500;
 
@@ -18,16 +18,22 @@ export const RUNS_KEPT_PER_COLLECTOR = 500;
  * not being deleted. After this runs for an hour nothing can add rows to it, because
  * insertSamples refuses samples older than 29 days; that, not the count, is what
  * stops a re-sent hour from being counted as the old one.
+ *
+ * `skippedHours` lists the UTC hours older than the cutoff that still hold raw rows
+ * after this pass (no rollup yet, or a count or weight_n mismatch). Each is stuck
+ * until `rollupHour` is run for it, so the scheduler re-rolls exactly these; left
+ * alone they stay raw and grow the table.
+ *
+ * The cutoff reads the store clock, the same one insertSamples' write horizon reads;
+ * a caller-supplied "now" could prune a live hour or disagree with the horizon.
  */
 export async function applyRetention(
   db: Db,
-  now: Date,
-): Promise<{ deletedSamples: number; trimmedRuns: number }> {
-  const cutoff = floorToHour(new Date(now.getTime() - RAW_RETENTION_DAYS * DAY_MS)).toISOString();
-  const pairs = sql.join(
-    Object.entries(WEIGHTED_BY).map(([m, w]) => sql`(${m}::text, ${w}::text)`),
-    sql`, `,
-  );
+): Promise<{ deletedSamples: number; trimmedRuns: number; skippedHours: Date[] }> {
+  const cutoff = floorToHour(
+    new Date(clock.now().getTime() - RAW_RETENTION_DAYS * DAY_MS),
+  ).toISOString();
+  const pairs = weightPairsSql();
 
   // Driven from the old raw rows (few, at steady state) rather than from every
   // rollup ever written, so the cost does not grow with the years of history.
@@ -82,8 +88,14 @@ export async function applyRetention(
       SELECT count(*)::int AS n FROM gone
     `);
 
+  const skipped = await db.execute(sql`
+    SELECT DISTINCT date_trunc('hour', ts, 'UTC') AS h
+    FROM samples WHERE ts < ${cutoff}::timestamptz ORDER BY h
+  `);
+
   return {
     deletedSamples: Number(deleted[0]?.n ?? 0),
     trimmedRuns: Number(trimmed[0]?.n ?? 0),
+    skippedHours: skipped.map((r) => new Date(r.h as string | Date)),
   };
 }

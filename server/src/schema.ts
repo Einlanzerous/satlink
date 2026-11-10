@@ -10,7 +10,6 @@ import {
   primaryKey,
   text,
   timestamp,
-  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 /**
@@ -100,5 +99,16 @@ export const hourlyRollups = pgTable(
     // the hour raw instead of being pruned against a stale weighted_sum.
     weightN: integer("weight_n"),
   },
-  (t) => [uniqueIndex("hourly_rollups_series_hour_key").on(t.subject, t.metric, t.hourStart)],
+  (t) => [
+    primaryKey({ columns: [t.subject, t.metric, t.hourStart] }),
+    // Single-row sanity so a raw-SQL writer cannot plant a row whose mean is 0/0 or NaN
+    // or whose weight pairs exceed its minutes. (NaN fails every BETWEEN.)
+    check("hourly_rollups_n_positive", sql`${t.n} > 0`),
+    check(
+      "hourly_rollups_values",
+      sql`${t.minValue} BETWEEN -1e15 AND 1e15 AND ${t.maxValue} BETWEEN -1e15 AND 1e15 AND ${t.sumValue} BETWEEN -1e30 AND 1e30`,
+    ),
+    check("hourly_rollups_weight_sum", sql`${t.weightSum} IS NULL OR ${t.weightSum} >= 0`),
+    check("hourly_rollups_weight_n", sql`coalesce(${t.weightN}, 0) <= ${t.n}`),
+  ],
 );

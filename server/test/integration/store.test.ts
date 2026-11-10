@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import postgres from "postgres";
 import { createDatabase } from "../../src/db";
 import { runMigrations } from "../../src/lib/migrate";
 import { applyRetention } from "../../src/store/retention";
+import { clock } from "../../src/store/types";
 import { rollupHour, rollupRange } from "../../src/store/rollup";
 import { latestRuns, recordRun } from "../../src/store/runs";
 import {
@@ -28,7 +29,22 @@ afterAll(async () => {
 
 // "Now" for tests that seed data around 2026-01-01: inside every window.
 const T0 = new Date("2026-01-02T00:00:00Z");
-const put = (batch: SampleInput[], now: Date = T0) => insertSamples(db, batch, now);
+// The store reads one injectable clock; tests move it and always put it back.
+const realNow = clock.now;
+afterEach(() => {
+  clock.now = realNow;
+});
+const setNow = (now: Date) => {
+  clock.now = () => now;
+};
+const put = (batch: SampleInput[], now: Date = T0) => {
+  setNow(now);
+  return insertSamples(db, batch);
+};
+const retain = (now: Date) => {
+  setNow(now);
+  return applyRetention(db);
+};
 const roll = (hour: Date) => rollupHour(db, hour);
 const at = (iso: string) => new Date(iso);
 const count = async (table: "samples" | "hourly_rollups" | "collector_runs") => {
@@ -296,7 +312,7 @@ describe("store refusals", () => {
       s("svc", "m", "2025-12-04T00:00:00Z", 4), // exactly on it: accepted
       s("svc", "m", "2026-01-01T10:00:00Z", 5),
     ]);
-    expect(r).toEqual({ inserted: 2, rejectedStale: 3 });
+    expect(r).toMatchObject({ inserted: 2, rejectedStale: 3, rejectedFuture: 0 });
     expect(await count("samples")).toBe(2);
   });
 
@@ -351,7 +367,7 @@ describe("retention", () => {
     await put([s("c", "m", "2026-01-12T10:20:00Z", 8)], at("2026-01-30T13:00:00Z"));
     const rollupsBefore = await count("hourly_rollups");
 
-    const result = await applyRetention(db, now);
+    const result = await retain(now);
 
     expect(result.deletedSamples).toBe(3); // a x2, e 11:59
     const left = await sql<
@@ -369,15 +385,15 @@ describe("retention", () => {
     // Once the late sample is rolled in (still possible: the raw is complete), the
     // hour becomes deletable.
     await roll(at("2026-01-12T10:00:00Z"));
-    expect((await applyRetention(db, now)).deletedSamples).toBe(2);
+    expect((await retain(now)).deletedSamples).toBe(2);
     expect(await count("samples")).toBe(3);
   });
 
   test("a second run deletes nothing", async () => {
     await put([s("a", "m", "2026-01-10T10:00:00Z", 1)], at("2026-01-13T00:00:00Z"));
     await roll(at("2026-01-10T10:00:00Z"));
-    expect((await applyRetention(db, now)).deletedSamples).toBe(1);
-    expect((await applyRetention(db, now)).deletedSamples).toBe(0);
+    expect((await retain(now)).deletedSamples).toBe(1);
+    expect((await retain(now)).deletedSamples).toBe(0);
   });
 
   test("trims each collector's runs to the latest 500 and no further", async () => {
@@ -391,7 +407,7 @@ describe("retention", () => {
       select 'b', '2026-02-01'::timestamptz + g * interval '1 minute',
              '2026-02-01'::timestamptz + g * interval '1 minute', 'ok', 1
       from generate_series(1, 3) g`;
-    expect((await applyRetention(db, now)).trimmedRuns).toBe(3);
+    expect((await retain(now)).trimmedRuns).toBe(3);
     const [a] = await sql<{ n: string; oldest: Date }[]>`
       select count(*) as n, min(started_at) as oldest from collector_runs where collector = 'a'`;
     expect(Number(a?.n)).toBe(500);
@@ -416,7 +432,7 @@ describe("late samples after an hour was rolled up and pruned", () => {
       written,
     );
     await roll(hour);
-    expect((await applyRetention(db, now)).deletedSamples).toBe(60);
+    expect((await retain(now)).deletedSamples).toBe(60);
     expect(await count("samples")).toBe(0);
   }
   const rollup = async () =>
@@ -428,7 +444,7 @@ describe("late samples after an hour was rolled up and pruned", () => {
     expect(before).toMatchObject({ n: 60, min: 1, max: 60 });
 
     const r = await put([s("svc", "disk_used_pct", minute(30.5), 99)], now);
-    expect(r).toEqual({ inserted: 0, rejectedStale: 1 });
+    expect(r).toMatchObject({ inserted: 0, rejectedStale: 1 });
     expect(await roll(hour)).toBe(0); // the old hour's existing row is left alone
     expect(await rollup()).toEqual(before);
     expect(await count("samples")).toBe(0);
@@ -449,8 +465,8 @@ describe("late samples after an hour was rolled up and pruned", () => {
       Array.from({ length: 60 }, (_, m) => s("svc", "disk_used_pct", minute(m + 0.5), 500)),
       now,
     );
-    expect(r).toEqual({ inserted: 0, rejectedStale: 60 });
-    expect((await applyRetention(db, now)).deletedSamples).toBe(0);
+    expect(r).toMatchObject({ inserted: 0, rejectedStale: 60 });
+    expect((await retain(now)).deletedSamples).toBe(0);
     expect(await rollup()).toMatchObject({ n: 60, min: 1, max: 60 });
   });
 
@@ -459,13 +475,13 @@ describe("late samples after an hour was rolled up and pruned", () => {
     const req = (m: number, v: number) => s("r1", "requests", minute(m), v);
     await put([p50(0, 10), p50(1, 30), req(0, 100), req(1, 300)], written);
     await roll(hour);
-    expect((await applyRetention(db, now)).deletedSamples).toBe(4);
+    expect((await retain(now)).deletedSamples).toBe(4);
     const range = () => rollupRange(db, "r1", "latency_p50_ms", hour, at("2026-01-10T11:00:00Z"));
     const before = await range();
     expect(before[0]?.weightedMean).toBe(25); // (10*100 + 30*300) / 400
 
     const r = await put([req(2, 9999), p50(2, 5000)], now);
-    expect(r).toEqual({ inserted: 0, rejectedStale: 2 });
+    expect(r).toMatchObject({ inserted: 0, rejectedStale: 2 });
     expect(await roll(hour)).toBe(0);
     expect(await range()).toEqual(before);
   });
@@ -474,7 +490,7 @@ describe("late samples after an hour was rolled up and pruned", () => {
     await put([s("svc", "m", minute(0), 1)], written);
     // Pretend the scheduler was down: the hour is first rolled long after it ended.
     expect(await roll(hour)).toBe(1);
-    expect((await applyRetention(db, now)).deletedSamples).toBe(1);
+    expect((await retain(now)).deletedSamples).toBe(1);
   });
 
   test("a weight series is not pruned while its dependent p50 raw rows are unrolled", async () => {
@@ -485,7 +501,7 @@ describe("late samples after an hour was rolled up and pruned", () => {
     // Only `requests` rolled: a p50 rolled later would read weights that were gone.
     await sql`insert into hourly_rollups (subject, metric, hour_start, n, min_value, max_value, sum_value)
       values ('r1', 'requests', ${hour}, 1, 100, 100, 100)`;
-    expect((await applyRetention(db, now)).deletedSamples).toBe(0);
+    expect((await retain(now)).deletedSamples).toBe(0);
     expect(await count("samples")).toBe(2);
   });
 
@@ -503,10 +519,121 @@ describe("late samples after an hour was rolled up and pruned", () => {
     // Isolate the weight_n check: pretend `requests` alone was re-rolled (n now matches)
     // while the p50 rollup still carries the old weighted_sum.
     await sql`update hourly_rollups set n = 2 where subject = 'r1' and metric = 'requests'`;
-    expect((await applyRetention(db, now)).deletedSamples).toBe(0);
+    expect((await retain(now)).deletedSamples).toBe(0);
     expect(await count("samples")).toBe(4);
 
     await roll(hour);
-    expect((await applyRetention(db, now)).deletedSamples).toBe(4);
+    expect((await retain(now)).deletedSamples).toBe(4);
+  });
+});
+
+// Regressions from the second review: the store has one clock, nobody can hand it a
+// different "now", and the scheduler is told which hours to re-roll.
+describe("one clock, and hours the scheduler must re-roll", () => {
+  const hour = at("2026-01-10T10:00:00Z");
+  const written = at("2026-01-10T12:00:00Z");
+  const far = at("2026-03-01T12:30:00Z"); // `hour` is 50 days old
+  const minute = (m: number) => new Date(hour.getTime() + m * 60_000);
+  const minutes = (n: number, offset = 0, value?: number) =>
+    Array.from({ length: n }, (_, m) =>
+      s("svc", "m", minute(m + offset).toISOString(), value ?? m + 1),
+    );
+  const rollup = async () =>
+    (await rollupRange(db, "svc", "m", hour, at("2026-01-10T11:00:00Z")))[0];
+
+  test("7: a backdated 'now' handed to insertSamples cannot write into a pruned hour", async () => {
+    await put(minutes(60), written);
+    await roll(hour);
+    expect((await retain(far)).deletedSamples).toBe(60);
+    const before = await rollup();
+
+    setNow(far);
+    // The old signature took `now`; the argument is now an error and, if passed anyway
+    // from untyped code, ignored. The replay is stale by the store's own clock.
+    // @ts-expect-error insertSamples takes no clock argument
+    const r = await insertSamples(db, minutes(60, 0.5, 500), new Date(hour.getTime() + 3_600_000));
+    expect(r).toMatchObject({ inserted: 0, rejectedStale: 60, touchedHours: [] });
+    expect(await roll(hour)).toBe(0);
+    expect(await rollup()).toEqual(before);
+  });
+
+  test("8: a future 'now' handed to applyRetention cannot prune a live hour", async () => {
+    await put(minutes(30), written);
+    await roll(hour);
+    setNow(written);
+    // @ts-expect-error applyRetention takes no clock argument
+    const result = await applyRetention(db, new Date(written.getTime() + 40 * 86_400_000));
+    expect(result.deletedSamples).toBe(0);
+    await put(minutes(30, 30), written);
+    await roll(hour);
+    expect(await rollup()).toMatchObject({ n: 60, min: 1, max: 30 });
+  });
+
+  test("insertSamples reports the hours it actually touched, so the scheduler can re-roll", async () => {
+    const r = await put(
+      [
+        s("a", "m", "2026-01-10T10:59:00Z", 1),
+        s("a", "m", "2026-01-10T10:00:00Z", 2),
+        s("a", "m", "2026-01-10T12:05:00Z", 3),
+      ],
+      written,
+    );
+    expect(r.touchedHours).toEqual([at("2026-01-10T10:00:00Z"), at("2026-01-10T12:00:00Z")]);
+    // A duplicate inserts nothing and so touches nothing.
+    expect((await put([s("a", "m", "2026-01-10T10:00:00Z", 9)], written)).touchedHours).toEqual([]);
+  });
+
+  test("a minute landing after the hour was rolled is reported by retention until re-rolled", async () => {
+    await put(minutes(59), written);
+    await roll(hour);
+    await put(minutes(1, 59), written); // HH:59 arrives after the roll
+    const first = await retain(far);
+    expect(first.deletedSamples).toBe(0);
+    expect(first.skippedHours).toEqual([hour]);
+
+    await roll(hour);
+    const second = await retain(far);
+    expect(second).toMatchObject({ deletedSamples: 60, skippedHours: [] });
+    expect(await count("samples")).toBe(0);
+  });
+
+  test("an hour that was never rolled is reported as skipped too", async () => {
+    await put(minutes(3), written);
+    expect((await retain(far)).skippedHours).toEqual([hour]);
+  });
+
+  test("a sample more than an hour in the future is refused, not parked as the latest", async () => {
+    const r = await put(
+      [
+        s("a", "m", minute(0).toISOString(), 1),
+        s("a", "m", new Date(written.getTime() + 400 * 86_400_000).toISOString(), 2),
+        s("a", "m", new Date(written.getTime() + 30 * 60_000).toISOString(), 3), // within 1 h: ok
+      ],
+      written,
+    );
+    expect(r).toMatchObject({ inserted: 2, rejectedFuture: 1, rejectedStale: 0 });
+    expect((await latestSample(db, "a", "m"))?.value).toBe(3);
+  });
+
+  test("hourly_rollups refuses rows a rollup could never produce", async () => {
+    const ins = (n: number, sum: string, extra = "null, null, null") =>
+      sql.unsafe(
+        `insert into hourly_rollups (subject, metric, hour_start, n, min_value, max_value, sum_value, weighted_sum, weight_sum, weight_n)
+         values ('z', 'm', '2026-01-10T10:00:00Z', ${n}, 0, 0, '${sum}', ${extra})`,
+      );
+    await expect(ins(0, "0")).rejects.toThrow(/hourly_rollups_n_positive/);
+    await expect(ins(1, "NaN")).rejects.toThrow(/hourly_rollups_values/);
+    await expect(ins(1, "0", "1, -1, 1")).rejects.toThrow(/hourly_rollups_weight_sum/);
+    await expect(ins(1, "0", "1, 1, 2")).rejects.toThrow(/hourly_rollups_weight_n/);
+    expect(await count("hourly_rollups")).toBe(0);
+  });
+
+  test("hourly_rollups has a real primary key on the series-hour", async () => {
+    await put(minutes(1), written);
+    await roll(hour);
+    await expect(
+      sql`insert into hourly_rollups (subject, metric, hour_start, n, min_value, max_value, sum_value)
+        values ('svc', 'm', ${hour.toISOString()}, 1, 1, 1, 1)`,
+    ).rejects.toThrow(/hourly_rollups_subject_metric_hour_start_pk/);
   });
 });

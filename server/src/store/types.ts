@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import type { Database } from "../db";
 
 /** What store functions take: the drizzle handle from `createDatabase`. */
@@ -23,6 +24,30 @@ export const WEIGHTED_BY: Readonly<Record<string, string>> = {
 };
 
 export const HOUR_MS = 3_600_000;
+
+/**
+ * `(metric, weight_metric)` rows for a SQL VALUES list. WEIGHTED_BY is never empty
+ * (an empty VALUES is a syntax error); this fails loudly if someone empties it.
+ */
+export function weightPairsSql() {
+  const entries = Object.entries(WEIGHTED_BY);
+  if (entries.length === 0) throw new Error("WEIGHTED_BY must not be empty");
+  return sql.join(
+    entries.map(([m, w]) => sql`(${m}::text, ${w}::text)`),
+    sql`, `,
+  );
+}
+
+/**
+ * The store's one wall clock. Insert's write horizon and retention's cutoff are only
+ * consistent when they read the same clock, so neither takes a caller-supplied "now"
+ * (a backdated or future one defeats the invariant). Only tests replace it, and must
+ * restore it.
+ */
+export const clock = { now: (): Date => new Date() };
+
+/** Samples dated further ahead than this are refused (a skewed collector clock). */
+export const FUTURE_TOLERANCE_MS = HOUR_MS;
 
 export const DAY_MS = 86_400_000;
 

@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
 import { hourlyRollups } from "../schema";
-import { HOUR_MS, METRIC, WEIGHTED_BY, type Db } from "./types";
+import { HOUR_MS, METRIC, weightPairsSql, type Db } from "./types";
 
 export interface RollupRow {
   hourStart: Date;
@@ -39,10 +39,7 @@ export async function rollupHour(db: Db, hourStart: Date): Promise<number> {
     throw new Error(`hourStart must be on a UTC hour boundary, got ${String(hourStart)}`);
   }
   const from = hourStart.toISOString();
-  const weights = sql.join(
-    Object.entries(WEIGHTED_BY).map(([m, w]) => sql`(${m}::text, ${w}::text)`),
-    sql`, `,
-  );
+  const weights = weightPairsSql();
 
   // One statement, so the hour is read at a single snapshot. `w` pairs each weighted
   // metric's sample with the weight sample of the same series and minute; a minute

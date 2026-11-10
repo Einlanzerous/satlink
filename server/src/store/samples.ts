@@ -2,9 +2,11 @@ import { and, asc, desc, eq, gte, lt } from "drizzle-orm";
 import { samples } from "../schema";
 import {
   DAY_MS,
+  FUTURE_TOLERANCE_MS,
   MAX_ABS_VALUE,
   WEIGHTED_BY,
   WRITE_HORIZON_DAYS,
+  clock,
   floorToHour,
   type Db,
 } from "./types";
@@ -34,6 +36,13 @@ export interface InsertResult {
    * that was not stored.
    */
   rejectedStale: number;
+  /** Samples refused for being more than an hour in the future (a skewed clock). */
+  rejectedFuture: number;
+  /**
+   * UTC hour starts of the rows actually inserted, ascending. These are the hours
+   * whose rollup is now out of date: the scheduler re-rolls each one.
+   */
+  touchedHours: Date[];
 }
 
 /**
@@ -48,15 +57,13 @@ export interface InsertResult {
  * A collector that has nothing to report calls `recordRun` with `unavailable` and
  * inserts nothing: there is deliberately no default and no coalescing to 0.
  *
- * Samples older than the write horizon are counted in `rejectedStale` and not
- * stored: their hour may already be rolled up and pruned, and merging them into it
- * would rewrite or lose history (docs/design.md, "Late samples").
+ * Samples older than the write horizon (`rejectedStale`) or more than an hour ahead
+ * (`rejectedFuture`: they would park as the "latest" reading) are counted and not
+ * stored. A stale hour may already be rolled up and pruned, and merging into it would
+ * rewrite or lose history (docs/design.md). Both limits read the store clock, not a
+ * caller-supplied time, so they agree with retention.
  */
-export async function insertSamples(
-  db: Db,
-  batch: readonly SampleInput[],
-  now: Date = new Date(),
-): Promise<InsertResult> {
+export async function insertSamples(db: Db, batch: readonly SampleInput[]): Promise<InsertResult> {
   const weights = new Set(Object.values(WEIGHTED_BY));
   for (const s of batch) {
     if (typeof s.value !== "number" || !Number.isFinite(s.value)) {
@@ -72,11 +79,17 @@ export async function insertSamples(
       throw new Error(`refusing invalid timestamp for ${s.subject}/${s.metric}`);
     }
   }
+  const now = clock.now();
   const horizon = floorToHour(new Date(now.getTime() - WRITE_HORIZON_DAYS * DAY_MS));
-  const fresh = batch.filter((s) => s.ts >= horizon);
-  const rejectedStale = batch.length - fresh.length;
-  if (fresh.length === 0) return { inserted: 0, rejectedStale };
+  const latest = new Date(now.getTime() + FUTURE_TOLERANCE_MS);
+  const fresh = batch.filter((s) => s.ts >= horizon && s.ts <= latest);
+  const rejectedStale = batch.filter((s) => s.ts < horizon).length;
+  const rejectedFuture = batch.filter((s) => s.ts > latest).length;
+  if (fresh.length === 0) {
+    return { inserted: 0, rejectedStale, rejectedFuture, touchedHours: [] };
+  }
 
+  const hours = new Set<number>();
   const inserted = await db.transaction(async (tx) => {
     let count = 0;
     for (let i = 0; i < fresh.length; i += CHUNK) {
@@ -86,11 +99,13 @@ export async function insertSamples(
         .values(rows)
         .onConflictDoNothing()
         .returning({ ts: samples.ts });
+      for (const d of done) hours.add(floorToHour(d.ts).getTime());
       count += done.length;
     }
     return count;
   });
-  return { inserted, rejectedStale };
+  const touchedHours = [...hours].sort((x, y) => x - y).map((ms) => new Date(ms));
+  return { inserted, rejectedStale, rejectedFuture, touchedHours };
 }
 
 /** The newest sample of a series, or null when there is none (never a zero). */

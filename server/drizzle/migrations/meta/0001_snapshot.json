@@ -1,5 +1,5 @@
 {
-  "id": "7705f71e-b559-47be-a0c6-205629b1fa83",
+  "id": "a7a3335b-5bfa-4a70-89ce-fb27e14bea9e",
   "prevId": "7d100416-3691-4084-a08a-f30ccfcd1874",
   "version": "7",
   "dialect": "postgresql",
@@ -174,40 +174,34 @@
           "notNull": false
         }
       },
-      "indexes": {
-        "hourly_rollups_series_hour_key": {
-          "name": "hourly_rollups_series_hour_key",
-          "columns": [
-            {
-              "expression": "subject",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "metric",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "hour_start",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "hourly_rollups_subject_metric_hour_start_pk": {
+          "name": "hourly_rollups_subject_metric_hour_start_pk",
+          "columns": ["subject", "metric", "hour_start"]
         }
       },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "hourly_rollups_n_positive": {
+          "name": "hourly_rollups_n_positive",
+          "value": "\"hourly_rollups\".\"n\" > 0"
+        },
+        "hourly_rollups_values": {
+          "name": "hourly_rollups_values",
+          "value": "\"hourly_rollups\".\"min_value\" BETWEEN -1e15 AND 1e15 AND \"hourly_rollups\".\"max_value\" BETWEEN -1e15 AND 1e15 AND \"hourly_rollups\".\"sum_value\" BETWEEN -1e30 AND 1e30"
+        },
+        "hourly_rollups_weight_sum": {
+          "name": "hourly_rollups_weight_sum",
+          "value": "\"hourly_rollups\".\"weight_sum\" IS NULL OR \"hourly_rollups\".\"weight_sum\" >= 0"
+        },
+        "hourly_rollups_weight_n": {
+          "name": "hourly_rollups_weight_n",
+          "value": "coalesce(\"hourly_rollups\".\"weight_n\", 0) <= \"hourly_rollups\".\"n\""
+        }
+      },
       "isRLSEnabled": false
     },
     "public.samples": {

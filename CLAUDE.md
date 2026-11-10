@@ -94,7 +94,9 @@ docker build -t satlink .              # add --build-arg VERSION=x.y.z GIT_SHA=<
    an `unavailable` run records a reason and zero samples, and no store function
    coalesces missing data to 0. Raw samples are append-only (no UPDATE path); only
    retention deletes, and only an hour already rolled up and older than 30 days; samples
-   older than 29 days are refused (`rejectedStale`), so a pruned hour never grows.
+   older than 29 days are refused (`rejectedStale`), so a pruned hour never grows; the
+   write horizon and retention share one store clock (`clock` in `store/types.ts`), so
+   neither takes a caller-supplied "now".
    A rollup is never overwritten by a smaller recomputation.
 5. **No self-hosted runner jobs yet.** CI runs on `ubuntu-latest`. Do not add
    `pr-review.yml` or any `self-hosted` job until the runner is onboarded.

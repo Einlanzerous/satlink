@@ -27,7 +27,12 @@ CREATE TABLE "hourly_rollups" (
 	"sum_value" double precision NOT NULL,
 	"weighted_sum" double precision,
 	"weight_sum" double precision,
-	"weight_n" integer
+	"weight_n" integer,
+	CONSTRAINT "hourly_rollups_subject_metric_hour_start_pk" PRIMARY KEY("subject","metric","hour_start"),
+	CONSTRAINT "hourly_rollups_n_positive" CHECK ("hourly_rollups"."n" > 0),
+	CONSTRAINT "hourly_rollups_values" CHECK ("hourly_rollups"."min_value" BETWEEN -1e15 AND 1e15 AND "hourly_rollups"."max_value" BETWEEN -1e15 AND 1e15 AND "hourly_rollups"."sum_value" BETWEEN -1e30 AND 1e30),
+	CONSTRAINT "hourly_rollups_weight_sum" CHECK ("hourly_rollups"."weight_sum" IS NULL OR "hourly_rollups"."weight_sum" >= 0),
+	CONSTRAINT "hourly_rollups_weight_n" CHECK (coalesce("hourly_rollups"."weight_n", 0) <= "hourly_rollups"."n")
 );
 --> statement-breakpoint
 CREATE TABLE "samples" (
@@ -42,5 +47,4 @@ CREATE TABLE "samples" (
 );
 --> statement-breakpoint
 CREATE INDEX "collector_runs_collector_started_idx" ON "collector_runs" USING btree ("collector","started_at" DESC NULLS LAST);--> statement-breakpoint
-CREATE UNIQUE INDEX "hourly_rollups_series_hour_key" ON "hourly_rollups" USING btree ("subject","metric","hour_start");--> statement-breakpoint
 CREATE INDEX "samples_ts_brin_idx" ON "samples" USING brin ("ts");
