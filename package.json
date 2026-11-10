@@ -1,0 +1,30 @@
+{
+  "name": "satlink",
+  "version": "0.0.0",
+  "private": true,
+  "workspaces": [
+    "shared",
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "bun run --filter '*' typecheck",
+    "test": "bun run test:unit && bun run test:integration",
+    "test:unit": "bun run --filter '*' test:unit",
+    "test:integration": "bun run --filter @satlink/server test:integration",
+    "build": "bun run --filter @satlink/client build"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.13.0",
+    "eslint-config-prettier": "10.1.8",
+    "eslint-plugin-vue": "10.11.1",
+    "prettier": "3.9.10",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.0"
+  },
+  "packageManager": "bun@1.4.4"
+}

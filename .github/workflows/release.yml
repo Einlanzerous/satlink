@@ -1,0 +1,53 @@
+name: Release Please
+
+# The release bot secrets (RELEASE_BOT_APP_ID, RELEASE_BOT_PRIVATE_KEY) are fanned
+# out to this repo by Signet in SATL-15 and do not exist yet. Until they do, the
+# `gate` step reports that and every later step is skipped, so the job finishes
+# green with a notice instead of failing on an empty app-id. Once the secrets
+# land this starts opening release PRs on the next push to main, with no edit here.
+#
+# The App-minted token (rather than GITHUB_TOKEN) is the point: events from
+# GITHUB_TOKEN do not trigger other workflows, so the release PR's required
+# checks would never run.
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_BOT_APP_ID: ${{ secrets.RELEASE_BOT_APP_ID }}
+      RELEASE_BOT_PRIVATE_KEY: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+    steps:
+      - name: Gate on release bot secrets
+        id: gate
+        run: |
+          if [ -n "$RELEASE_BOT_APP_ID" ] && [ -n "$RELEASE_BOT_PRIVATE_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::RELEASE_BOT_APP_ID / RELEASE_BOT_PRIVATE_KEY are not set (Signet fan-out is SATL-15); skipping release-please."
+          fi
+
+      - name: Mint GitHub App token
+        if: steps.gate.outputs.enabled == 'true'
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.RELEASE_BOT_APP_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+
+      - name: release-please
+        if: steps.gate.outputs.enabled == 'true'
+        uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4.4.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json

@@ -1,0 +1,18 @@
+{
+  "name": "@satlink/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test:unit": "bun test --timeout 20000 test/lib/",
+    "test:integration": "bun test --parallel=1 --timeout 20000 --preload ./test/db-guard.ts test/integration/"
+  },
+  "dependencies": {
+    "@satlink/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.4",
+    "postgres": "3.4.9"
+  }
+}
