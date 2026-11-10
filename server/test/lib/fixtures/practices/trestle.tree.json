@@ -1,0 +1,17 @@
+{
+  "truncated": false,
+  "tree": [
+    {
+      "path": "README.md",
+      "type": "blob"
+    },
+    {
+      "path": "deploy/Dockerfile",
+      "type": "blob"
+    },
+    {
+      "path": "go.mod",
+      "type": "blob"
+    }
+  ]
+}

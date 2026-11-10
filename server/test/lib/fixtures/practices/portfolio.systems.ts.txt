@@ -1,0 +1,379 @@
+import type { System } from "./types";
+
+export const CATS = ["All", "Platform", "Self-hosted", "Small service", "Experiment"] as const;
+export type Cat = (typeof CATS)[number];
+
+// Order = rail order. Copy is the design's; slices (FOLIO-4) refine it.
+export const systems: System[] = [
+  {
+    name: "Switchyard",
+    group: "Platform",
+    h: 37,
+    tag: "Agent delivery, with a human at the gate",
+    blurb:
+      "Tickets in, verified deploys out. Agents plan as pull requests, humans approve the plan and hold the promote gate.",
+    lang: "TypeScript · Bun · Hono · Vue",
+    surfaces: "Web SPA · REST API · MCP server",
+    design: "Dense ops console, coral signal",
+    arch: "systems/switchyard/archify.html",
+    features: [
+      {
+        title: "Plan as PR",
+        line: "An agent opens a plan against the ticket. Nothing is built until a human merges it.",
+        screen: { src: "systems/switchyard/plan-as-pr.html", t: 0, at: ".pl-wrap" },
+        explainer:
+          "Before anything is built, an agent writes the whole change as one reviewable document: schema, migration phases, API contract, toggles, observability and rollback, with the UI listed last on purpose. Comments anchor to sections, and the argument stays in one shared thread. A revision is a force-push that shows what changed and which comment caused it. Approving is the merge: tickets open and the first one dispatches.",
+      },
+      {
+        title: "Environment matrix",
+        line: "Every service against every environment, with the promote queue on top.",
+        screen: { src: "systems/switchyard/matrix.html", t: 1, at: ".segs" },
+        explainer:
+          "One grid answers what is running where. The promote queue sits above it, so the next decision is always visible first. Failures and empty environments each get their own state, so the matrix reads at a glance instead of on hover.",
+      },
+      {
+        title: "Promote gate",
+        line: "Deploys stop at a human decision, with the evidence beside it.",
+        screen: { src: "systems/switchyard/promote-gate.html", t: 0, at: ".hop-hero" },
+        explainer:
+          "Agents can build and verify, but promotion stops at a person. The gate puts the verification evidence next to the decision, so approving a deploy means reading what was checked rather than trusting a green light.",
+      },
+      {
+        title: "Verification panel",
+        line: "Both review passes, on the ticket itself.",
+        screen: { src: "systems/switchyard/verified-panel.html", t: 0, at: ".lrail" },
+        explainer:
+          "Verification lives on the ticket detail, not in a separate tool. A failure says what failed and where. An empty state says nothing has been verified yet, instead of looking like a pass.",
+      },
+      {
+        title: "Feature flags",
+        line: "Toggles per service and environment, next to the deploys that need them.",
+        screen: { src: "systems/switchyard/feature-flags.html", t: 0, at: ".banner.warn" },
+      },
+      {
+        title: "LLM insights",
+        line: "Cost and effectiveness per job class, project and epic.",
+        screen: { src: "systems/switchyard/insights.html", t: 1, at: ".jb" },
+        explainer:
+          "Agent spend broken down the way the work is organised: by job class, by project and by epic. It shows which kinds of agent work are worth what they cost.",
+      },
+      {
+        title: "Self-assessment docket",
+        line: "The system grades its own delivery; findings become tickets.",
+        screen: { src: "systems/switchyard/docket.html", t: 0, at: ".page-h" },
+        explainer:
+          "A monthly one-pager and a fuller quarterly edition where Switchyard assesses its own delivery. Each finding shows up as an ordinary ticket with its own detail page, so self-assessment turns into work instead of a report nobody reopens.",
+      },
+    ],
+  },
+  {
+    name: "Drydock",
+    group: "Platform",
+    h: 245,
+    img: "systems/thumbs/drydock.webp",
+    arch: "systems/drydock/archify.html",
+    tag: "Agents run unattended; you answer the gates",
+    blurb:
+      "A per-host daemon owns every agent's terminal; a web desk and a run rail let you watch, approve and step in. The daemon, not the browser, holds the session, so closing the tab costs nothing.",
+    lang: "TypeScript · Node · Vue 3 · xterm.js",
+    surfaces: "Web shell · Daemon (HTTP + WebSocket) · Claude Code hooks",
+    design: "Steel-blue dock, one card size",
+    features: [
+      {
+        title: "The run rail",
+        line: "Every unattended run on one rail at one card size; state reads from glyph, word, motion and weight.",
+        screen: { src: "systems/drydock/drydock.html" },
+        explainer:
+          "An agent running on its own has no window to look at, so it gets a card instead. The rail owns the bottom edge in two lanes separated by depth: underway runs are raised and change by themselves, docked windows are recessed and change only when you touch them. Every card is the same size, so a failed run reads at a squint instead of hiding among the busy ones.",
+      },
+      {
+        title: "Needs you",
+        line: "A permission gate surfaces on the rail and is answered in place, not in a terminal.",
+        screen: { src: "systems/drydock/drydock.html?gate=open" },
+        explainer:
+          "A PreToolUse hook holds the tool call open and the daemon turns it into a prompt on the rail: what the agent wants to run, where, and how long it has waited. Approve or deny there and the answer pre-empts the CLI's own prompt. How much a run may do unasked is host policy, shipped as manual. An unanswered gate waits an hour and is then denied.",
+      },
+      {
+        title: "Durable sessions",
+        line: "Many agents in flight on one desk; closing the browser, or restarting the daemon, kills none.",
+        screen: { src: "systems/drydock/drydock.html?layout=tile" },
+        explainer:
+          "The daemon holds each terminal's PTY master for the life of the child; the browser is only a viewer that attaches and replays scrollback. Each PTY sits behind its own detached supervisor, so even a daemon restart leaves the agents running and it reattaches on boot. The cost is a second process per session and a wire protocol that must match, so a version bump is deliberate.",
+      },
+      {
+        title: "Ticket workspace",
+        line: "A ticket spawns an agent in its own worktree, with a shell beside it.",
+        screen: { src: "systems/drydock/drydock.html" },
+        explainer:
+          "The tracker sits in the sidebar, grouped by repo with epics rolled up, and picking a ticket opens its brief. Spawning it opens one window with two terminals, the agent above and a shell below, and the ticket drawer pulls down over them instead of resizing them. Each ticket runs in its own git worktree, so two agents never share a working tree.",
+      },
+    ],
+  },
+  {
+    name: "Signet",
+    group: "Platform",
+    h: 295,
+    arch: "systems/signet/archify.html",
+    tag: "The credential vault for Zero Gravity Industries",
+    blurb:
+      "A credential vault daemon behind the ZGI services, with an admin console in the Switchyard theme.",
+    lang: "Go · SQLite",
+    surfaces: "Daemon · CLI · REST API · Admin console",
+    design: "Shares the Switchyard theme",
+    features: [
+      {
+        title: "Blind by design",
+        line: "Agents mint, rotate and fan out secrets without the plaintext passing through their transcript.",
+        screen: { src: "systems/switchyard/signet-credentials.html", t: 1 },
+        explainer:
+          "Agents run most of this estate, and anything an agent reads ends up in a transcript. Signet is built so the common operations never need the value: generate mints one the agent never sees, rotate and sync seal and push new versions, and exec injects into a child process and redacts what comes back, which bounds accidents rather than guaranteeing silence. Setting a known value is the exception: it passes through whoever runs the command, so it is a person’s job. The HTTP mirror serves metadata and version hashes only, and reading a value back is a deliberate, audited reveal.",
+      },
+      {
+        title: "Admin console",
+        line: "Credentials per project, as a blind mirror: metadata and version hash, never the value.",
+        screen: { src: "systems/switchyard/signet-credentials.html", t: 0, at: ".callout" },
+        explainer:
+          "Switchyard shows the vault without holding it. The console lists every credential a project owns with its version hash, scope and sync targets, and the plaintext is never returned to the browser. Rotate and add-target are requests to the Signet daemon, which seals the new version and pushes it out.",
+      },
+      {
+        title: "Secret detail",
+        line: "One secret: blind value, sync-target reconciliation, and its own hash chain.",
+        screen: { src: "systems/switchyard/signet-credentials.html", t: 1, at: ".sd-head" },
+        explainer:
+          "Each secret carries its fan-out: which GitHub Actions secrets and env files hold which version, whether they are in sync, and a drift that was re-sealed on the last reconcile. Below it sits an append-only, hash-linked audit chain of rotations, so a credential can show its own history without ever showing its value.",
+      },
+    ],
+  },
+  { name: "Construct Server", group: "Platform", h: 180, pending: true },
+  {
+    name: "Argosy",
+    group: "Self-hosted",
+    h: 78,
+    img: "systems/thumbs/argosy.webp",
+    arch: "systems/argosy/archify.html",
+    tag: "Your library, every screen in sync",
+    blurb:
+      "Owned media on your own hardware. Start a film on the train, finish it on the big screen — the whole fleet stays on the same frame.",
+    lang: "Go · Postgres · Vue 3 · Flutter",
+    surfaces: "Web SPA · REST API · Android · TV",
+    design: "Brass on charcoal, mercantile",
+    features: [
+      {
+        title: "Fleet resume",
+        line: "Open a title on any paired device and it offers the frame another device left it on.",
+        screen: { src: "systems/argosy/resume.webp" },
+        explainer:
+          "Every device in an account shares one playhead, so the problem is not storing a position but moving it fast enough. Playback progress is written through Postgres and handed off with LISTEN/NOTIFY, so a phone that stops at the door is current on the TV before the remote is picked up. A plain Play asks, since the saved position may not be what you want; Continue Watching resumes silently, because there it is.",
+      },
+      {
+        title: "Home",
+        line: "The thing you were watching, over rails of what is in progress and what just arrived.",
+        screen: { src: "systems/argosy/home.webp" },
+        explainer:
+          "The home page leads with the resume target, or a featured title when there is none, and names the device it was left on. Below it, Continue Watching and Newly Arrived mix films and series newest first, so a new episode and a new film compete on the same terms. Artwork and backdrops come from TMDB; the library itself never leaves the box.",
+      },
+      {
+        title: "Player",
+        line: "Direct play when the client can, remux when it must, transcode only as a last resort.",
+        screen: { src: "systems/argosy/player.webp" },
+        explainer:
+          "Each session negotiates codecs per client and picks the cheapest path that works: direct play, a container remux, or a transcode to HLS with fMP4 segments. Transcodes are hardware encoded on Intel QSV, VAAPI or NVIDIA NVENC with a software fallback, and HEVC passes through untouched for true 4K and 10-bit HDR on clients that decode it. Seeks inside a transcode are done server side, so scrubbing does not re-encode what was skipped. Subtitles, embedded or fetched from OpenSubtitles, are served as WebVTT.",
+      },
+      {
+        title: "Fleet",
+        line: "Every authorized device, with rename and retire; retiring one drops it from sync.",
+        screen: { src: "systems/argosy/fleet.webp" },
+        explainer:
+          "A device is a bearer token bound to a profile, listed with its platform and when it was last seen. Retire revokes the token and removes the device from the shared playhead in one step, which is also how a lost phone is handled. There is no per-device state to migrate, because the position never lived on the device.",
+      },
+      {
+        title: "Device pairing",
+        line: "A TV or phone shows a code; a device already signed in approves it.",
+        screen: { src: "systems/argosy/link.webp" },
+        explainer:
+          "Typing a password on a television remote is the worst input path in the house, so the new device never asks for one. It shows a short code, and any device already in the fleet approves it, naming it on the way in. On the LAN the server advertises itself over mDNS, so the TV finds it without an address being typed either.",
+      },
+      {
+        title: "The Manifest",
+        line: "The whole hold on one page: films and series, filterable, sortable, with TMDB art.",
+        screen: { src: "systems/argosy/manifest.webp" },
+        explainer:
+          "The library view is deliberately a grid of posters and nothing else, because the posters are the fastest way to find a title you own. Films and series share one grid with a kind badge rather than separate sections, with filters and sort by recency, title, year or rating. A periodic sweep keeps it current over a network mount where file-system notifications are unreliable.",
+      },
+    ],
+  },
+  {
+    name: "Placard",
+    group: "Small service",
+    h: 128,
+    arch: "systems/placard/archify.html",
+    tag: "A branding microserver",
+    blurb: "Logos and icons for every ZGI service, served from one place.",
+    lang: "Go · Postgres",
+    surfaces: "Front page · REST API · CLI · jsDelivr CDN",
+    design: "Lime on near-black, mono labels",
+    features: [
+      {
+        title: "Marks on demand",
+        line: "One predictable URL per service mark, stable by construction, not merely correct today.",
+        screen: { src: "systems/placard/marks.webp" },
+        explainer:
+          "Cloudflare’s App Launcher renders each app’s logo from a URL, and a URL that rots fails without an error: the tile falls back to two grey initials. Placard fixes the path as the contract, a directory per service in a public repo, so the canonical URL is a jsDelivr address nobody has to remember. The service mirrors the same paths at its own host and lists every file with its canonical URL and a copy button. The cost is that the layout cannot move: renaming a folder breaks every consumer.",
+      },
+      {
+        title: "Light, dark, dev",
+        line: "Each service carries light and dark PNGs, plus generated DEV variants for dev instances.",
+        screen: { src: "systems/placard/variants.webp" },
+        explainer:
+          "A launcher tile sits on whatever surface the viewer has, so a mark ships in a light and a dark adaptation. Dev-instance variants are never drawn by hand: a generator rasterizes the SVGs and overlays a yellow DEV badge, deterministically, so CI can regenerate and fail on any drift. The front page renders the same four tiles at launcher size, so a bad mark shows up before it ships.",
+      },
+      {
+        title: "Tile-safe shapes",
+        line: "Marks must be near-square, because the launcher fills its tile and crops the rest.",
+        screen: { src: "systems/placard/squared.webp" },
+        explainer:
+          "The launcher tile is square and fills rather than fits, so a wide mark is cropped to its centre there while looking fine on a page that fits. Argosy’s glyph shipped at 2.28:1 and lost its outer ships that way. Placard measures every mark from the committed bytes and requires a width to height ratio between 0.8 and 1.25. CI fails on a bad mark; at runtime the same measurement is reported but never blocks serving.",
+      },
+      {
+        title: "Public, no session",
+        line: "Every asset URL serves without auth, because the viewer’s browser fetches it.",
+        screen: { src: "systems/placard/self.webp" },
+        explainer:
+          "The launcher loads the icon in the viewer’s own browser, so a gated host would hand new invitees a login page where an image should be. Placard therefore has no Access application on its hostname and no auth on the page, the mirror or the index. The one write path, staged uploads, is gated inside the app by a token and is off when none is set. Everything it serves is already public in the repo, which is what makes dropping the gate safe.",
+      },
+      {
+        title: "Silent failures, caught",
+        line: "It verifies its own canonical URLs on a timer and flags missing marks.",
+        screen: { src: "systems/placard/missing.webp" },
+        explainer:
+          "Cloudflare accepts a logo URL that points at a 404 and the launcher shows initials, so a broken icon looks the same as an unset one. Placard fetches every canonical URL on a timer and records the result in Postgres, and it also fetches through its own public edge, so an Access gate added to its hostname raises an alert instead of hiding from everyone holding a session. The database is a cache of observations: without one the marks and front page still serve, and the checks are simply off.",
+      },
+    ],
+  },
+  {
+    name: "Lyceum",
+    group: "Self-hosted",
+    h: 83,
+    img: "systems/thumbs/lyceum.webp",
+    arch: "systems/lyceum/archify.html",
+    tag: "A quiet place to read",
+    blurb:
+      "A self-hosted, DRM-free ebook reader that keeps your place across every device. Ownership of a title is tracked separately from having its EPUB, so a book can be recorded before the file exists.",
+    lang: "Go · Postgres · TypeScript · Flutter",
+    surfaces: "Web · Windows desktop · Android · REST API",
+    design: "Ochre on charcoal, warm paper",
+    features: [
+      {
+        title: "Reading sync",
+        line: "Your place follows you between devices, stored as an EPUB CFI.",
+        screen: { src: "systems/lyceum/shelf.webp" },
+        explainer:
+          "Positions are keyed by book, person and device, so two people can read the same book on one shared tablet without overwriting each other. The web reader is epub.js; the Windows shell and the Android app talk to the same server.",
+      },
+      {
+        title: "ISBN ingest",
+        line: "Record a title by ISBN; it is matched to its EPUB when that arrives.",
+        explainer:
+          "Any ISBN-10 or ISBN-13 form is normalized to ISBN-13. A folder watcher and the upload endpoint share one ingest path, so duplicates are caught by checksum across both.",
+      },
+      {
+        title: "Household accounts",
+        line: "Shared shelves, private progress, sign-in by one-time invite.",
+        explainer:
+          "One person finishing a book does not mark it finished for everyone. There are no passwords; the owner invites each member. A server holding more than one account refuses to start with enforcement off, rather than merging everyone into one reader.",
+      },
+      { title: "Series", line: "Books group into series and sort in reading order." },
+      {
+        title: "Acquisition status",
+        line: "Each title moves from owned to wanted, acquiring, then ingested.",
+      },
+      {
+        title: "Send to Kindle",
+        line: "Deliver a book to a Kindle over SMTP, queued and tracked.",
+      },
+    ],
+  },
+  { name: "Project Eidolon", group: "Experiment", h: 265, tag: "AgentOS", pending: true },
+  {
+    name: "Catenary",
+    group: "Self-hosted",
+    h: 98,
+    c: 0.19,
+    img: "systems/thumbs/catenary.webp",
+    arch: "systems/catenary/archify.html",
+    tag: "One live conductor",
+    blurb:
+      "A messaging client on overhead-wire logic: one copper accent carries every state — unread, active, playing — and nothing else competes for it.",
+    lang: "Vue 3 · TypeScript",
+    surfaces: "Web · Mobile",
+    design: "Flat planes, hairlines, no bubbles",
+    features: [
+      {
+        title: "The copper wire",
+        line: "A single accent carries state; everything else is structure.",
+      },
+      { title: "Threads", line: "Flat, tabular, built for scanning." },
+      { title: "Mobile", line: "The same wire, under a thumb." },
+    ],
+  },
+  {
+    name: "Chronicle",
+    group: "Self-hosted",
+    h: 86,
+    c: 0.02,
+    img: "systems/thumbs/chronicle.webp",
+    arch: "systems/chronicle/archify.html",
+    tag: "Writing, with a voice in it",
+    blurb: "A page where speech lands inside the writing. Monochrome vellum on near-black.",
+    surfaces: "Web",
+    design: "Vellum on near-black, mono",
+    features: [
+      { title: "Voice into page", line: "Speak, and it lands on the ruled line." },
+      { title: "The ledger", line: "Entries read like a commonplace book." },
+      { title: "Annotate", line: "Margins for the second pass." },
+    ],
+  },
+  {
+    name: "CTA Watch",
+    group: "Small service",
+    h: 15,
+    tag: "Chicago L performance, line by line",
+    blurb:
+      "A real-time dashboard for the Chicago Transit Authority L: on-time percentage, fleet makeup and ridership for every line. Without a CTA API key it runs in a mock mode, so the whole interface works on generated data.",
+    lang: "Vue 3 · TypeScript · Hono · Express",
+    surfaces: "Web dashboard · REST API",
+    design: "Dark cards, one colour per line",
+    features: [
+      {
+        title: "On-time by line",
+        line: "On-time percentage for every L line, polled every five minutes in service hours.",
+        screen: { src: "systems/cta-watch/lines.webp" },
+        explainer:
+          "The backend owns all fetching, storage and scheduling, and the client only displays what it polls. Readings are kept for up to a year, so the 30-day hourly trend charts have history to draw from. In mock mode the series carries rush-hour variance, so the charts look like a working system before a key arrives.",
+      },
+      {
+        title: "Fleet composition",
+        line: "Per-series car counts and upgrade progress, such as older cars giving way to the 7000 series.",
+        screen: { src: "systems/cta-watch/fleet.webp" },
+      },
+      {
+        title: "Ridership",
+        line: "Monthly ridership and weekday and weekend averages per line, from the Chicago Open Data Portal.",
+        screen: { src: "systems/cta-watch/line.webp" },
+      },
+      {
+        title: "Station explorer",
+        line: "A filterable station list per line, each with a seven-day ridership sparkline.",
+        screen: { src: "systems/cta-watch/stations.webp" },
+      },
+    ],
+  },
+  { name: "Centrifuge", group: "Small service", h: 330, tag: "Newsletter curator", pending: true },
+];
+
+export function slugOf(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)/g, "");
+}

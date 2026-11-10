@@ -13,8 +13,18 @@ export type FileRead =
   | { state: Extract<PracticeCellState, "present">; content: string; evidence: string }
   | { state: Extract<PracticeCellState, "missing" | "unreadable">; evidence: string };
 
+export type ApiRead =
+  | { state: Extract<PracticeCellState, "present">; body: unknown; evidence: string }
+  | { state: Extract<PracticeCellState, "missing" | "unreadable">; evidence: string };
+
 export interface GithubReader {
   readFile(repo: string, path: string): Promise<FileRead>;
+  /**
+   * A JSON GET of `/repos/{owner}/{repo}/<apiPath>` under the same fail-closed rules as
+   * readFile. A 404 still comes back `missing` here; an endpoint that answers 404 for a
+   * permission it wants (the runners API) must be mapped to `unreadable` by its caller.
+   */
+  readApi(repo: string, apiPath: string): Promise<ApiRead>;
 }
 
 export interface GithubReaderOptions {
@@ -142,49 +152,83 @@ export function createGithubReader(options: GithubReaderOptions): GithubReader {
     return known;
   }
 
+  // The shared fail-closed answer for one repo-relative API path: either a 200
+  // body to interpret, or the state the failure maps to. `missing` only ever
+  // comes out of a 404 on a repo this token was shown to see.
+  async function fetchChecked(
+    repo: string,
+    apiPath: string,
+    accept: string,
+    where: string,
+  ): Promise<
+    | { ok: true; text: string }
+    | (Extract<FileRead, { state: "missing" | "unreadable" }> & { ok: false })
+  > {
+    const deadline = now() + deadlineMs;
+    const r = await get(`/repos/${GITHUB_OWNER}/${repo}/${apiPath}`, accept, deadline);
+    if (!r.ok) return { ok: false, state: "unreadable", evidence: `${where}: ${r.why}` };
+    const { status } = r.res;
+    if (status === 200) return { ok: true, text: r.text };
+    if (status === 404) {
+      const seen = await repoVisible(repo, deadline);
+      if (seen === "visible") {
+        return {
+          ok: false,
+          state: "missing",
+          evidence: `${where}: 404 and the repo is visible to this token`,
+        };
+      }
+      if (seen === "not_visible") {
+        return {
+          ok: false,
+          state: "unreadable",
+          evidence: `${where}: 404 and the repo is not visible to this token (deleted, or no read scope)`,
+        };
+      }
+      return { ok: false, state: "unreadable", evidence: `${where}: 404, repo visibility ${seen}` };
+    }
+    if (status === 401) {
+      return { ok: false, state: "unreadable", evidence: `${where}: 401, token rejected` };
+    }
+    if (status === 403) {
+      return {
+        ok: false,
+        state: "unreadable",
+        evidence: `${where}: 403, cannot tell a missing permission from a secondary rate limit`,
+      };
+    }
+    if ([301, 302, 307, 308].includes(status)) {
+      return {
+        ok: false,
+        state: "unreadable",
+        evidence: `${where}: ${status}, redirected; renamed or transferred`,
+      };
+    }
+    return { ok: false, state: "unreadable", evidence: `${where}: unexpected status ${status}` };
+  }
+
   return {
     async readFile(repo, path) {
-      const deadline = now() + deadlineMs;
       const where = `${repo}:${path}`;
       const encoded = path.split("/").map(encodeURIComponent).join("/");
-      const r = await get(
-        `/repos/${GITHUB_OWNER}/${repo}/contents/${encoded}`,
+      const r = await fetchChecked(
+        repo,
+        `contents/${encoded}`,
         "application/vnd.github.object+json",
-        deadline,
+        where,
       );
-      if (!r.ok) return { state: "unreadable", evidence: `${where}: ${r.why}` };
-      const { status } = r.res;
-      if (status === 200) return readEntry(where, r.text);
-      if (status === 404) {
-        const seen = await repoVisible(repo, deadline);
-        if (seen === "visible") {
-          return {
-            state: "missing",
-            evidence: `${where}: 404 and the repo is visible to this token`,
-          };
-        }
-        if (seen === "not_visible") {
-          return {
-            state: "unreadable",
-            evidence: `${where}: 404 and the repo is not visible to this token (deleted, or no read scope)`,
-          };
-        }
-        return { state: "unreadable", evidence: `${where}: 404, repo visibility ${seen}` };
+      if (!r.ok) return { state: r.state, evidence: r.evidence };
+      return readEntry(where, r.text);
+    },
+    async readApi(repo, apiPath) {
+      const where = `${repo}:api/${apiPath}`;
+      const r = await fetchChecked(repo, apiPath, "application/vnd.github+json", where);
+      if (!r.ok) return { state: r.state, evidence: r.evidence };
+      try {
+        return { state: "present", body: JSON.parse(r.text) as unknown, evidence: `${where}: 200` };
+      } catch {
+        return { state: "unreadable", evidence: `${where}: 200 but the body was not JSON` };
       }
-      if (status === 401) return { state: "unreadable", evidence: `${where}: 401, token rejected` };
-      if (status === 403) {
-        return {
-          state: "unreadable",
-          evidence: `${where}: 403, cannot tell a missing permission from a secondary rate limit`,
-        };
-      }
-      if ([301, 302, 307, 308].includes(status)) {
-        return {
-          state: "unreadable",
-          evidence: `${where}: ${status}, redirected; renamed or transferred`,
-        };
-      }
-      return { state: "unreadable", evidence: `${where}: unexpected status ${status}` };
     },
   };
 }
