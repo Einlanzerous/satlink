@@ -45,6 +45,12 @@
   --banner-bg: #ffeab0;
   --banner-border: #ffd15c;
 
+  /* Fills for the 24 h cells and meters. A gap or unprobed hour is deliberately none of these. */
+  --state-ok: #00c98a;
+  --state-warn: #ffb000;
+  --state-bad: #ff2d3d;
+  --state-info: #8b3dff;
+
   --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.08);
   --shadow-overlay: 8px 0 32px rgb(20 24 40 / 0.22);
 
@@ -92,6 +98,11 @@
     --banner-bg: #3d2e08;
     --banner-border: #6b4f0f;
 
+    --state-ok: #34d399;
+    --state-warn: #fbbf24;
+    --state-bad: #ff6b7a;
+    --state-info: #b794ff;
+
     --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.4);
     --shadow-overlay: 8px 0 32px rgb(0 0 0 / 0.55);
   }
@@ -133,6 +144,11 @@
 
   --banner-bg: #3d2e08;
   --banner-border: #6b4f0f;
+
+  --state-ok: #34d399;
+  --state-warn: #fbbf24;
+  --state-bad: #ff6b7a;
+  --state-info: #b794ff;
 
   --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-overlay: 8px 0 32px rgb(0 0 0 / 0.55);
