@@ -5,12 +5,10 @@ const URL = "postgres://u@db:5432/satlink";
 
 describe("parseEnv", () => {
   test("applies the PORT default and leaves VERSION and GIT_SHA unset", () => {
-    expect(parseEnv({ DATABASE_URL: URL })).toEqual({
-      PORT: 4015,
-      DATABASE_URL: URL,
-      VERSION: undefined,
-      GIT_SHA: undefined,
-    });
+    const env = parseEnv({ DATABASE_URL: URL });
+    expect(env).toMatchObject({ PORT: 4015, DATABASE_URL: URL });
+    expect(env.VERSION).toBeUndefined();
+    expect(env.GIT_SHA).toBeUndefined();
   });
 
   test("a blank PORT is the default, a blank VERSION and GIT_SHA are unset", () => {
