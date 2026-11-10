@@ -1,0 +1,90 @@
+<script setup lang="ts">
+import type { OverviewKpis } from "@satlink/shared";
+import { formatDuration } from "../lib/format";
+import KpiTile from "./KpiTile.vue";
+import ReadingView from "./ReadingView.vue";
+import TrendLine from "./TrendLine.vue";
+
+defineProps<{ kpis: OverviewKpis }>();
+</script>
+
+<template>
+  <section class="kpis" aria-label="Key figures">
+    <KpiTile label="Services healthy">
+      <ReadingView :reading="kpis.servicesHealthy">
+        <template #value="{ value }">
+          <span class="big">{{ value.healthy }}</span>
+          <span class="unit">of {{ value.probed }} probed</span>
+          <span class="trend">
+            <span class="note">last 10 h, a gap is an hour with no probe</span>
+            <TrendLine
+              class="spark"
+              label="Healthy services over the last 10 hours"
+              :points="value.trend.map((p) => (p.kind === 'value' ? p.healthy : null))"
+            />
+          </span>
+        </template>
+      </ReadingView>
+    </KpiTile>
+
+    <KpiTile label="Active users"><ReadingView :reading="kpis.activeUsers" /></KpiTile>
+
+    <KpiTile label="Open alerts">
+      <ReadingView :reading="kpis.openAlerts" />
+      <span class="note">MTTA</span>
+      <ReadingView :reading="kpis.mtta" />
+    </KpiTile>
+
+    <KpiTile label="Dev ahead of prod">
+      <ReadingView :reading="kpis.devAhead">
+        <template #value="{ value }">
+          <span class="big">{{ value.ahead }}</span>
+          <span class="unit">of {{ value.comparable }} comparable</span>
+          <span class="note">
+            <template v-if="value.oldestAgeS !== null"
+              >oldest: {{ formatDuration(value.oldestAgeS) }}</template
+            >
+            <template v-else>none waiting for promotion</template>
+          </span>
+        </template>
+      </ReadingView>
+    </KpiTile>
+
+    <KpiTile label="Practices"><ReadingView :reading="kpis.practices" /></KpiTile>
+    <KpiTile label="Evals"><ReadingView :reading="kpis.evals" /></KpiTile>
+  </section>
+</template>
+
+<style scoped>
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 14px;
+}
+
+.big {
+  font-family: var(--font-mono);
+  font-size: 34px;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+}
+
+.unit {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.note {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.trend {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--accent);
+}
+</style>

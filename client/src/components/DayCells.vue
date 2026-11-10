@@ -1,0 +1,68 @@
+<script setup lang="ts">
+import { computed } from "vue";
+import type { StatusCell } from "@satlink/shared";
+import { formatTime } from "../lib/format";
+
+// One cell per hour. Only a probed `healthy` hour is green: a gap (no probe) and an unprobed
+// hour have looks of their own, so a missing hour can never read as a good one.
+const props = defineProps<{ cells: StatusCell[] }>();
+
+function cellState(c: StatusCell): string {
+  return c.kind === "value" ? c.state : c.kind === "unprobed" ? "unprobed" : "no data";
+}
+
+const summary = computed(() => {
+  const counts = new Map<string, number>();
+  for (const c of props.cells) counts.set(cellState(c), (counts.get(cellState(c)) ?? 0) + 1);
+  return `Last ${props.cells.length} hours: ${[...counts].map(([s, n]) => `${n} ${s}`).join(", ")}`;
+});
+</script>
+
+<template>
+  <span class="cells" role="img" :aria-label="summary" :title="summary">
+    <span
+      v-for="c in cells"
+      :key="c.hour"
+      class="cell"
+      :data-state="cellState(c)"
+      :title="`${formatTime(c.hour)} ${cellState(c)}`"
+    />
+  </span>
+</template>
+
+<style scoped>
+.cells {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+}
+
+.cell {
+  width: 5px;
+  height: 18px;
+  border-radius: 2px;
+  box-sizing: border-box;
+}
+
+.cell[data-state="healthy"] {
+  background: var(--state-ok);
+}
+
+.cell[data-state="unhealthy"] {
+  background: var(--state-bad);
+}
+
+.cell[data-state="unreachable"] {
+  background: var(--state-warn);
+}
+
+/* Not green, not red: a dashed outline, and a gap is the same outline, empty. */
+.cell[data-state="unprobed"] {
+  border: 1px dashed var(--text-faint);
+  background: var(--chip-neutral-bg);
+}
+
+.cell[data-state="no data"] {
+  border: 1px dashed var(--border-strong);
+}
+</style>

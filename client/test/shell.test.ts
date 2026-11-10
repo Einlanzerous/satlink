@@ -36,16 +36,20 @@ function resizeTo(matches: boolean) {
 }
 
 beforeEach(() => {
+  // The shell mounts the Overview at "/"; no test here may reach a network.
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
   localStorage.clear();
   stubViewport(false);
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   document.documentElement.removeAttribute("data-theme");
 });
 
 describe("routes", () => {
-  for (const item of NAV_ITEMS) {
+  // The Overview is built (test/OverviewBoard.test.ts); every other board is still a placeholder.
+  for (const item of NAV_ITEMS.filter((i) => i.name !== "overview")) {
     test(`${item.label} renders the NotWired placeholder`, async () => {
       const { wrapper } = await mountAt(item.path);
       expect(wrapper.find("h1").text()).toBe(item.label);
