@@ -44,7 +44,10 @@ ARG VERSION
 ARG GIT_SHA
 ENV VERSION=${VERSION} \
     GIT_SHA=${GIT_SHA}
+# source and title are set so the base image's (bun's) are not inherited.
 LABEL org.opencontainers.image.version=${VERSION} \
+      org.opencontainers.image.source=https://github.com/Einlanzerous/satlink \
+      org.opencontainers.image.title=satlink \
       org.opencontainers.image.revision=${GIT_SHA}
 
 USER bun

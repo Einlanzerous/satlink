@@ -31,10 +31,14 @@ export function resolveBuildIdentity(raw: {
   VERSION?: string | undefined;
   GIT_SHA?: string | undefined;
 }): BuildIdentity {
-  const version = raw.VERSION?.trim() ?? "";
-  const sha = raw.GIT_SHA?.trim() ?? "";
+  // No trim: the OCI label keeps the raw string and the ledger compares strictly,
+  // so " 1.2.3 " is not 1.2.3 and falls to dev rather than being repaired.
+  const version = SEMVER.test(raw.VERSION ?? "") ? raw.VERSION! : DEV_VERSION;
+  const sha = raw.GIT_SHA ?? "";
   return {
-    version: SEMVER.test(version) ? version : DEV_VERSION,
-    sha: FULL_SHA.test(sha) ? sha : null,
+    version,
+    // A dev build is "outside a container" for the contract: it reports sha null
+    // whatever GIT_SHA says, never an inferred one.
+    sha: version !== DEV_VERSION && FULL_SHA.test(sha) ? sha : null,
   };
 }

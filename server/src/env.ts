@@ -5,7 +5,15 @@ import { blankAsDefault, blankAsUnset } from "./lib/env-blank.js";
 // of them is a bug.
 const Env = z.object({
   // Default, so blank falls through to it.
-  PORT: blankAsDefault(z.coerce.number().int().min(1).max(65535).default(4015)),
+  PORT: blankAsDefault(
+    z
+      .string()
+      .regex(/^\d+$/, "must be digits only")
+      // Digits only before coercion: Number() would accept "1e3", "0x10" and " 80 ".
+      .transform(Number)
+      .pipe(z.number().int().min(1).max(65535))
+      .default(4015),
+  ),
   // Required, deliberately bare: a blank DATABASE_URL must fail boot loudly, there
   // is no default that would not be a guess about where the data is.
   DATABASE_URL: z.url(),

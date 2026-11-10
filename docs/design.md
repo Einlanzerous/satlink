@@ -61,7 +61,7 @@ reserved connection with a deadline: a pool query against an unreachable server
 queues rather than rejects, and sharing the pool would let busy-but-alive read as
 dead. Sustained probe failure exits the process, because Bun never re-resolves a
 database hostname and a restart is the only way to pick up a moved address. A
-build with no release version reports `dev` and, without a full commit, `sha: null`.
+build with no release version reports `dev` and `sha: null`; a sha is only reported alongside a real release version.
 
 ## Migrations
 

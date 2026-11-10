@@ -9,7 +9,7 @@ Cross-repo standards are in `~/construct-server/PRINCIPLES.md`; this file
 outranks it where they disagree. Architecture decisions are in `docs/design.md`.
 
 **Status: skeleton.** The server boots, migrates, serves `GET /healthz` and
-ships as a Docker image (SATL-13). No collectors, schema or components exist
+ships as a Docker image (SATL-13). No collectors or schema exist
 yet; later SATL tickets add them (the app shell is SATL-14, secrets fan-out
 SATL-15, the store SATL-17).
 
@@ -90,7 +90,7 @@ docker build -t satlink .              # add --build-arg VERSION=x.y.z GIT_SHA=<
    `pr-review.yml` or any `self-hosted` job until the runner is onboarded.
 6. **/healthz is the PRINCIPLES.md section 4 contract** and is unauthenticated:
    `{status, version, sha}` with the same shape on 200 and 503. `version` is
-   bare semver or `dev`; `sha` is 40 hex or `null`. Resolution is the pure
+   bare semver or `dev`; `sha` is 40 hex or `null`, and only ever reported alongside a real release version (a `dev` build reports `null`). Resolution is the pure
    `lib/build-identity.ts`: blank, `latest`, a `v` prefix or anything non-semver
    report `dev`, never a repaired guess. The Dockerfile ARGs have no default (an
    unpassed ARG is a blank, linked in over any default), so the fallback lives in

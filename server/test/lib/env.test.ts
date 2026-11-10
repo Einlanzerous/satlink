@@ -33,4 +33,8 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ DATABASE_URL: URL, PORT: "abc" })).toThrow(/PORT/);
     expect(() => parseEnv({ DATABASE_URL: URL, PORT: "70000" })).toThrow(/PORT/);
   });
+
+  test.each(["1e3", "0x10", " 80 ", "80.5", "-1", "+80"])("PORT %p is not plain digits", (port) => {
+    expect(() => parseEnv({ DATABASE_URL: URL, PORT: port })).toThrow(/PORT/);
+  });
 });
