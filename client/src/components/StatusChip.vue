@@ -1,35 +1,11 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { PracticeCellState, ServiceHealthState } from "@satlink/shared";
+import type { ServiceHealthState } from "@satlink/shared";
+import { STATE_SPECS, type CellState } from "../lib/state-spec";
 
-type Tone = "ok" | "warn" | "bad" | "neutral";
-interface Spec {
-  tone: Tone;
-  glyph: string;
-  label: string;
-  unknown?: true;
-}
+const props = defineProps<{ state: ServiceHealthState | CellState }>();
 
-// The mark is never the only signal: each state has its own glyph and label as
-// well as a colour. Glyphs and tones for the practice states are the design's
-// legend; the health states follow the same four tones. Unreachable is amber
-// and unprobed/unreadable are neutral with a dashed edge: none of them may read
-// as healthy or present, and none claims a failure we did not observe.
-const STATES: Record<ServiceHealthState | PracticeCellState, Spec> = {
-  healthy: { tone: "ok", glyph: "✓", label: "Healthy" },
-  unhealthy: { tone: "bad", glyph: "✕", label: "Unhealthy" },
-  unreachable: { tone: "warn", glyph: "!", label: "Unreachable" },
-  unprobed: { tone: "neutral", glyph: "?", label: "Unprobed", unknown: true },
-  present: { tone: "ok", glyph: "✓", label: "Present" },
-  stale: { tone: "warn", glyph: "!", label: "Stale" },
-  missing: { tone: "bad", glyph: "✕", label: "Missing" },
-  not_applicable: { tone: "neutral", glyph: "–", label: "Not applicable" },
-  unreadable: { tone: "neutral", glyph: "?", label: "Unreadable", unknown: true },
-};
-
-const props = defineProps<{ state: ServiceHealthState | PracticeCellState }>();
-
-const spec = computed(() => STATES[props.state]);
+const spec = computed(() => STATE_SPECS[props.state]);
 </script>
 
 <template>

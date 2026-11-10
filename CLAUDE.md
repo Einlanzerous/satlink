@@ -53,7 +53,7 @@ is SATL-14, secrets fan-out SATL-15).
   tests are vitest + happy-dom (`bun run test:unit` runs them from the root).
 - `client/src/` also holds the Overview board (SATL-29, `docs/ui.md`): `api/` (typed client, interim
   sessionStorage token), `composables/usePolled.ts`, `components/ReadingView.vue` (every reading kind,
-  exhaustive) and the board parts, `views/OverviewBoard.vue`. `client/dev/` is the synthetic seed and mock API for screenshots (`bun run --cwd client mock`), never bundled; it and the Vite config have their own `tsconfig.node.json` (the only place Bun globals are visible).
+  exhaustive) and the board parts, `views/OverviewBoard.vue`. The Practices board (SATL-36, `docs/ui.md`) is `views/PracticesBoard.vue`, `components/Practices*.vue`, `GapDetail.vue`, `PracticeMark.vue`, `api/practices-shape.ts` and `lib/practices.ts`; `lib/state-spec.ts` is the single glyph/tone table for every state. `client/dev/` is the synthetic seed and mock API for screenshots (`bun run --cwd client mock`), never bundled; it and the Vite config have their own `tsconfig.node.json` (the only place Bun globals are visible).
 - `shared/` — `@satlink/shared`. Types and constants used by both sides; a
   change here is a two-consumer change.
 - `docs/collectors/probe-docker.md` — the probe and Docker-state collectors (SATL-19).

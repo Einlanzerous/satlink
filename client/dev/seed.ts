@@ -3,6 +3,10 @@
 // this file may be uploaded and anything drawn from a real server may not.
 import {
   TRAFFIC_COVERAGE,
+  type CoverageTrend,
+  type PracticesColumn,
+  type PracticesResponse,
+  type PracticesRow,
   type EnvBlock,
   type OverviewEnv,
   type OverviewResponse,
@@ -316,6 +320,190 @@ export function syntheticOverview(env: OverviewEnv, now: Date = new Date()): Ove
         "backup",
       ),
       containerMemory: wired("SATL-45"),
+    },
+  };
+}
+
+// ---- Practices (SATL-36): invented repos, invented states and counts. ----
+
+export type PracticesScenario =
+  | "ok"
+  | "partial"
+  | "short_history"
+  | "no_baseline"
+  | "stale"
+  | "future"
+  | "unavailable"
+  | "not_wired";
+
+const COLUMNS: PracticesColumn[] = [
+  [
+    "pr",
+    "PR",
+    ".github/workflows/pr-review.yml",
+    "Add a pr-review.yml caller for the reusable PR reviewer workflow.",
+  ],
+  ["plan", "Plan", null, null],
+  ["dispatch", "Dispatch", null, null],
+  [
+    "runner",
+    "Runner",
+    "~/runners/<repo>",
+    "Onboard a self-hosted runner for the repo and register it.",
+  ],
+  [
+    "wiki",
+    "Wiki",
+    "docs/architecture.json",
+    "Commit a valid architecture map so the repo has a page on the wiki.",
+  ],
+  [
+    "portfolio",
+    "Portfolio",
+    "portfolio: systems.ts",
+    "Add the repo to the systems list in the portfolio site.",
+  ],
+  [
+    "semver",
+    "Semver",
+    "release-please-config.json",
+    "Configure release-please and release without a v prefix on the version.",
+  ],
+  ["base_image", "Base image", "Dockerfile", "Move the base image to a version still in support."],
+].map(([id, column, path, wording]) => ({
+  id: id as string,
+  column: column as string,
+  state: path === null ? "not_defined" : "defined",
+  fix: path === null ? null : { path: path as string, wording: wording as string },
+  decidedBy: path === null ? "SATL-33" : null,
+  missingCells: 0,
+  unreadableCells: 0,
+}));
+
+// One letter per column: y present, p stale, n missing, x not applicable, u unreadable, - undefined.
+const REPOS: Array<[string, PracticesRow["kind"], string]> = [
+  ["repo-alpha", "service", "y--yyyyy"],
+  ["repo-bravo", "service", "y--ynyyp"],
+  ["repo-charlie", "service", "n--nnyyy"],
+  ["repo-delta", "service", "y--yyyyy"],
+  ["repo-echo", "host", "y--yyyyy"],
+  ["repo-foxtrot", "service", "p--yyuyy"],
+  ["repo-golf", "service", "y--nnnyy"],
+  ["repo-hotel", "library", "y--yyxyy"],
+  ["repo-india", "service", "y--uuuuu"],
+  ["repo-juliet", "site", "y--yyxyx"],
+  ["repo-kilo", "service", "n--ynyyp"],
+  ["repo-lima", "service", "y--yyyyy"],
+];
+
+const LETTER = {
+  y: "present",
+  p: "stale",
+  n: "missing",
+  x: "not_applicable",
+  u: "unreadable",
+  "-": "not_defined",
+} as const;
+const EVIDENCE: Record<string, string> = {
+  present: "found and valid",
+  stale: "reusable workflow pinned to an old ref",
+  missing: "no file at the expected path",
+  unreadable: "the read was rate limited",
+};
+
+export function syntheticPractices(
+  scenario: PracticesScenario = "ok",
+  now: Date = new Date(),
+): PracticesResponse {
+  const generatedAt = now.toISOString();
+  if (scenario === "unavailable") {
+    return { kind: "unavailable", generatedAt, reason: "scanner_unavailable" };
+  }
+  if (scenario === "not_wired") return { kind: "not_wired", generatedAt, ticket: "SATL-35" };
+
+  const scannedAt = new Date(
+    now.getTime() -
+      (scenario === "stale"
+        ? 3 * 86_400_000
+        : scenario === "future"
+          ? -2 * 86_400_000
+          : 2 * 3_600_000),
+  ).toISOString();
+  const rows: PracticesRow[] = REPOS.map(([repo, kind, pattern]) => ({
+    repo,
+    kind,
+    cells: Object.fromEntries(
+      COLUMNS.map((c, i) => {
+        const state = LETTER[pattern[i] as keyof typeof LETTER];
+        return [c.id, { state, evidence: EVIDENCE[state] ?? "", observedAt: scannedAt }];
+      }),
+    ),
+  }));
+  const columns = COLUMNS.map((c) => {
+    const states = rows.map((r) => r.cells[c.id]!.state);
+    return {
+      ...c,
+      missingCells: states.filter((s) => s === "missing").length,
+      unreadableCells: states.filter((s) => s === "unreadable").length,
+    };
+  });
+  const defined = columns.filter((c) => c.state === "defined");
+  const states = (r: PracticesRow) => defined.map((c) => r.cells[c.id]!.state);
+  const covered = rows.filter((r) => {
+    const s = states(r);
+    return s.every((x) => x === "present" || x === "not_applicable") && s.includes("present");
+  });
+  const undetermined = rows.filter((r) => {
+    const s = states(r);
+    return s.includes("unreadable") && !s.includes("missing") && !s.includes("stale");
+  });
+  const worst = defined.reduce((a, c) => (c.missingCells > a.missingCells ? c : a), defined[0]!);
+  const unreadable = columns.reduce((n, c) => n + c.unreadableCells, 0);
+  const trend: CoverageTrend =
+    scenario === "short_history"
+      ? { kind: "not_enough_history", reason: "short_history", daysOfHistory: 9, daysNeeded: 30 }
+      : scenario === "no_baseline"
+        ? {
+            kind: "not_enough_history",
+            reason: "no_baseline_in_window",
+            daysOfHistory: 41,
+            daysNeeded: 30,
+          }
+        : {
+            kind: "value",
+            deltaPoints: 6.3,
+            from: { day: "2026-10-10", coveragePct: 61.5 },
+            to: { day: "2026-11-09", coveragePct: 67.8 },
+          };
+
+  return {
+    kind: "ok",
+    generatedAt,
+    scan: {
+      scannedAt,
+      status: unreadable > 0 ? "partial" : "ok",
+      reposTotal: rows.length,
+      reposUnreadable: rows.filter((r) => states(r).includes("unreadable")).length,
+      stale: scenario === "stale" || scenario === "future",
+      datedInFuture: scenario === "future",
+      latestRun: "ok",
+    },
+    columns,
+    rows,
+    kpis: {
+      fullyCovered: {
+        count: covered.length,
+        of: rows.length,
+        undetermined: undetermined.length,
+        excludedColumns: columns.filter((c) => c.state !== "defined").map((c) => c.column),
+      },
+      biggestGap:
+        worst.missingCells > 0
+          ? { kind: "gap", practice: worst.id, column: worst.column, repos: worst.missingCells }
+          : { kind: "none" },
+      staleCells: rows.reduce((n, r) => n + states(r).filter((s) => s === "stale").length, 0),
+      unreadableCells: unreadable,
+      coverageTrend: trend,
     },
   };
 }
