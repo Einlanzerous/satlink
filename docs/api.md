@@ -111,6 +111,12 @@ the target without that suffix. Joins are by exact string equality:
 | Traefik | the router name before `@` equals the target name (`alpha@docker` joins `alpha`); routers of one name combine (max p95, summed rate) |
 | ledger  | the matrix service name equals the service name (the prod target's name; the `dev` environment is its dev face)                      |
 
+Traefik subjects are the router name exactly as logged, `@provider` suffix included (`traefik-rollup`,
+docs/collectors/traefik.md), and only the exact name joins: a variant router of a service (a `-public` or
+`-auth` router) or a router that is no service is attributed to no row. Against a real access log 8 of 20
+routers matched a target and 12 matched none, 7 of them name variants of a service; an explicit alias
+table would attribute them and is a follow-up, not guessed from prefixes.
+
 A service present in one source and missing from another keeps its row; the missing sections are
 `unavailable` with `not_in_source` (no container, router or ledger entry), or `not_comparable` for a
 ledger service whose dev and prod are not both observed. A container, router or ledger service that
