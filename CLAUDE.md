@@ -27,6 +27,7 @@ is SATL-14, secrets fan-out SATL-15).
   `bun run --cwd server db:generate`. `test/lib/` is the unit tier (no
   database, no env); `test/integration/` is the integration tier (a database).
   `test/db-guard.ts` is preloaded by the integration script only.
+- `docs/collectors/postgres.md` — the Postgres connection-count sampler (SATL-23).
 - `server/src/collector/` — the collector runtime (SATL-18): `types.ts` (the `Collector`
   interface), `scheduler.ts` (interval, jitter, timeout, no overlap, injectable timers),
   `run.ts` (wraps a collector as a task; the never-zero guard), `maintenance.ts` (rollup and
@@ -42,6 +43,7 @@ is SATL-14, secrets fan-out SATL-15).
   `scan-all.ts` (one scan of `repos.json`, prints counts only; `GITHUB_TOKEN=... bun server/src/practices/scan-all.ts`).
   Persistence is SATL-35. Recorded GitHub responses for the reader tests are in
   `server/test/lib/fixtures/github/`, for the checks in `server/test/lib/fixtures/practices/` (`SOURCES.txt` says what is recorded and what is synthetic).
+- `server/src/collector/collectors/host/` — disk, memory, GPU and backup collectors (SATL-20) and `server/src/forecast.ts`; see `docs/collectors/host.md`.
 - `server/src/collector/collectors/traefik/` — the Traefik access-log rollup (SATL-21); `docs/collectors/traefik.md` is its contract.
 - `Dockerfile`, `.dockerignore` — the server image (multi-stage, Bun).
 - `client/` — `@satlink/client`. Vue 3 + Vite, Composition API. `src/styles/tokens.css`
@@ -49,6 +51,7 @@ is SATL-14, secrets fan-out SATL-15).
   tests are vitest + happy-dom (`bun run test:unit` runs them from the root).
 - `shared/` — `@satlink/shared`. Types and constants used by both sides; a
   change here is a two-consumer change.
+- `docs/collectors/ledger.md` — the delivery-ledger collector (SATL-22): samples, unavailable cases.
 - `docs/design.md` — architecture decisions so far. `docs/size-budget.md` — store size arithmetic and measurement.
 - `.github/workflows/` — `ci.yml` (`check`, `unit`, `integration`,
   `client-build`) and `release.yml` (release-please).

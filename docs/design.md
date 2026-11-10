@@ -179,6 +179,9 @@ turn an outage of the thing being watched into a healthy-looking flat line, the
 worst possible failure for a health dashboard. The UI renders the gap and its
 age, so stale reads as stale.
 
+A collector whose source can be partially visible has a second case: the Postgres sampler
+(`docs/collectors/postgres.md`) returns `unavailable` rather than store an undercount.
+
 ## Per-actor tokens
 
 Every caller that writes to Satlink authenticates with its own bearer token, one
@@ -277,3 +280,7 @@ Neither is `missing`, so the board never shows a gap nobody defined.
 
 The app shell and design tokens
 (SATL-14), secrets and runner onboarding (SATL-15), and the list of collectors.
+
+Collector docs live in `docs/collectors/` (the delivery ledger reader: `docs/collectors/ledger.md`).
+
+Host collectors (disk, memory, GPU, backup status) and the disk fill forecast: `docs/collectors/host.md`.
