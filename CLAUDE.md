@@ -133,7 +133,7 @@ docker build -t satlink .              # add --build-arg VERSION=x.y.z GIT_SHA=<
     `unreadable`, as are a redirect, an over-1-MiB body and a non-file at the path. `not_defined` and `not_implemented` are states of their own, not gaps. Every
     read has a deadline and bounded retries. A check adds to this: an endpoint that answers 404
     for a permission (the runners API) is `unreadable`, a portfolio source file that cannot be read
-    is `unreadable` for every repo, and a floating base-image tag outranks an unread file but
+    is `unreadable` for every repo, a base-image tag the check cannot decide (ubuntu:noble, a digest) is `unreadable` rather than judged, and a floating base-image tag outranks an unread file but
     anything else unread never reads as a pass. Scan output is aggregate counts only, never per-repo values.
 11. `release.yml` skips cleanly while `RELEASE_BOT_APP_ID` and
     `RELEASE_BOT_PRIVATE_KEY` are absent (Signet fans them out in SATL-15).
