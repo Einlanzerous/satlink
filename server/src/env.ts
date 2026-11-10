@@ -29,6 +29,13 @@ const Env = z.object({
       message: 'must not be the literal "undefined" or "null"',
     }),
   ),
+  // Optional, no default (SATL-19). A JSON array of {name, url|null} replacing the checked-in probe
+  // targets; unparseable means the probe collector reports `unavailable`, not a boot failure.
+  PROBE_TARGETS: blankAsUnset(z.string()),
+  // Optional, no default (SATL-19): the Docker Engine API, a socket path or the http URL of a
+  // GET-only proxy. Unset means the Docker collector reports `unavailable`.
+  DOCKER_API_BASE: blankAsUnset(z.string()),
+
   // Host collectors (SATL-20). Paths are as the process sees them: inside the container a
   // mount that is not bound in would statfs the container filesystem, so these must name
   // bound paths (docs/collectors/host.md).

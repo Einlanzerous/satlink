@@ -116,6 +116,8 @@ because of five rules, each enforced in code and tested:
   are, rather than reading `max_value` off a p95 series. Size figures and what they
   mean for the budget: `docs/size-budget.md`.
 
+The probe and Docker-state collectors (SATL-19) are described in `docs/collectors/probe-docker.md`.
+
 ## The collector runtime (SATL-18)
 
 `server/src/collector/`. A `Collector` is `{ name, intervalMs, timeoutMs, collect(ctx) }` and
