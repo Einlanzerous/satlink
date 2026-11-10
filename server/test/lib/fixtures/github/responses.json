@@ -1,0 +1,99 @@
+{
+  "_comment": "Responses captured 2026-11-10 with gh api / curl from api.github.com; headers trimmed to the ones the reader looks at, repo body trimmed to three fields. Entries marked synthetic could not be provoked safely and follow GitHub docs.",
+  "file_present": {
+    "source": "recorded",
+    "status": 200,
+    "headers": {
+      "content-type": "application/vnd.github.raw+json; charset=utf-8",
+      "x-ratelimit-remaining": "4799"
+    },
+    "body": "{\n  \"$schema\": \"https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json\",\n  \"release-type\": \"simple\",\n  \"packages\": {\n    \".\": {}\n  },\n  \"changelog-sections\": [\n    { \"type\": \"feat\", \"section\": \"Features\" },\n    { \"type\": \"fix\", \"section\": \"Bug Fixes\" },\n    { \"type\": \"perf\", \"section\": \"Performance Improvements\" },\n    { \"type\": \"refactor\", \"section\": \"Code Refactoring\" },\n    { \"type\": \"chore\", \"section\": \"Maintenance\" },\n    { \"type\": \"polish\", \"section\": \"Polish\" },\n    { \"type\": \"revert\", \"section\": \"Reverts\" },\n    { \"type\": \"docs\", \"section\": \"Documentation\", \"hidden\": true },\n    { \"type\": \"style\", \"section\": \"Styles\", \"hidden\": true },\n    { \"type\": \"test\", \"section\": \"Tests\", \"hidden\": true },\n    { \"type\": \"build\", \"section\": \"Build System\", \"hidden\": true },\n    { \"type\": \"ci\", \"section\": \"Continuous Integration\", \"hidden\": true }\n  ]\n}"
+  },
+  "file_not_found": {
+    "source": "recorded",
+    "status": 404,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ratelimit-remaining": "4798"
+    },
+    "body": {
+      "message": "Not Found",
+      "documentation_url": "https://docs.github.com/rest/repos/contents#get-repository-content",
+      "status": "404"
+    }
+  },
+  "repo_visible": {
+    "source": "recorded",
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ratelimit-remaining": "4797"
+    },
+    "body": {
+      "archived": false,
+      "default_branch": "main",
+      "full_name": "Einlanzerous/satlink"
+    }
+  },
+  "repo_not_visible": {
+    "source": "recorded: unauthenticated request for a private repo, the same 404 a token without read scope gets",
+    "status": 404,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ratelimit-remaining": "59"
+    },
+    "body": {
+      "message": "Not Found",
+      "documentation_url": "https://docs.github.com/rest/repos/repos#get-a-repository",
+      "status": "404"
+    }
+  },
+  "bad_credentials": {
+    "source": "recorded",
+    "status": 401,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "message": "Bad credentials",
+      "documentation_url": "https://docs.github.com/rest",
+      "status": "401"
+    }
+  },
+  "rate_limited": {
+    "source": "synthetic, per docs.github.com/rest/using-the-rest-api/rate-limits-for-the-rest-api",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ratelimit-remaining": "0",
+      "x-ratelimit-reset": "1794291104"
+    },
+    "body": {
+      "message": "API rate limit exceeded for user ID 1.",
+      "documentation_url": "https://docs.github.com/rest/overview/rate-limits-for-the-rest-api",
+      "status": "403"
+    }
+  },
+  "forbidden": {
+    "source": "synthetic",
+    "status": 403,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-ratelimit-remaining": "4000"
+    },
+    "body": {
+      "message": "Resource not accessible by personal access token",
+      "status": "403"
+    }
+  },
+  "server_error": {
+    "source": "synthetic",
+    "status": 502,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": {
+      "message": "Server Error"
+    }
+  }
+}

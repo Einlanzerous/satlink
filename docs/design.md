@@ -74,6 +74,32 @@ constraints with subqueries; indexes on populated tables `CONCURRENTLY` (which a
 drizzle migration cannot hold, since drizzle wraps it in a transaction, so such
 indexes need their own non-transactional file, added when the first one is).
 
+## Practices scanner core
+
+The practices board (SATL-6) scores each repo against eight practices read from its default
+branch. `server/src/practices/` holds the parts every check shares.
+
+**Repo list.** Derived, not typed: every compose service whose image is under
+`ghcr.io/einlanzerous/` names its repo by the first path segment (`estate-asr` is aliased to
+`chronicle`, as in the construct-server wiki generator), plus a short extras list for repos with
+no image in compose (construct-server, signet, satlink, portfolio). Worktrees, rewrite backups,
+archives and one-off branches that sit in ~/projects are not repos (name patterns in
+`repo-scope.ts`). The derivation is a script that also confirms each repo exists and is not
+archived; its output, with the evidence per repo, is checked in as `repos.json`. Kind is
+`service` for compose-derived repos and set by hand for extras.
+
+**Fail closed.** GitHub returns 404 both for a missing file and for a private repo the token
+cannot see, so a 404 is only `missing` once `GET /repos/{owner}/{repo}` has shown the repo
+visible with the same token. Anything else that stops a read (network error, timeout, 5xx, rate
+limit, 401, 403) is `unreadable`, and so is a check that throws. This is the collectors'
+"absence is a value" rule applied to cells. Retries cover network, 5xx and rate limits only,
+inside a per-read deadline; a rate limit that resets after the deadline is not waited out. The
+reader takes a token minted for the scanner alone.
+
+**Undecided practices.** Plan and Dispatch have no check until SATL-33 is decided and report
+`not_defined`; a defined practice whose check is not written yet reports `not_implemented`.
+Neither is `missing`, so the board never shows a gap nobody defined.
+
 ## Not decided yet
 
 The app shell and design tokens
