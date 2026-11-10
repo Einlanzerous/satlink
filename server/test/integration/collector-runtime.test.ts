@@ -19,7 +19,7 @@ import { rollupRange } from "../../src/store/rollup";
 import { latestRuns, recordRun, type RunRecord } from "../../src/store/runs";
 import { insertSamples, type SampleInput } from "../../src/store/samples";
 import { clock } from "../../src/store/types";
-import { noOverview, noPractices } from "../support";
+import { noOverview, noServices, noPractices } from "../support";
 import { fakeTimers } from "../fake-timers";
 
 const url = process.env.DATABASE_URL_TEST!;
@@ -184,6 +184,7 @@ describe("the /api surface and /healthz over real run history", () => {
       probeDatabase: database.ping,
       collectors: status,
       overview: noOverview,
+      services: noServices,
       practices: noPractices,
       apiToken: token,
     });

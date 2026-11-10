@@ -19,8 +19,8 @@ const DISK_HISTORY_DAYS = 120;
 export const TRAFFIC_WINDOW_MS = HOUR_MS;
 
 // postgres-js hands a raw query's timestamps back as text; epoch milliseconds are unambiguous.
-const iso = (d: Date) => d.toISOString();
-const list = (xs: readonly string[]) =>
+export const iso = (d: Date) => d.toISOString();
+export const list = (xs: readonly string[]) =>
   sql.join(
     xs.map((x) => sql`${x}`),
     sql`, `,
@@ -40,7 +40,12 @@ const LATEST_METRICS = [
   HOST_METRIC.backupLastSuccessEpochS,
 ];
 
-async function readLatest(db: Db, from: Date): Promise<Latest> {
+/** `subjects` narrows the read to those series' owners (the drill-down); omitted reads every subject. */
+export async function readLatest(
+  db: Db,
+  from: Date,
+  subjects?: readonly string[],
+): Promise<Latest> {
   const rows = await db.execute<{
     subject: string;
     metric: string;
@@ -51,6 +56,7 @@ async function readLatest(db: Db, from: Date): Promise<Latest> {
     SELECT DISTINCT ON (subject, metric) subject, metric, (extract(epoch FROM ts) * 1000)::float8 AS ts_ms, value, labels
     FROM samples
     WHERE ts >= ${iso(from)}::timestamptz AND metric IN (${list(LATEST_METRICS)})
+      ${subjects ? sql`AND subject IN (${list(subjects)})` : sql``}
     ORDER BY subject, metric, ts DESC
   `);
   return new Map(
@@ -74,7 +80,12 @@ async function readProbeHistory(db: Db, from: Date) {
  * Per router and metric, the requests / worst p95 over the hour of data that ends at the
  * series' own newest sample (so a stopped collector's last hour is still shown, with its age).
  */
-async function readTraffic(db: Db, from: Date): Promise<TrafficRow[]> {
+export async function readTraffic(
+  db: Db,
+  from: Date,
+  /** Router names (before the `@`) to keep; omitted keeps every router. */
+  routers?: readonly string[],
+): Promise<TrafficRow[]> {
   const rows = await db.execute<{
     subject: string;
     metric: string;
@@ -87,6 +98,7 @@ async function readTraffic(db: Db, from: Date): Promise<TrafficRow[]> {
       SELECT subject, metric, max(ts) AS last FROM samples
       WHERE ts >= ${iso(from)}::timestamptz
         AND metric IN (${list([METRIC.requests, METRIC.latencyP95Ms])})
+        ${routers ? sql`AND split_part(subject, '@', 1) IN (${list(routers)})` : sql``}
       GROUP BY subject, metric
     )
     SELECT s.subject, s.metric, count(*)::int AS n, max(s.value) AS max, sum(s.value) AS sum,
@@ -105,7 +117,7 @@ async function readTraffic(db: Db, from: Date): Promise<TrafficRow[]> {
  * same timestamp, so reading exactly that timestamp cannot mix services from two runs or keep a
  * service the matrix has since dropped.
  */
-async function readLedger(db: Db, from: Date): Promise<Snapshot["ledger"]> {
+export async function readLedger(db: Db, from: Date): Promise<Snapshot["ledger"]> {
   const [newest] = await db.execute<{ ts_ms: number | null }>(sql`
     SELECT (extract(epoch FROM max(ts)) * 1000)::float8 AS ts_ms FROM samples
     WHERE subject = 'ledger' AND metric = ${LEDGER_METRIC.services} AND ts >= ${iso(from)}::timestamptz

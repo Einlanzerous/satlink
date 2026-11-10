@@ -1,0 +1,181 @@
+import {
+  type DevChip,
+  type EnvBlock,
+  type Reading,
+  type StatusReading,
+  type Unavailable,
+} from "@satlink/shared";
+import { METRICS as LEDGER_METRIC } from "../collector/collectors/ledger/matrix.js";
+import { STALE_AFTER_INTERVALS } from "../collector/status.js";
+import { METRIC } from "../store/types.js";
+import { noSamples, provenance, type Gate } from "./gate.js";
+import { routerName, stateOfCode } from "./shape.js";
+import type { LatestSample, Snapshot, TrafficRow } from "./types.js";
+
+// Readings of one service that both the Overview and the Service drill-down show. They live here
+// so the two pages cannot disagree about what a probe sample, a router's last hour or a ledger row
+// means. Pure: a gate, the stored rows and a clock in, a reading out.
+
+type Open = Extract<Gate, { open: true }>;
+
+export const unrecognised = (g: Open): Unavailable => noSamples(g, "unrecognised_value");
+
+/** The probe's newest state of one target. `unprobed` is a state, never healthy. */
+export function statusReading(
+  probe: Gate,
+  smp: LatestSample | undefined,
+  now: Date,
+): StatusReading {
+  if (!probe.open) return probe.reading;
+  if (!smp) return noSamples(probe);
+  const state = stateOfCode(smp.value);
+  if (!state) return unrecognised(probe);
+  const prov = provenance(probe, smp.ts, now);
+  if (state === "unprobed") return { kind: "unprobed", ...prov };
+  const cause = smp.labels?.cause;
+  return {
+    kind: "value",
+    ...prov,
+    value: { state, cause: typeof cause === "string" ? cause : null },
+  };
+}
+
+/** Version and sha exactly as the service sent them on its newest probe: nothing is repaired. */
+export function identityReading(
+  probe: Gate,
+  smp: LatestSample | undefined,
+  now: Date,
+): EnvBlock["identity"] {
+  if (!probe.open) return probe.reading;
+  if (!smp) return noSamples(probe);
+  return {
+    kind: "value",
+    ...provenance(probe, smp.ts, now),
+    value: {
+      version: typeof smp.labels?.version === "string" ? smp.labels.version : null,
+      sha: typeof smp.labels?.sha === "string" ? smp.labels.sha : null,
+    },
+  };
+}
+
+/** One Docker sample of a container; a container with no such sample is `not_in_source`. */
+export function dockerReading<T>(
+  docker: Gate,
+  smp: LatestSample | undefined,
+  now: Date,
+  map: (v: number, ts: Date) => T,
+): Reading<T> {
+  if (!docker.open) return docker.reading;
+  if (!smp) return noSamples(docker, "not_in_source");
+  return { kind: "value", ...provenance(docker, smp.ts, now), value: map(smp.value, smp.ts) };
+}
+
+/**
+ * The current p95 and request rate of one target from its routers' last hour of data. A router
+ * that is gone or renamed keeps its last hour for up to a day. While any router of the service is
+ * current, a silent one must not add its old rate or p95 into a reading that says fresh; when none
+ * is current, all are kept and the reading is stale from the newest.
+ */
+export function trafficReadings(
+  traefik: Gate,
+  traffic: readonly TrafficRow[],
+  target: string,
+  now: Date,
+): { p95: EnvBlock["p95"]; requestRate: EnvBlock["requestRate"] } {
+  if (!traefik.open) return { p95: traefik.reading, requestRate: traefik.reading };
+  const rows = traffic.filter((r) => routerName(r.subject) === target);
+  if (rows.length === 0) {
+    const none = noSamples(traefik, "not_in_source");
+    return { p95: none, requestRate: none };
+  }
+  const bound = STALE_AFTER_INTERVALS * traefik.intervalMs;
+  const current = (metric: string) => {
+    const all = rows.filter((r) => r.metric === metric);
+    const live = all.filter((r) => now.getTime() - r.last.getTime() <= bound);
+    return live.length > 0 ? live : all;
+  };
+  const newest = (rs: TrafficRow[]) => new Date(Math.max(...rs.map((r) => r.last.getTime())));
+  const p95 = current(METRIC.latencyP95Ms);
+  const requests = current(METRIC.requests);
+  return {
+    p95:
+      p95.length === 0
+        ? noSamples(traefik)
+        : {
+            kind: "value",
+            ...provenance(traefik, newest(p95), now),
+            // The worst minute of the hour: percentiles do not compose, so no hourly p95 is claimed.
+            value: {
+              ms: Math.max(...p95.map((r) => r.max)),
+              windowMinutes: Math.max(...p95.map((r) => r.n)),
+            },
+          },
+    requestRate:
+      requests.length === 0
+        ? noSamples(traefik)
+        : {
+            kind: "value",
+            ...provenance(traefik, newest(requests), now),
+            value: {
+              // `requests` is written for every minute of a known router, zeros included, so
+              // the mean over the samples is per minute covered.
+              perMinute: requests.reduce((a, r) => a + r.sum / r.n, 0),
+              windowMinutes: Math.max(...requests.map((r) => r.n)),
+            },
+          },
+  };
+}
+
+/** What the newest ledger run says, indexed for the joins. */
+export interface LedgerIndex {
+  services: Set<string>;
+  ahead: Map<string, number>;
+  aheadSince: Map<string, number>;
+  devVersion: Map<string, string | null>;
+}
+
+export function indexLedger(ledger: Snapshot["ledger"]): LedgerIndex {
+  const idx: LedgerIndex = {
+    services: new Set(),
+    ahead: new Map(),
+    aheadSince: new Map(),
+    devVersion: new Map(),
+  };
+  for (const r of ledger?.rows ?? []) {
+    const service =
+      typeof r.labels?.service === "string" ? r.labels.service : r.subject.split(":")[0]!;
+    if (r.metric === LEDGER_METRIC.state) {
+      idx.services.add(service);
+      if (r.labels?.env === "dev") {
+        idx.devVersion.set(service, typeof r.labels.version === "string" ? r.labels.version : null);
+      }
+    } else if (r.metric === LEDGER_METRIC.releasesAhead) idx.ahead.set(r.subject, r.value);
+    else if (r.metric === LEDGER_METRIC.aheadSinceTs) idx.aheadSince.set(r.subject, r.value);
+  }
+  return idx;
+}
+
+/** Switchyard's drift of one service: how far dev is ahead, or why that cannot be said. */
+export function devChipReading(
+  ledger: Gate,
+  run: Snapshot["ledger"],
+  idx: LedgerIndex,
+  service: string,
+  now: Date,
+): Reading<DevChip> {
+  if (!ledger.open) return ledger.reading;
+  if (!run) return noSamples(ledger);
+  if (!idx.services.has(service)) return noSamples(ledger, "not_in_source");
+  const n = idx.ahead.get(service);
+  if (n === undefined) return noSamples(ledger, "not_comparable");
+  const since = idx.aheadSince.get(service);
+  return {
+    kind: "value",
+    ...provenance(ledger, run.ts, now),
+    value: {
+      releasesAhead: n,
+      devVersion: idx.devVersion.get(service) ?? null,
+      aheadSince: since === undefined ? null : new Date(since * 1000).toISOString(),
+    },
+  };
+}

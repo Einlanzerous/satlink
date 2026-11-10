@@ -4,6 +4,7 @@ import type {
   CollectorSummary,
 } from "../src/collector/status";
 import type { OverviewSource } from "../src/overview/index";
+import type { ServiceSource } from "../src/services/index";
 import type { PracticesSource } from "../src/practices/index";
 
 export const EMPTY_SUMMARY: CollectorSummary = {
@@ -58,6 +59,15 @@ export function collectorStatus(
     lastSkippedAt: null,
   };
 }
+
+/** A service source for tests that are not about the drill-down: it knows nothing and must never be read. */
+export const noServices: ServiceSource = {
+  known: () => false,
+  cache: { size: () => 0, limit: 0 },
+  get: async () => {
+    throw new Error("services not under test");
+  },
+};
 
 /** A practices source for tests that are not about practices: it must never be reached. */
 export const noPractices: PracticesSource = async () => {
