@@ -42,6 +42,12 @@ describe("repo scoping", () => {
     expect(s[4]).toMatchObject({ image: null, built: true });
   });
 
+  test("fails loudly instead of yielding zero services", () => {
+    expect(() => readComposeServices("name: x\n")).toThrow("no compose services");
+    expect(() => readComposeServices("services: {}\n")).toThrow("trailing content");
+    expect(() => deriveRepos("services:\nvolumes:\n", [])).toThrow("no compose services");
+  });
+
   test("maps first-party images to repos and ignores third-party ones", () => {
     expect(repoForImage("ghcr.io/einlanzerous/switchyard/mcp")).toBe("switchyard");
     expect(repoForImage("ghcr.io/einlanzerous/estate-asr")).toBe("chronicle");

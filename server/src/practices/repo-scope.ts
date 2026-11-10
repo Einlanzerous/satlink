@@ -64,12 +64,17 @@ export interface ComposeService {
 }
 
 // A line scan rather than a YAML parse: the file is ours, the three keys we need
-// sit at fixed indents, and a parser would be the only new dependency.
+// sit at fixed indents, and a parser would be the only new dependency. YAML
+// anchors, merge keys and multi-line `image:` values are not supported, so the
+// scan throws rather than quietly yielding too few services.
 export function readComposeServices(compose: string): ComposeService[] {
   const out: ComposeService[] = [];
   let inServices = false;
   let current: ComposeService | null = null;
   for (const line of compose.split("\n")) {
+    if (/^services:/.test(line) && !/^services:\s*$/.test(line)) {
+      throw new Error("compose `services:` has trailing content this scan cannot read");
+    }
     if (/^\S/.test(line)) {
       inServices = /^services:\s*$/.test(line);
       current = null;
@@ -87,6 +92,7 @@ export function readComposeServices(compose: string): ComposeService[] {
     if (image) current.image = image[1]!.replace(/[:@].*$/, "").replace(/^["']|["']$/g, "");
     if (/^ {4}build:/.test(line)) current.built = true;
   }
+  if (out.length === 0) throw new Error("no compose services found; is this the right file?");
   return out;
 }
 

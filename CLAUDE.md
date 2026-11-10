@@ -116,7 +116,7 @@ docker build -t satlink .              # add --build-arg VERSION=x.y.z GIT_SHA=<
 10. **Unreadable is never missing.** A practices cell is `missing` only after a 404 from a repo
     the token was first shown to see (GitHub answers 404 for a repo it hides, so a bare 404
     proves nothing). Network errors, 5xx, rate limits, 401/403 and a throwing check are
-    `unreadable`. `not_defined` and `not_implemented` are states of their own, not gaps. Every
+    `unreadable`, as are a redirect, an over-1-MiB body and a non-file at the path. `not_defined` and `not_implemented` are states of their own, not gaps. Every
     read has a deadline and bounded retries.
 11. `release.yml` skips cleanly while `RELEASE_BOT_APP_ID` and
     `RELEASE_BOT_PRIVATE_KEY` are absent (Signet fans them out in SATL-15).

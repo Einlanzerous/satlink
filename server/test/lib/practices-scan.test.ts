@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { GithubReader } from "../../src/practices/github.js";
 import { PRACTICE_IDS, PRACTICES } from "../../src/practices/registry.js";
 import type { RepoEntry } from "../../src/practices/repo-scope.js";
-import { scanCell, type CheckFn } from "../../src/practices/scan";
+import { countsByState, scanCell, type CheckFn } from "../../src/practices/scan";
 
 const reader: GithubReader = {
   readFile: async () => ({ state: "unreadable", evidence: "stub" }),
@@ -79,6 +79,27 @@ describe("scanCell", () => {
     };
     const r = await scanCell(service, byId("pr"), { reader, checks });
     expect(r.state).toBe("unreadable");
-    expect(r.evidence).toContain("boom");
+    expect(r.evidence).not.toContain("boom");
+  });
+});
+
+describe("countsByState", () => {
+  test("keeps not_defined and not_implemented out of missing", () => {
+    const counts = countsByState([
+      { state: "missing" },
+      { state: "not_defined" },
+      { state: "not_defined" },
+      { state: "not_implemented" },
+      { state: "unreadable" },
+    ]);
+    expect(counts).toEqual({
+      present: 0,
+      stale: 0,
+      missing: 1,
+      not_applicable: 0,
+      unreadable: 1,
+      not_defined: 2,
+      not_implemented: 1,
+    });
   });
 });

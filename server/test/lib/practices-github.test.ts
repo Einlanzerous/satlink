@@ -98,6 +98,57 @@ describe("github reader: file reads", () => {
   });
 });
 
+describe("github reader: what is at the path", () => {
+  test.each(["directory", "symlink", "submodule"] as const)(
+    "a %s where a file is expected is unreadable, not present and not missing",
+    async (name) => {
+      const { reader } = harness(() => respond(rec(name)));
+      const r = await reader.readFile("satlink", "docs");
+      expect(r.state).toBe("unreadable");
+      expect(r.evidence).toContain(`expected a file, found ${name === "directory" ? "dir" : name}`);
+    },
+  );
+
+  test("a body over 1 MiB is unreadable, by declared length and by streamed size", async () => {
+    const big = "x".repeat(1024 * 1024 + 1);
+    const declared = harness(
+      () => new Response("{}", { status: 200, headers: { "content-length": String(big.length) } }),
+    );
+    expect((await declared.reader.readFile("satlink", "a.json")).evidence).toContain("1 MiB");
+    const streamed = harness(() => new Response(big, { status: 200 }));
+    const r = await streamed.reader.readFile("satlink", "a.json");
+    expect(r.state).toBe("unreadable");
+    expect(r.evidence).toContain("1 MiB");
+    expect(streamed.urls).toHaveLength(1);
+  });
+
+  test.each([301, 302, 307, 308])("a %d is unreadable and never followed", async (status) => {
+    const { reader, urls } = harness(
+      () => new Response(null, { status, headers: { location: "https://elsewhere.invalid/" } }),
+    );
+    const r = await reader.readFile("satlink", "a.json");
+    expect(r.state).toBe("unreadable");
+    expect(r.evidence).toContain("renamed or transferred");
+    expect(urls).toHaveLength(1);
+  });
+
+  test("a 403 with quota left says it cannot tell permission from a secondary limit", async () => {
+    const { reader } = harness(() => respond(rec("forbidden")));
+    expect((await reader.readFile("satlink", "a.json")).evidence).toContain("secondary rate limit");
+  });
+
+  test("a failed visibility check is not cached for later cells of the same repo", async () => {
+    let visibilityCalls = 0;
+    const { reader } = harness((url) => {
+      if (url.includes("/contents/")) return respond(rec("file_not_found"));
+      visibilityCalls++;
+      return visibilityCalls <= 3 ? respond(rec("server_error")) : respond(rec("repo_visible"));
+    });
+    expect((await reader.readFile("satlink", "a.json")).state).toBe("unreadable");
+    expect((await reader.readFile("satlink", "b.json")).state).toBe("missing");
+  });
+});
+
 describe("github reader: rate limits, 5xx, network", () => {
   test("403 rate limit waits for the reset, then succeeds", async () => {
     const { reader, sleeps } = harness((_url, call) =>

@@ -31,6 +31,41 @@ export interface GithubReaderOptions {
 
 type Attempt = { ok: true; res: Response; text: string } | { ok: false; why: string };
 
+// A contents response for a file up to 1 MiB, base64-wrapped, fits well inside
+// this; anything bigger is not a config file we should be buffering.
+const MAX_BODY_BYTES = 1024 * 1024;
+
+// Reads at most MAX_BODY_BYTES, so a hostile or mistaken path cannot make the
+// scanner buffer an unbounded body. Returns null when over the cap.
+async function readCapped(res: Response): Promise<string | null> {
+  const declared = Number(res.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+    await res.body?.cancel();
+    return null;
+  }
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_BODY_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
+interface ContentsEntry {
+  type?: string;
+  encoding?: string;
+  content?: string;
+}
+
 const API = "https://api.github.com";
 const BACKOFF_BASE_MS = 500;
 
@@ -59,9 +94,12 @@ export function createGithubReader(options: GithubReaderOptions): GithubReader {
             Authorization: `Bearer ${options.token}`,
             "X-GitHub-Api-Version": "2022-11-28",
           },
+          // Never follow a redirect: the next hop would be sent this token.
+          redirect: "manual",
           signal: AbortSignal.timeout(Math.min(attemptTimeoutMs, remaining)),
         });
-        const text = await res.text();
+        const text = await readCapped(res);
+        if (text === null) return { ok: false, why: "response over the 1 MiB cap" };
         const limited = rateLimitWaitMs(res, now());
         if (limited !== null) {
           why = `rate limited (${res.status})`;
@@ -95,6 +133,11 @@ export function createGithubReader(options: GithubReaderOptions): GithubReader {
         },
       );
       visibility.set(repo, known);
+      // An unknown answer is a failed question, not a fact: do not let one bad
+      // first call decide every later cell of this repo.
+      void known.then((v) => {
+        if (v.startsWith("unknown")) visibility.delete(repo);
+      });
     }
     return known;
   }
@@ -106,12 +149,12 @@ export function createGithubReader(options: GithubReaderOptions): GithubReader {
       const encoded = path.split("/").map(encodeURIComponent).join("/");
       const r = await get(
         `/repos/${GITHUB_OWNER}/${repo}/contents/${encoded}`,
-        "application/vnd.github.raw+json",
+        "application/vnd.github.object+json",
         deadline,
       );
       if (!r.ok) return { state: "unreadable", evidence: `${where}: ${r.why}` };
       const { status } = r.res;
-      if (status === 200) return { state: "present", content: r.text, evidence: `${where}: 200` };
+      if (status === 200) return readEntry(where, r.text);
       if (status === 404) {
         const seen = await repoVisible(repo, deadline);
         if (seen === "visible") {
@@ -129,8 +172,18 @@ export function createGithubReader(options: GithubReaderOptions): GithubReader {
         return { state: "unreadable", evidence: `${where}: 404, repo visibility ${seen}` };
       }
       if (status === 401) return { state: "unreadable", evidence: `${where}: 401, token rejected` };
-      if (status === 403)
-        return { state: "unreadable", evidence: `${where}: 403, token not permitted` };
+      if (status === 403) {
+        return {
+          state: "unreadable",
+          evidence: `${where}: 403, cannot tell a missing permission from a secondary rate limit`,
+        };
+      }
+      if ([301, 302, 307, 308].includes(status)) {
+        return {
+          state: "unreadable",
+          evidence: `${where}: ${status}, redirected; renamed or transferred`,
+        };
+      }
       return { state: "unreadable", evidence: `${where}: unexpected status ${status}` };
     },
   };
@@ -145,4 +198,30 @@ function rateLimitWaitMs(res: Response, nowMs: number): number | null {
   if (retryAfter && Number.isFinite(Number(retryAfter))) return Number(retryAfter) * 1000;
   const reset = Number(res.headers.get("x-ratelimit-reset"));
   return Number.isFinite(reset) && reset > 0 ? Math.max(0, reset * 1000 - nowMs) : BACKOFF_BASE_MS;
+}
+
+// The object media type says what is at the path. Only a file is present: a
+// directory, symlink or submodule where a file is expected is a misconfigured
+// repo, which is neither a present file nor an absent one, so it is unreadable.
+function readEntry(where: string, text: string): FileRead {
+  let entry: ContentsEntry;
+  try {
+    entry = JSON.parse(text) as ContentsEntry;
+  } catch {
+    return { state: "unreadable", evidence: `${where}: 200 but the body was not JSON` };
+  }
+  if (entry.type !== "file") {
+    return {
+      state: "unreadable",
+      evidence: `${where}: expected a file, found ${String(entry.type ?? "a non-file")}`,
+    };
+  }
+  if (entry.encoding !== "base64" || typeof entry.content !== "string") {
+    return {
+      state: "unreadable",
+      evidence: `${where}: file content not returned (too large for the contents API?)`,
+    };
+  }
+  const content = Buffer.from(entry.content, "base64").toString("utf8");
+  return { state: "present", content, evidence: `${where}: 200` };
 }

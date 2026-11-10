@@ -94,7 +94,10 @@ visible with the same token. Anything else that stops a read (network error, tim
 limit, 401, 403) is `unreadable`, and so is a check that throws. This is the collectors'
 "absence is a value" rule applied to cells. Retries cover network, 5xx and rate limits only,
 inside a per-read deadline; a rate limit that resets after the deadline is not waited out. The
-reader takes a token minted for the scanner alone.
+reader takes a token minted for the scanner alone, never follows a redirect (the next hop would
+receive it), caps a response at 1 MiB, and treats a directory, symlink or submodule where a file is
+expected as `unreadable`: a misconfiguration is neither a present file nor an absent one. A failed
+visibility check is not cached, so one bad call cannot decide a repo's other cells.
 
 **Undecided practices.** Plan and Dispatch have no check until SATL-33 is decided and report
 `not_defined`; a defined practice whose check is not written yet reports `not_implemented`.
