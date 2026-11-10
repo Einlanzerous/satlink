@@ -20,12 +20,17 @@ export const HOST_METRIC = {
  * the absence of a sample, not a code.
  */
 export const BACKUP_RESULT = {
-  /** Has succeeded and no consecutive misses since. */
+  /** Has succeeded, no consecutive misses, and no attempt newer than the last success. */
   ok: 1,
   /** consecutive_misses > 0: the latest nights failed or were skipped. */
   missed: 2,
-  /** Attempted, never succeeded, no miss counted yet (a first run in flight or killed). */
-  attemptedNoSuccess: 3,
+  /**
+   * The latest attempt is not a success and no miss is counted: never succeeded yet, or
+   * last_attempt_at is newer than last_success_at. That is what a run killed before it
+   * recorded its miss leaves, and also a run in progress, which reads this way until it
+   * finishes.
+   */
+  attemptNotSucceeded: 3,
   /** The destination is configured but no attempt has ever been recorded. */
   neverRun: 4,
 } as const;

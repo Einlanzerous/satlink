@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { BACKUP_RESULT, HOST_METRIC } from "@satlink/shared";
 import {
   createBackupCollector,
@@ -101,7 +103,7 @@ describe("gpu", () => {
   const base = { rocmSmiBin: "rocm-smi", apertureUrl: undefined, now };
   test("rocm-smi fixture parses to per-card bytes", () => {
     expect(parseRocmSmi(fx("rocm-smi-vram.json"))).toEqual({
-      readings: [{ subject: "host:gpu:card0", used: 4294967296, total: 17163091968 }],
+      readings: [{ subject: "host:gpu", used: 4294967296, total: 17163091968 }],
     });
   });
   test("rocm-smi garbage is unreadable", () => {
@@ -138,7 +140,7 @@ describe("gpu", () => {
     }).collect(ctx);
     expect(called).toBe(false);
     expect(r).toMatchObject({
-      samples: [{ subject: "host:gpu:card0", metric: HOST_METRIC.gpuMemUsedBytes }, {}],
+      samples: [{ subject: "host:gpu", metric: HOST_METRIC.gpuMemUsedBytes }, {}],
     });
   });
   test("missing rocm-smi falls back to Aperture with a GET of the resources path", async () => {
@@ -201,7 +203,14 @@ describe("backup", () => {
       BACKUP_RESULT.missed,
     );
     expect(of({ last_attempt_at: t, last_success_at: null, consecutive_misses: 0 })).toBe(
-      BACKUP_RESULT.attemptedNoSuccess,
+      BACKUP_RESULT.attemptNotSucceeded,
+    );
+    // A killed or in-flight run: attempt newer than the last success, no miss recorded.
+    expect(
+      of({ last_attempt_at: "2026-01-11T03:00:00Z", last_success_at: t, consecutive_misses: 0 }),
+    ).toBe(BACKUP_RESULT.attemptNotSucceeded);
+    expect(of({ last_attempt_at: t, last_success_at: t, consecutive_misses: 0 })).toBe(
+      BACKUP_RESULT.ok,
     );
     expect(of({ last_attempt_at: null, last_success_at: null, consecutive_misses: 0 })).toBe(
       BACKUP_RESULT.neverRun,
@@ -284,5 +293,31 @@ describe("registration", () => {
       HOST_BACKUP_STATE_PATH: "/definitely/not/here.json",
     }).at(-1)!;
     expect(await c.collect(ctx)).toHaveProperty("unavailable");
+  });
+});
+
+describe("gpu series identity and hung child", () => {
+  const card = (t: string) => `{"VRAM Total Memory (B)":"${t}","VRAM Total Used Memory (B)":"1"}`;
+  test("rocm-smi and Aperture write the same subject for the first card; later cards are suffixed", () => {
+    const rocm = parseRocmSmi(`{"card0":${card("100")},"card1":${card("50")}}`);
+    expect(rocm).toMatchObject({
+      readings: [{ subject: "host:gpu" }, { subject: "host:gpu:card1" }],
+    });
+    const aperture = parseApertureResources(JSON.parse(fx("aperture-resources.json")));
+    expect((aperture as { readings: { subject: string }[] }).readings[0]!.subject).toBe("host:gpu");
+  });
+  test("an aborted rocm-smi that ignores SIGTERM is killed, not left running", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "rocm-"));
+    const bin = join(dir, "rocm-smi");
+    writeFileSync(bin, "#!/bin/sh\ntrap '' TERM\nwhile :; do :; done\n", { mode: 0o755 });
+    const ac = new AbortController();
+    setTimeout(() => ac.abort(), 200);
+    const started = Date.now();
+    const r = await createGpuCollector({ rocmSmiBin: bin, apertureUrl: undefined, now }).collect({
+      signal: ac.signal,
+    });
+    rmSync(dir, { recursive: true });
+    expect(r).toHaveProperty("unavailable");
+    expect(Date.now() - started).toBeLessThan(3000);
   });
 });

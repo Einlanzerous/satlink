@@ -5,7 +5,7 @@ import type { SampleInput } from "../../../store/samples.js";
 import type { Collector } from "../../types.js";
 
 export interface GpuReading {
-  /** `host:gpu:<card>` from rocm-smi; `host:gpu` from Aperture, which does not name cards. */
+  /** `host:gpu` for card0 from either source, `host:gpu:cardN` for N > 0 (see parseRocmSmi). */
   subject: string;
   used: number;
   total: number;
@@ -18,7 +18,9 @@ const BYTES = /^\d+$/;
  * `rocm-smi --showmeminfo vram --json`: `{"card0": {"VRAM Total Memory (B)": "<bytes>",
  * "VRAM Total Used Memory (B)": "<bytes>"}}`. Values are decimal strings. Only `cardN`
  * keys are read (newer builds add a `system` key); a card missing either field is skipped
- * and, if none is left, the whole read is unreadable rather than zero.
+ * and, if none is left, the whole read is unreadable rather than zero. card0 is the subject
+ * `host:gpu`, the one Aperture (which shells out to rocm-smi) also writes, so a fallback
+ * continues the same series instead of starting a second; other cards are `host:gpu:cardN`.
  */
 export function parseRocmSmi(stdout: string): GpuParse {
   let doc: unknown;
@@ -40,7 +42,7 @@ export function parseRocmSmi(stdout: string): GpuParse {
     const t = Number(total);
     const u = Number(used);
     if (t === 0 || u > t) continue;
-    readings.push({ subject: `host:gpu:${key}`, used: u, total: t });
+    readings.push({ subject: key === "card0" ? "host:gpu" : `host:gpu:${key}`, used: u, total: t });
   }
   if (readings.length === 0) return { unreadable: "rocm-smi reported no card with VRAM figures" };
   return { readings };
@@ -80,7 +82,7 @@ const defaultRunRocmSmi =
       execFile(
         bin,
         ["--showmeminfo", "vram", "--json"],
-        { timeout: SOURCE_TIMEOUT_MS, signal, maxBuffer: 1 << 20 },
+        { timeout: SOURCE_TIMEOUT_MS, killSignal: "SIGKILL", signal, maxBuffer: 1 << 20 },
         (err, stdout) => (err ? reject(err) : resolve(stdout)),
       );
     });

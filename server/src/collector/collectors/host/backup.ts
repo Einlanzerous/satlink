@@ -53,8 +53,14 @@ export function parseBackupState(text: string): BackupParse {
     }
     let result: BackupResult;
     if ((misses as number) > 0) result = BACKUP_RESULT.missed;
-    else if (success !== null) result = BACKUP_RESULT.ok;
-    else if (attempt !== null) result = BACKUP_RESULT.attemptedNoSuccess;
+    // backup-nightly.sh: a run killed between writing last_success_at and recording its
+    // miss leaves last_attempt_at newer than last_success_at and nothing else to read.
+    else if (success !== null) {
+      result =
+        attempt !== null && attempt > success
+          ? BACKUP_RESULT.attemptNotSucceeded
+          : BACKUP_RESULT.ok;
+    } else if (attempt !== null) result = BACKUP_RESULT.attemptNotSucceeded;
     else result = BACKUP_RESULT.neverRun;
     out.push({ name, lastSuccessEpochS: success, result });
   }

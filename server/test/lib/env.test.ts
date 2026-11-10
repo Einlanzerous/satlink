@@ -18,6 +18,17 @@ describe("parseEnv", () => {
     expect(env.GIT_SHA).toBeUndefined();
   });
 
+  test("the host collector vars default, and the Aperture URL stays unset", () => {
+    const env = parseEnv({ DATABASE_URL: URL, HOST_DISK_MOUNTS: "", HOST_ROCM_SMI_BIN: " " });
+    expect(env.HOST_DISK_MOUNTS).toEqual(["/mnt/ssd_storage", "/data", "/"]);
+    expect(env.HOST_ROCM_SMI_BIN).toBe("rocm-smi");
+    expect(env.HOST_BACKUP_STATE_PATH).toBe("/var/lib/construct-backup/state.json");
+    expect(env.HOST_APERTURE_URL).toBeUndefined();
+    expect(
+      parseEnv({ DATABASE_URL: URL, HOST_APERTURE_URL: " " }).HOST_APERTURE_URL,
+    ).toBeUndefined();
+  });
+
   test("real values are kept", () => {
     const env = parseEnv({ DATABASE_URL: URL, PORT: "8080", VERSION: "1.2.3", GIT_SHA: "a" });
     expect(env).toMatchObject({ PORT: 8080, VERSION: "1.2.3", GIT_SHA: "a" });
