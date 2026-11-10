@@ -1,6 +1,6 @@
 # Satlink design: decisions so far
 
-Status: skeleton (SATL-12, SATL-13). These are the decisions the repo is built around.
+Status: skeleton plus the store (SATL-12, SATL-13, SATL-17). These are the decisions the repo is built around.
 Each says what was decided and why; later tickets refine, and a change to one
 belongs in the PR that makes it, in this file.
 
@@ -28,6 +28,40 @@ window, and raw rows can be pruned on a schedule without losing the trend.
 Hourly is the grain because the collectors run at minute granularity at most and
 the questions the dashboard answers ("what changed since yesterday") are not
 finer than that.
+
+### The store's shape
+
+Three tables (`server/src/schema.ts`, functions in `server/src/store/`):
+
+- `samples (subject, metric, ts, value, labels)`: narrow, append-only. `(subject, metric)`
+  is one series; `labels` describes a sample and is not part of the key. The primary
+  key `(subject, metric, ts)` serves "latest and range of a series" and makes a
+  retried write a no-op. A BRIN index on `ts` serves the time-only scans of rollup
+  and retention. `value` is CHECKed finite, and `insertSamples` rejects NaN and
+  Infinity before any write.
+- `collector_runs`: one row per run (`ok`, `unavailable`, `error`), trimmed to the
+  latest 500 per collector. Not-ok carries a reason; `unavailable` carries zero
+  samples (both CHECKs).
+- `hourly_rollups`: one row per series per UTC hour, unique on
+  `(subject, metric, hour_start)`, kept forever.
+
+**What an hourly rollup of latency means.** Percentiles do not compose: no function
+of sixty per-minute p95s is the hour's p95, so there is no hourly p50 or p95 column
+and none is faked. Every series gets `n, min, max, sum` (mean is `sum / n`). From
+those, a `latency_p95_ms` series reads as its worst minute's p95 (`max_value`), and
+`latency_p50_ms` additionally gets `weighted_sum` and `weight_sum`: the minute p50s
+weighted by that minute's `requests` sample, so a quiet minute does not count like a
+busy one (`weighted_sum / weight_sum`, null when there are no request counts). The
+metric names are the contract with the Traefik collector (SATL-21), listed in
+`store/types.ts`. A collector with a different kind of weighted value adds one entry
+to `WEIGHTED_BY`.
+
+**Retention.** `applyRetention` deletes raw samples older than 30 days (the cutoff
+floored to a UTC hour) only for a series-hour whose rollup row exists and whose `n`
+equals the raw rows still there; a late sample that landed after the rollup keeps its
+hour raw until `rollupHour` is re-run. Whoever schedules it (SATL-18) must roll each
+finished hour up before retention can reach it, and re-roll an hour after a backfill.
+Size figures and what they mean for the budget: `docs/size-budget.md`.
 
 ## Collectors never write zero when a source is unreadable
 
@@ -77,5 +111,4 @@ indexes need their own non-transactional file, added when the first one is).
 ## Not decided yet
 
 The app shell and design tokens
-(SATL-14), secrets and runner onboarding (SATL-15), the schema, and the list of
-collectors.
+(SATL-14), secrets and runner onboarding (SATL-15), and the list of collectors.

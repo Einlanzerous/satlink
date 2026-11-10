@@ -1,0 +1,25 @@
+import type { Database } from "../db";
+
+/** What store functions take: the drizzle handle from `createDatabase`. */
+export type Db = Database["db"];
+
+/**
+ * Metric names the rollup knows about. Collectors must emit these exact names for
+ * latency: the Traefik collector (SATL-21) writes per-router, per-minute samples.
+ */
+export const METRIC = {
+  requests: "requests",
+  latencyP50Ms: "latency_p50_ms",
+  latencyP95Ms: "latency_p95_ms",
+} as const;
+
+/**
+ * Metrics whose hourly mean must be weighted, and the metric supplying the weight.
+ * An unweighted mean of per-minute medians lets a 3am minute with two requests count
+ * as much as a noon minute with two thousand.
+ */
+export const WEIGHTED_BY: Readonly<Record<string, string>> = {
+  [METRIC.latencyP50Ms]: METRIC.requests,
+};
+
+export const HOUR_MS = 3_600_000;
