@@ -1,6 +1,7 @@
 import type { Env } from "../env";
 import type { Db } from "../store/types";
 import { createLedgerCollector } from "./collectors/ledger";
+import { createPostgresCollector } from "./collectors/postgres/index";
 import type { Collector } from "./types";
 
 export interface CollectorDeps {
@@ -19,5 +20,8 @@ export interface CollectorDeps {
  * gap shows on the dashboard instead of the collector silently not existing.
  */
 export function buildCollectors(deps: CollectorDeps): Collector[] {
-  return [createLedgerCollector({ env: deps.env })];
+  return [
+    createPostgresCollector({ url: deps.env.PG_MONITOR_URL }),
+    createLedgerCollector({ env: deps.env }),
+  ];
 }
