@@ -31,7 +31,12 @@ export type Gate =
  * source) and nothing it wrote earlier is shown as current. A collector that is not registered
  * is `not_wired`, which is a different statement from a registered one that cannot read.
  */
-export function gateFor(statuses: ReadonlyMap<string, CollectorStatus>, name: string): Gate {
+export function gateFor(
+  statuses: ReadonlyMap<string, CollectorStatus>,
+  name: string,
+  /** The newest good sample this collector wrote, so a failing run can say how old the last good one is. */
+  lastGood: Date | null = null,
+): Gate {
   const status = statuses.get(name);
   if (!status) {
     return {
@@ -45,7 +50,16 @@ export function gateFor(statuses: ReadonlyMap<string, CollectorStatus>, name: st
   }
   const closed = (reason: Unavailable["reason"], asOf: string | null): Gate => ({
     open: false,
-    reading: { kind: "unavailable", source: name, reason, asOf, stale: status.stale },
+    reading: {
+      kind: "unavailable",
+      source: name,
+      reason,
+      asOf,
+      stale: status.stale,
+      ...(lastGood && (reason === "collector_unavailable" || reason === "collector_error")
+        ? { lastGoodAt: lastGood.toISOString() }
+        : {}),
+    },
   });
   if (!status.lastRun) return closed("collector_not_run", null);
   if (status.lastRun.status === "unavailable") {

@@ -6,7 +6,12 @@ import type { OverviewSource } from "../overview/index.js";
 // /api in app.ts, not here, so a new route cannot forget it.
 export function mountOverview(app: Hono, overview: OverviewSource): void {
   app.get("/api/overview", async (c) => {
-    const raw = c.req.query("env") ?? "prod";
+    // One `env`, spelled exactly: a repeated or bracketed one (`env[]`) is ambiguous, not a default.
+    const params = new URL(c.req.url).searchParams;
+    const given = params.getAll("env");
+    const bracketed = [...params.keys()].some((k) => k.startsWith("env["));
+    if (given.length > 1 || bracketed) return c.json({ error: "env must be given once" }, 400);
+    const raw = given[0] ?? "prod";
     const env = OVERVIEW_ENVS.find((e) => e === raw);
     if (!env) return c.json({ error: "env must be prod, dev or both" }, 400);
     try {

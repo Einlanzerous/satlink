@@ -60,6 +60,12 @@ export interface Unavailable {
   reason: UnavailableReason;
   /** When this was observed (a failing run's end), or null when there is no such moment. */
   asOf: string | null;
+  /**
+   * Only on a failing run (`collector_unavailable`, `collector_error`): the sample time of the newest
+   * good sample the collector wrote, so a client can say "last good 12 min ago" without being handed
+   * a value. Absent when there is none in the read window.
+   */
+  lastGoodAt?: string;
   stale: boolean;
 }
 
@@ -137,11 +143,25 @@ export interface StatusCounts {
   noData: number;
   /** healthy + unhealthy + unreachable: the "M" of "N of M probed healthy". */
   probed: number;
+  /** Of the services counted above (not `noData`), how many read from a stale sample or collector. */
+  stale: number;
 }
 
+/**
+ * The banner's tone, derived here so the board does not invent it from counts. Never `ok` while a
+ * probed service is unhealthy or unreachable, a service has no data, or the data is stale.
+ * Rule (docs/api.md): `down` if any service is unreachable; else `degraded` if any is unhealthy;
+ * else `unknown` if nothing is probed, any counted service is stale or any has no data; else `ok`.
+ * `unprobed` services alone do not change it: they are in the text.
+ */
+export type BannerSeverity = "ok" | "degraded" | "down" | "unknown";
+
 export interface Banner {
+  severity: BannerSeverity;
+  /** The service the headline refers to: the first unreachable, else unhealthy one (by name). Absent for `ok` and `unknown`. */
+  worst?: { service: string; env: "prod" | "dev"; state: "unreachable" | "unhealthy" };
   counts: StatusCounts;
-  /** "N of M probed healthy, K unprobed" (with ", J with no data" when J > 0). */
+  /** "N of M probed healthy, K unprobed", plus ", J with no data" and ", S stale" when J or S > 0. */
   text: string;
 }
 

@@ -5,6 +5,7 @@ import {
   PROBE_METRIC,
   TRAFFIC_COVERAGE,
   type Banner,
+  type BannerSeverity,
   type BoxCard,
   type DevChip,
   type EnvBlock,
@@ -23,6 +24,7 @@ import {
 import { forecastDiskFull } from "../forecast.js";
 import { summarizeAhead, type AheadInput } from "../ledger.js";
 import { METRICS as LEDGER_METRIC } from "../collector/collectors/ledger/matrix.js";
+import { STALE_AFTER_INTERVALS } from "../collector/status.js";
 import { METRIC } from "../store/types.js";
 import { COLLECTOR, gateFor, noSamples, provenance, type Gate } from "./gate.js";
 import {
@@ -50,7 +52,31 @@ const unrecognised = (g: Open): Unavailable => noSamples(g, "unrecognised_value"
  * already done, so the known-answer tests drive it with hand-built snapshots.
  */
 export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
-  const probe = gateFor(s.statuses, COLLECTOR.probe);
+  // A failing collector hides what it wrote earlier, but says how old the last good sample is.
+  const lastGoodOf = (name: string): Date | null => {
+    const newestOf = (match: (r: { subject: string; metric: string }) => boolean) => {
+      let best: Date | null = null;
+      for (const r of s.latest.values())
+        if (match(r) && (best === null || r.ts > best)) best = r.ts;
+      return best;
+    };
+    if (name === COLLECTOR.probe) return newestOf((r) => r.metric === PROBE_METRIC.state);
+    if (name === COLLECTOR.docker) {
+      return newestOf((r) => (Object.values(DOCKER_METRIC) as string[]).includes(r.metric));
+    }
+    if (name === COLLECTOR.ledger) return s.ledger?.ts ?? null;
+    if (name === COLLECTOR.traefik) {
+      return s.traffic.reduce<Date | null>((b, r) => (b === null || r.last > b ? r.last : b), null);
+    }
+    if (name === COLLECTOR.memory) return newestOf((r) => r.subject === "host:memory");
+    if (name === COLLECTOR.gpu) return newestOf((r) => r.subject.startsWith("host:gpu"));
+    if (name === COLLECTOR.backup) return newestOf((r) => r.subject.startsWith("backup:"));
+    const mount = s.mounts.find((m) => COLLECTOR.disk(m) === name);
+    return mount === undefined ? null : newestOf((r) => r.subject === `host:${mount}`);
+  };
+  const gate = (name: string) => gateFor(s.statuses, name, lastGoodOf(name));
+
+  const probe = gate(COLLECTOR.probe);
   const nowHour = hourOf(s.now);
 
   const sample = (subject: string, metric: string): LatestSample | undefined =>
@@ -107,18 +133,31 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
     unprobed: 0,
     noData: 0,
     probed: 0,
+    stale: 0,
   };
+  let worst: { target: string; state: "unreachable" | "unhealthy" } | null = null;
   let newest: Date | null = null;
   let anyStale = false;
   for (const t of selected) {
     const st = statusOf(t);
-    if (st.kind === "value") counts[st.value.state] += 1;
-    else if (st.kind === "unprobed") counts.unprobed += 1;
+    if (st.kind === "value") {
+      counts[st.value.state] += 1;
+      const bad = st.value.state;
+      if (bad !== "healthy") {
+        // Unreachable outranks unhealthy; names break ties so the headline is stable.
+        const better =
+          worst === null ||
+          (bad === "unreachable" && worst.state === "unhealthy") ||
+          (bad === worst.state && t.localeCompare(worst.target) < 0);
+        if (better) worst = { target: t, state: bad };
+      }
+    } else if (st.kind === "unprobed") counts.unprobed += 1;
     else {
       counts.noData += 1;
       continue;
     }
     anyStale ||= st.stale;
+    if (st.stale) counts.stale += 1;
     const at = new Date(st.asOf);
     if (newest === null || at > newest) newest = at;
   }
@@ -154,8 +193,26 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
     };
     const text =
       `${counts.healthy} of ${counts.probed} probed healthy, ${counts.unprobed} unprobed` +
-      (counts.noData > 0 ? `, ${counts.noData} with no data` : "");
-    banner = { kind: "value", ...prov, value: { counts, text } };
+      (counts.noData > 0 ? `, ${counts.noData} with no data` : "") +
+      (counts.stale > 0 ? `, ${counts.stale} stale` : "");
+    const severity: BannerSeverity =
+      counts.unreachable > 0
+        ? "down"
+        : counts.unhealthy > 0
+          ? "degraded"
+          : counts.probed === 0 || counts.stale > 0 || counts.noData > 0 || prov.stale
+            ? "unknown"
+            : "ok";
+    const headline = worst && {
+      service: splitTarget(worst.target).service,
+      env: splitTarget(worst.target).env,
+      state: worst.state,
+    };
+    banner = {
+      kind: "value",
+      ...prov,
+      value: { severity, ...(headline ? { worst: headline } : {}), counts, text },
+    };
     servicesHealthy = {
       kind: "value",
       ...prov,
@@ -164,7 +221,7 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
   }
 
   // --- ledger: dev chip and the dev-ahead KPI ------------------------------------------------
-  const ledger = gateFor(s.statuses, COLLECTOR.ledger);
+  const ledger = gate(COLLECTOR.ledger);
   const ledgerServices = new Set<string>();
   const ahead = new Map<string, number>();
   const aheadSince = new Map<string, number>();
@@ -219,8 +276,8 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
   };
 
   // --- per-service blocks --------------------------------------------------------------------
-  const docker = gateFor(s.statuses, COLLECTOR.docker);
-  const traefik = gateFor(s.statuses, COLLECTOR.traefik);
+  const docker = gate(COLLECTOR.docker);
+  const traefik = gate(COLLECTOR.traefik);
 
   const dockerReading = <T>(target: string, metric: string, map: (v: number) => T): Reading<T> => {
     if (!docker.open) return docker.reading;
@@ -231,8 +288,20 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
 
   const trafficOf = (target: string) => {
     const rows = s.traffic.filter((r) => routerName(r.subject) === target);
-    const of = (metric: string) => rows.filter((r) => r.metric === metric);
-    return { any: rows.length > 0, p95: of(METRIC.latencyP95Ms), requests: of(METRIC.requests) };
+    // A router that is gone or renamed keeps its last hour for up to a day. While any router of the
+    // service is current, a silent one must not add its old rate or p95 into a reading that says
+    // fresh; when none is current, all are kept and the reading is stale from the newest.
+    const bound = traefik.open ? STALE_AFTER_INTERVALS * traefik.intervalMs : 0;
+    const current = (metric: string) => {
+      const all = rows.filter((r) => r.metric === metric);
+      const live = all.filter((r) => s.now.getTime() - r.last.getTime() <= bound);
+      return live.length > 0 ? live : all;
+    };
+    return {
+      any: rows.length > 0,
+      p95: current(METRIC.latencyP95Ms),
+      requests: current(METRIC.requests),
+    };
   };
   const latestOf = (rows: { last: Date }[]) =>
     new Date(Math.max(...rows.map((r) => r.last.getTime())));
@@ -331,7 +400,7 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
   };
 
   const disks: BoxCard["disks"] = s.mounts.map((mount) => {
-    const g = gateFor(s.statuses, COLLECTOR.disk(mount));
+    const g = gate(COLLECTOR.disk(mount));
     if (!g.open) return { mount, reading: g.reading };
     const p = pair(`host:${mount}`, HOST_METRIC.diskUsedBytes, HOST_METRIC.diskTotalBytes);
     if (!p) return { mount, reading: noSamples(g) };
@@ -352,7 +421,7 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
     };
   });
 
-  const memG = gateFor(s.statuses, COLLECTOR.memory);
+  const memG = gate(COLLECTOR.memory);
   const memP = memG.open
     ? pair("host:memory", HOST_METRIC.memUsedBytes, HOST_METRIC.memTotalBytes)
     : null;
@@ -366,7 +435,7 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
           value: { usedBytes: memP.used.value, totalBytes: memP.total.value },
         };
 
-  const gpuG = gateFor(s.statuses, COLLECTOR.gpu);
+  const gpuG = gate(COLLECTOR.gpu);
   let gpu: BoxCard["gpu"];
   if (!gpuG.open) gpu = gpuG.reading;
   else {
@@ -410,7 +479,7 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
           };
   }
 
-  const backupG = gateFor(s.statuses, COLLECTOR.backup);
+  const backupG = gate(COLLECTOR.backup);
   const resultName = new Map(
     Object.entries(BACKUP_RESULT).map(([name, code]) => [code as number, name]),
   );

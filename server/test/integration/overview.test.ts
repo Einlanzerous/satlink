@@ -5,7 +5,7 @@ import { createApp } from "../../src/app";
 import type { CollectorStatus } from "../../src/collector/status";
 import { createDatabase } from "../../src/db";
 import { runMigrations } from "../../src/lib/migrate";
-import { createOverview } from "../../src/overview/index";
+import { createOverview, OVERVIEW_CACHE_TTL_MS } from "../../src/overview/index";
 import { rollupHour } from "../../src/store/rollup";
 import { insertSamples, type SampleInput } from "../../src/store/samples";
 import { clock, DAY_MS, HOUR_MS } from "../../src/store/types";
@@ -142,18 +142,26 @@ const allOk: CollectorStatus[] = [
   collectorStatus("host-backup", { intervalMs: 300_000 }),
 ];
 
-function appFor(statuses: CollectorStatus[], token: string | null = TOKEN) {
+function appFor(
+  statuses: CollectorStatus[],
+  token: string | null = TOKEN,
+  targets: readonly string[] = TARGETS,
+) {
   const collectors = { ...noCollectors, list: async () => statuses };
   return createApp({
     identity: { version: "dev", sha: null },
     probeDatabase: async () => true,
     collectors,
-    overview: createOverview({ db, collectors, targets: TARGETS, mounts: MOUNTS }),
+    overview: createOverview({ db, collectors, targets, mounts: MOUNTS }),
     apiToken: token ?? undefined,
   });
 }
-const get = async (statuses: CollectorStatus[], query = "") => {
-  const res = await appFor(statuses).request(`/api/overview${query}`, {
+const get = async (
+  statuses: CollectorStatus[],
+  query = "",
+  targets: readonly string[] = TARGETS,
+) => {
+  const res = await appFor(statuses, TOKEN, targets).request(`/api/overview${query}`, {
     headers: { authorization: `Bearer ${TOKEN}` },
   });
   expect(res.status).toBe(200);
@@ -361,8 +369,9 @@ describe("known answers over seeded samples", () => {
     await seed();
     const zeros = zeroPaths(await get(allOk));
     // Each is a measurement: an hour with an unreachable minute (0 healthy of 1 probed), beta in
-    // sync with prod, beta's idle router, and alpha's docker restart count.
+    // sync with prod, beta's idle router, alpha's docker restart count and nothing stale.
     expect(zeros.sort()).toEqual([
+      "banner.value.counts.stale",
       "kpis.servicesHealthy.value.trend[7].healthy",
       "services[1].devChip.value.releasesAhead",
       "services[1].prod.requestRate.value.perMinute",
@@ -500,5 +509,203 @@ describe("the route sits behind the fail-closed gate", () => {
     });
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "overview unavailable" });
+  });
+});
+
+describe("a router that has gone quiet", () => {
+  const router = (name: string, at: Date, requests: number[], p95: number[]) =>
+    requests.flatMap((r, i) => [
+      s(name, "requests", new Date(at.getTime() - i * MIN), r),
+      s(name, "latency_p95_ms", new Date(at.getTime() - i * MIN), p95[i]!),
+    ]);
+
+  test("is left out of the sum while another router of the service is current", async () => {
+    await seed();
+    await insertSamples(db, [
+      ...router("alpha@fresh", ago(30_000), [30, 30], [40, 60]),
+      // gone 20 hours ago, busy then
+      ...router("alpha@gone", ago(20 * HOUR_MS), [100, 100, 100], [900, 900, 900]),
+    ]);
+    const p = (await get(allOk)).services.find((x) => x.name === "alpha")!.prod!;
+    // seed()'s own alpha router is 3 minutes old, past 2 x 60 s, so it is out of the sum too
+    expect(p.requestRate).toMatchObject({
+      kind: "value",
+      stale: false,
+      asOf: ago(30_000).toISOString(),
+      value: { perMinute: 30, windowMinutes: 2 },
+    });
+    expect(p.p95).toMatchObject({ kind: "value", stale: false, value: { ms: 60 } });
+  });
+
+  test("when no router is current the reading is stale, from the newest", async () => {
+    await seed();
+    await insertSamples(db, router("alpha@gone", ago(20 * HOUR_MS), [100, 100], [900, 900]));
+    const p = (await get(allOk)).services.find((x) => x.name === "alpha")!.prod!;
+    expect(p.requestRate).toMatchObject({
+      kind: "value",
+      stale: true,
+      asOf: ago(3 * MIN).toISOString(),
+      value: { perMinute: 15 + 100 },
+    });
+    expect(p.p95).toMatchObject({ stale: true, value: { ms: 900 } });
+  });
+});
+
+describe("the banner's severity, stale count and headline", () => {
+  const banner = async (targets: string[], statuses = allOk, query = "") => {
+    const r = await get(statuses, query, targets);
+    if (r.banner.kind !== "value") throw new Error("expected a value");
+    return r.banner.value;
+  };
+
+  test("down when a service is unreachable, with the worst service named", async () => {
+    await seed();
+    const b = await banner(TARGETS);
+    expect(b.severity).toBe("down");
+    expect(b.worst).toEqual({ service: "delta", env: "prod", state: "unreachable" });
+    expect(b.counts.stale).toBe(0);
+  });
+
+  test("degraded when one is unhealthy and none unreachable", async () => {
+    await seed();
+    const b = await banner(["alpha", "beta"]);
+    expect(b.severity).toBe("degraded");
+    expect(b.worst).toEqual({ service: "beta", env: "prod", state: "unhealthy" });
+  });
+
+  test("ok only when every service is probed, healthy and current; unprobed is only text", async () => {
+    await seed();
+    const b = await banner(["alpha", "gamma"]);
+    expect(b.severity).toBe("ok");
+    expect(b.worst).toBeUndefined();
+    expect(b.text).toBe("1 of 1 probed healthy, 1 unprobed");
+  });
+
+  test("unknown when a service has no data, when nothing is probed, and when the data is stale", async () => {
+    await seed();
+    expect((await banner(["alpha", "epsilon"])).severity).toBe("unknown");
+    expect((await banner(["gamma"])).severity).toBe("unknown");
+    const stale = await banner(
+      ["alpha"],
+      allOk.map((c) => (c.name === "probe" ? { ...c, stale: true } : c)),
+    );
+    expect(stale).toMatchObject({ severity: "unknown", counts: { healthy: 1, stale: 1 } });
+    expect(stale.text).toBe("1 of 1 probed healthy, 0 unprobed, 1 stale");
+  });
+
+  test("a stale sample still counts, is counted as stale, and a failure outranks it", async () => {
+    await seed();
+    clock.now = () => new Date(NOW.getTime() + 3 * MIN);
+    const down = await banner(TARGETS);
+    expect(down.counts).toMatchObject({ healthy: 1, unreachable: 1, stale: 4 });
+    expect(down.text).toContain(", 4 stale");
+    expect(down.severity).toBe("down");
+    expect((await banner(["alpha"])).severity).toBe("unknown");
+  });
+});
+
+describe("a failing collector says how old its last good sample is", () => {
+  test("lastGoodAt on a failing run, absent when there is nothing; history is not gated", async () => {
+    await seed();
+    const statuses = allOk.map((c) =>
+      c.name === "probe"
+        ? collectorStatus("probe", { run: "error" })
+        : c.name === "host-backup"
+          ? collectorStatus("host-backup", { run: "unavailable", intervalMs: 300_000 })
+          : c.name === "host-gpu"
+            ? collectorStatus("host-gpu", { run: "never" })
+            : c,
+    );
+    const r = await get(statuses);
+    expect(r.banner).toMatchObject({
+      kind: "unavailable",
+      reason: "collector_error",
+      lastGoodAt: ago(30_000).toISOString(),
+    });
+    expect(r.box.backup).toMatchObject({
+      reason: "collector_unavailable",
+      lastGoodAt: ago(MIN).toISOString(),
+    });
+    expect(r.box.gpu).not.toHaveProperty("lastGoodAt");
+    // the bar and the trend are history: the latest run does not gate them
+    const alpha = r.services.find((x) => x.name === "alpha")!.prod!;
+    expect(alpha.status.kind).toBe("unavailable");
+    expect(alpha.series24h.some((c) => c.kind === "value")).toBe(true);
+    await sql`truncate samples, hourly_rollups, collector_runs restart identity`;
+    const empty = await get([collectorStatus("probe", { run: "error" })]);
+    expect(empty.banner).not.toHaveProperty("lastGoodAt");
+  });
+});
+
+describe("one env, spelled once", () => {
+  test("a repeated or bracketed env is a 400, a single one is not", async () => {
+    const app = appFor(allOk);
+    const call = (q: string) =>
+      app.request(`/api/overview${q}`, { headers: { authorization: `Bearer ${TOKEN}` } });
+    expect((await call("?env=prod&env=dev")).status).toBe(400);
+    expect((await call("?env=prod&env=prod")).status).toBe(400);
+    expect((await call("?env[]=prod")).status).toBe(400);
+    expect((await call("?env=dev")).status).toBe(200);
+    expect((await call("")).status).toBe(200);
+  });
+});
+
+describe("one build serves concurrent requests", () => {
+  const counting = (fail?: () => boolean) => {
+    let builds = 0;
+    const collectors = {
+      ...noCollectors,
+      list: async () => {
+        builds += 1;
+        if (fail?.()) throw new Error("password authentication failed");
+        await new Promise((r) => setTimeout(r, 30));
+        return allOk;
+      },
+    };
+    return {
+      builds: () => builds,
+      overview: createOverview({ db, collectors, targets: TARGETS, mounts: MOUNTS }),
+    };
+  };
+
+  test("20 concurrent requests cause one build, then the TTL serves the same response", async () => {
+    await seed();
+    const c = counting();
+    const all = await Promise.all(Array.from({ length: 20 }, () => c.overview("prod")));
+    expect(c.builds()).toBe(1);
+    expect(new Set(all.map((r) => r.generatedAt)).size).toBe(1);
+    expect(await c.overview("prod")).toBe(all[0]!);
+    expect(c.builds()).toBe(1);
+    // another env is another build: the cache cannot answer across an env
+    expect((await c.overview("dev")).env).toBe("dev");
+    expect(c.builds()).toBe(2);
+  });
+
+  test("the TTL expires: the next request builds again, with an honest generatedAt", async () => {
+    await seed();
+    const c = counting();
+    const first = await c.overview("prod");
+    clock.now = () => new Date(NOW.getTime() + OVERVIEW_CACHE_TTL_MS - 1);
+    expect(await c.overview("prod")).toBe(first);
+    clock.now = () => new Date(NOW.getTime() + OVERVIEW_CACHE_TTL_MS);
+    const second = await c.overview("prod");
+    expect(c.builds()).toBe(2);
+    expect(second.generatedAt).toBe(new Date(NOW.getTime() + OVERVIEW_CACHE_TTL_MS).toISOString());
+    // a clock that moved backwards is not served a build from its future
+    clock.now = () => NOW;
+    await c.overview("prod");
+    expect(c.builds()).toBe(3);
+  });
+
+  test("a failed build is not cached, and every waiter of it fails", async () => {
+    await seed();
+    let failing = true;
+    const c = counting(() => failing);
+    const settled = await Promise.allSettled(Array.from({ length: 5 }, () => c.overview("prod")));
+    expect(settled.every((r) => r.status === "rejected")).toBe(true);
+    expect(c.builds()).toBe(1);
+    failing = false;
+    expect((await c.overview("prod")).env).toBe("prod");
+    expect(c.builds()).toBe(2);
   });
 });

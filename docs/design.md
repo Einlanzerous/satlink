@@ -184,7 +184,7 @@ and reports the class, never its reason text; an unregistered collector is `not_
 2x the collector interval from the run status, applied to the collector and to the sample. Rows are
 keyed by the probe target; the join keys and what a half-present service looks like are in
 `docs/api.md`. Each request is a handful of queries bounded by the BRIN index on `ts` (24 h window);
-there is no cache, because nothing here is expensive enough yet to justify a staleness of its own.
+concurrent requests per `env` share one in-flight build and a finished build is served for 10 s (a 6-million-row store made 50 parallel uncached requests take 8 s), never across an `env`, never a failure.
 
 ## Collectors never write zero when a source is unreadable
 

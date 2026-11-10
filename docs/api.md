@@ -10,9 +10,15 @@ Each registered collector's latest run and whether it is stale. See `docs/design
 
 ## `GET /api/overview?env=prod|dev|both` (SATL-28)
 
-The Overview board's one read. `env` defaults to `prod`; anything else is `400`. A store failure or a
+The Overview board's one read. `env` defaults to `prod`; anything else is `400`, and so is a repeated `env` or an `env[]`. A store failure or a
 read past 8 s is `503 {"error":"overview unavailable"}` with no cause. Types:
 `shared/src/overview.ts` (`OverviewResponse`), used by the server and the client.
+
+**Caching.** Concurrent requests for one `env` share one in-flight build, and a finished build is served
+again for 10 s (`OVERVIEW_CACHE_TTL_MS`); `generatedAt` is the build time, so a cached response says how
+old it is. The cache is keyed by `env` alone and sits behind the bearer gate (an unauthenticated request
+never reaches it). A failed or timed-out build is never cached; the queries cannot be cancelled, so the
+slot stays taken until they settle and a hung database costs one build per `env`, not one per request.
 
 ### The rule: no data is never a number
 
@@ -37,14 +43,26 @@ names every one.
 `no_samples` (collector fine, no sample in the last 24 h), `not_in_source` (collector fine, the
 source has nothing for this service), `not_comparable` (dev and prod not both observed),
 `unrecognised_value` (a stored code newer than this reader). A collector whose latest run failed
-reports `unavailable` for everything it feeds, even if it wrote samples earlier.
+reports `unavailable` for everything it feeds, even if it wrote samples earlier; on a failing run
+(`collector_unavailable`, `collector_error`) the reading carries `lastGoodAt`, the sample time of the
+newest good sample in the 24 h window (absent when there is none), so a client can say "last good 12
+min ago" without being handed a value. `series24h` and the trend are HISTORY: they are not gated by
+the latest run, so a row whose `status` is `unavailable` can still show its earlier cells.
 
 ### Sections
 
 - `banner`: counts of the services in `env` by probe state (`healthy`, `unhealthy`, `unreachable`,
   `unprobed`, `noData`, and `probed` = the first three) and `text`: "N of M probed healthy, K
-  unprobed" (plus ", J with no data" when J > 0). Unprobed is never counted healthy. `env=prod`
-  counts the prod targets, `dev` the `-dev` targets, `both` all.
+  unprobed" (plus ", J with no data" and ", S stale" when J or S > 0). Unprobed is never counted
+  healthy; a stale healthy sample still counts, and `counts.stale` says how many of the counted
+  services read from a stale sample or collector. `env=prod` counts the prod targets, `dev` the `-dev`
+  targets, `both` all. `severity` is derived here so the board does not invent a tone: `down` if any
+  service is unreachable; else `degraded` if any is unhealthy; else `unknown` if nothing is probed, any
+  counted service is stale or any has no data; else `ok`. So it is never `ok` while a probed service
+  fails, a service is unseen or the data is stale; unprobed services alone do not change it (they are
+  in the text). `worst` names the service the headline refers to (the first unreachable, else the
+  first unhealthy, by name) and is absent for `ok` and `unknown`. The design's incident link and
+  cause are `not_wired`.
 - `kpis`: `servicesHealthy` (the counts and a 10-point hourly trend: healthy of probed services that
   hour, taking the worst state of the hour per service; an hour with no probe is `unavailable`),
   `devAhead` (ledger `summarizeAhead`: services ahead, services comparable, age of the oldest
@@ -66,7 +84,10 @@ reports `unavailable` for everything it feeds, even if it wrote samples earlier.
 - **p95** is the worst per-minute p95 over the hour of data ending at the series' newest sample
   (percentiles do not compose, so no hourly p95 is claimed); **requestRate** is the mean `requests`
   per minute over the same hour. The window ends at the series' own newest sample, so a collector
-  that stopped still shows its last hour, `stale`. WebSocket upgrades are in neither (the collector
+  that stopped still shows its last hour, `stale`. A router of the service that is gone or renamed keeps
+  its last hour for up to a day: while any router of the service is current (newest sample within 2
+  collector intervals) only the current routers are summed (rate) or maxed (p95); when none is
+  current all are kept and the reading is stale, `asOf` the newest. WebSocket upgrades are in neither (the collector
   counts them separately). `coverage` is "Traefik-routed traffic only; LAN and tailnet hits are not
   counted. WebSocket upgrades are excluded."
 - **Disk forecast** is `forecastDiskFull` over a daily series built from hourly rollups (the day's

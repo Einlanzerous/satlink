@@ -174,4 +174,6 @@ docker build -t satlink .              # add --build-arg VERSION=x.y.z GIT_SHA=<
     `unprobed`, `not_wired` or `unavailable` (a fixed reason class, never a collector's own reason
     text). `unprobed` is never counted healthy; a collector whose latest run failed hides what it wrote
     earlier; a stale value is shown with its `asOf`. A numeric 0 in the response is a measurement, and a
-    test names each one. The route reads the store only and sits under `/api` (invariant 11).
+    test names each one. The route reads the store only and sits under `/api` (invariant 11). Builds are coalesced per `env`
+    and served for 10 s (`OVERVIEW_CACHE_TTL_MS`, `generatedAt` is the build time); the cache is behind
+    the auth gate, keyed by `env` alone, and a failed build is never cached.
