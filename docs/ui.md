@@ -10,7 +10,10 @@ other kind (`unprobed`, `not_wired`, `unavailable`) is drawn as itself.
   `error` is `unauthorized` (401), `server` (5xx), `network` or `invalid` (any other status, bad JSON,
   or a body `parse` refuses). `getOverview(env)` is one use of it. Base URL: `VITE_API_BASE`, default `/api`.
 - `src/composables/usePolled.ts`: polling (30 s), pause while the tab is hidden, last good data kept
-  when a refresh fails, the old key's data dropped when the key changes.
+  when a refresh fails; a key change drops the old data and aborts the old request, and an answer for
+  a superseded key (or after unmount) is dropped.
+- `src/api/overview-shape.ts`: the structural check on what the board reads; a body that fails it is
+  the "unreadable" state, never a half-drawn board.
 - `src/components/ReadingView.vue` with `src/lib/reading.ts`: one reading of any kind. The `value`
   slot draws a measurement; `describeReading` ends in a `never` check, so a new kind in the shared
   types does not compile until it is handled. `StatusChip`, `DayCells`, `MeterBar`, `TrendLine`,
@@ -48,6 +51,12 @@ SATLINK_API_URL=http://localhost:4015 SATLINK_DEV_API_TOKEN=<API_TOKEN> bun run 
 The Vite dev proxy forwards `/api` and adds `Authorization: Bearer` from `SATLINK_DEV_API_TOKEN`. That
 variable is read by the dev server process only (no `VITE_` prefix), so it is not in client code or
 the bundle. Without it, the board shows the Connect form.
+
+## `VITE_API_BASE`
+
+Default `/api` (same origin; in dev the Vite proxy forwards it). An absolute base must be `https://` or
+loopback (`localhost`, `127.0.0.1`, `[::1]`): the bearer token goes there, so any other `http://` base is
+refused with a visible "API address is not allowed" state and nothing is sent.
 
 ## Interim auth (SATL-16 is undecided)
 

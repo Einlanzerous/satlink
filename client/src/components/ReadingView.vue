@@ -1,7 +1,7 @@
 <script setup lang="ts" generic="T">
 import { computed } from "vue";
 import { formatTime } from "../lib/format";
-import { describeReading, type AnyReading } from "../lib/reading";
+import { describeReading, staleAsOf, type AnyReading } from "../lib/reading";
 import StatusChip from "./StatusChip.vue";
 
 // Draws one reading of any kind, honestly. The `value` slot draws a measurement; every other
@@ -13,8 +13,8 @@ defineSlots<{ value(props: { value: T }): unknown }>();
 const text = computed(() => describeReading(props.reading));
 // `unavailable` carries a null asOf when no run ended; a stale mark needs a moment to name.
 const staleAt = computed(() => {
-  const r = props.reading;
-  return r.kind !== "not_wired" && r.stale && r.asOf !== null ? formatTime(r.asOf) : null;
+  const asOf = staleAsOf(props.reading);
+  return asOf === null ? null : formatTime(asOf);
 });
 </script>
 
@@ -27,7 +27,7 @@ const staleAt = computed(() => {
       <StatusChip state="unprobed" :title="text.detail" />
       <span v-if="!compact" class="detail">{{ text.detail }}</span>
     </template>
-    <template v-else>
+    <template v-else-if="reading.kind === 'not_wired' || reading.kind === 'unavailable'">
       <span class="label" :title="compact ? text.detail : undefined">{{ text.label }}</span>
       <span v-if="reading.kind === 'not_wired'" class="ticket">{{ reading.ticket }}</span>
       <span v-if="!compact" class="detail">{{ text.detail }}</span>

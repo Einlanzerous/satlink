@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { OverviewKpis } from "@satlink/shared";
 import { formatDuration } from "../lib/format";
+import { trendPoints } from "../lib/reading";
 import KpiTile from "./KpiTile.vue";
 import ReadingView from "./ReadingView.vue";
 import TrendLine from "./TrendLine.vue";
@@ -20,7 +21,7 @@ defineProps<{ kpis: OverviewKpis }>();
             <TrendLine
               class="spark"
               label="Healthy services over the last 10 hours"
-              :points="value.trend.map((p) => (p.kind === 'value' ? p.healthy : null))"
+              :points="trendPoints(value.trend)"
             />
           </span>
         </template>

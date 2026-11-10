@@ -71,6 +71,27 @@ describe("getOverview", () => {
   });
 });
 
+describe("API base", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  test("a non-https, non-loopback absolute base is refused before anything is sent", async () => {
+    saveToken("secret-token");
+    for (const base of ["http://api.example.test/api", "//evil.example.test/api"]) {
+      vi.stubEnv("VITE_API_BASE", base);
+      expect(await getOverview("prod")).toEqual({ ok: false, error: "config" });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("https, loopback http and a relative base are allowed", async () => {
+    for (const base of ["https://api.example.test/api", "http://localhost:4015/api", "/api"]) {
+      vi.stubEnv("VITE_API_BASE", base);
+      reply(200, syntheticOverview("prod"));
+      expect((await getOverview("prod")).ok).toBe(true);
+    }
+  });
+});
+
 describe("token storage", () => {
   test("lives in sessionStorage only", () => {
     saveToken("secret-token");

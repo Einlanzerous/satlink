@@ -36,6 +36,13 @@ function showDevChip(block: EnvBlock, row: ServiceRow): boolean {
   );
 }
 
+// Restarts and uptime come from the same Docker source: when both are unavailable for the same
+// reason, one reading says it once instead of two tall blocks.
+function sharedGap(block: EnvBlock): EnvBlock["restarts"] | null {
+  const { restarts: r, startedAt: s } = block;
+  return r.kind === "unavailable" && s.kind === "unavailable" && r.reason === s.reason ? r : null;
+}
+
 function uptime(startedAt: string): string {
   return formatDuration((Date.parse(props.generatedAt) - Date.parse(startedAt)) / 1000);
 }
@@ -47,7 +54,8 @@ function uptime(startedAt: string): string {
       Bars: last 24 h, one cell per hour; a dashed cell is an hour with no probe, never a good one.
     </p>
     <p v-if="lines.length === 0" class="empty">No services are registered yet.</p>
-    <div v-else class="scroll">
+    <p v-else class="hint">Scroll the table sideways for more columns.</p>
+    <div v-if="lines.length > 0" class="scroll">
       <table>
         <thead>
           <tr>
@@ -115,16 +123,19 @@ function uptime(startedAt: string): string {
               <span class="cov" :title="block.coverage">Traefik-routed only</span>
             </td>
             <td>
-              <ReadingView :reading="block.restarts">
-                <template #value="{ value }">
-                  <span class="mono">{{ value }} restarts</span>
-                </template>
-              </ReadingView>
-              <ReadingView :reading="block.startedAt">
-                <template #value="{ value }">
-                  <span class="muted">up {{ uptime(value) }}</span>
-                </template>
-              </ReadingView>
+              <ReadingView v-if="sharedGap(block) !== null" :reading="block.restarts" />
+              <template v-else>
+                <ReadingView :reading="block.restarts">
+                  <template #value="{ value }">
+                    <span class="mono">{{ value }} restarts</span>
+                  </template>
+                </ReadingView>
+                <ReadingView :reading="block.startedAt">
+                  <template #value="{ value }">
+                    <span class="muted">up {{ uptime(value) }}</span>
+                  </template>
+                </ReadingView>
+              </template>
             </td>
             <td><DayCells :cells="block.series24h" /></td>
           </tr>
@@ -158,8 +169,31 @@ function uptime(startedAt: string): string {
   padding: 12px 0;
 }
 
+/* Scroll shadows: an edge fades in on the side that has more to scroll to. */
 .scroll {
   overflow-x: auto;
+  background:
+    linear-gradient(to right, var(--surface) 30%, transparent) left center / 28px 100% no-repeat
+      local,
+    linear-gradient(to left, var(--surface) 30%, transparent) right center / 28px 100% no-repeat
+      local,
+    radial-gradient(farthest-side at 0 50%, rgb(0 0 0 / 0.25), transparent) left center / 12px 100%
+      no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgb(0 0 0 / 0.25), transparent) right center / 12px
+      100% no-repeat scroll;
+}
+
+.hint {
+  display: none;
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+@media (max-width: 900px) {
+  .hint {
+    display: block;
+  }
 }
 
 table {

@@ -1,19 +1,36 @@
 import type { OverviewEnv, OverviewResponse } from "@satlink/shared";
+import { isOverview } from "./overview-shape";
 import { clearToken, getToken } from "./token";
 
 /**
  * Why a read produced no data. A caller renders the class, never a raw error or a half-parsed
  * body: `unauthorized` (401), `server` (5xx), `network` (no answer, or too slow) and `invalid`
- * (an answer that is not the contract: another status, bad JSON, or the wrong shape).
+ * (an answer that is not the contract: another status, bad JSON, or the wrong shape), and
+ * `config` (the API base is one the bearer token must not be sent to).
  */
-export type ApiError = "unauthorized" | "server" | "network" | "invalid";
+export type ApiError = "unauthorized" | "server" | "network" | "invalid" | "config";
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: ApiError };
 
 const TIMEOUT_MS = 10_000;
 
-function baseUrl(): string {
-  const base: unknown = import.meta.env.VITE_API_BASE;
-  return typeof base === "string" && base !== "" ? base.replace(/\/+$/, "") : "/api";
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * The API base, or null when it is one the bearer must not go to: an absolute http:// address
+ * that is not loopback would send the token in the clear. A relative base is same-origin, and
+ * always allowed; so is https anywhere.
+ */
+export function resolveBase(): string | null {
+  const raw: unknown = import.meta.env.VITE_API_BASE;
+  const base = typeof raw === "string" && raw !== "" ? raw.replace(/\/+$/, "") : "/api";
+  let url: URL;
+  try {
+    url = new URL(base, window.location.origin);
+  } catch {
+    return null;
+  }
+  if (url.protocol === "https:" || LOOPBACK.has(url.hostname)) return base;
+  return base.startsWith("/") && url.origin === window.location.origin ? base : null;
 }
 
 /**
@@ -25,7 +42,10 @@ export async function apiGet<T>(
   path: string,
   parse: (body: unknown) => T | null,
   query: Record<string, string> = {},
+  signal?: AbortSignal,
 ): Promise<ApiResult<T>> {
+  const base = resolveBase();
+  if (base === null) return { ok: false, error: "config" };
   const qs = new URLSearchParams(query).toString();
   const headers: Record<string, string> = { Accept: "application/json" };
   const token = getToken();
@@ -33,10 +53,13 @@ export async function apiGet<T>(
 
   let response: Response;
   try {
-    response = await fetch(`${baseUrl()}${path}${qs === "" ? "" : `?${qs}`}`, {
+    response = await fetch(`${base}${path}${qs === "" ? "" : `?${qs}`}`, {
       headers,
       cache: "no-store",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal:
+        signal === undefined
+          ? AbortSignal.timeout(TIMEOUT_MS)
+          : AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
     });
   } catch {
     return { ok: false, error: "network" };
@@ -60,20 +83,9 @@ export async function apiGet<T>(
   return data === null ? { ok: false, error: "invalid" } : { ok: true, data };
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-// Checks the envelope only: the per-reading unions are the server's contract and the views
-// switch on `kind` exhaustively. A body missing a whole section is refused, not drawn.
-function parseOverview(body: unknown, env: OverviewEnv): OverviewResponse | null {
-  if (!isRecord(body)) return null;
-  if (typeof body.generatedAt !== "string" || body.env !== env) return null;
-  if (!isRecord(body.banner) || !isRecord(body.kpis) || !isRecord(body.box)) return null;
-  if (!Array.isArray(body.services)) return null;
-  return body as unknown as OverviewResponse;
-}
-
-export function getOverview(env: OverviewEnv): Promise<ApiResult<OverviewResponse>> {
-  return apiGet("/overview", (body) => parseOverview(body, env), { env });
+export function getOverview(
+  env: OverviewEnv,
+  signal?: AbortSignal,
+): Promise<ApiResult<OverviewResponse>> {
+  return apiGet("/overview", (body) => (isOverview(body, env) ? body : null), { env }, signal);
 }

@@ -16,5 +16,10 @@ export default defineConfig({
       },
     },
   },
-  test: { environment: "happy-dom", include: ["test/**/*.test.ts"] },
+  // tokens.css is read as text by the contrast test, so vitest must not blank it.
+  test: {
+    environment: "happy-dom",
+    include: ["test/**/*.test.ts"],
+    css: { include: [/tokens\.css/] },
+  },
 });

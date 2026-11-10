@@ -1,4 +1,10 @@
-import type { Reading, Unavailable, UnavailableReason, Unprobed } from "@satlink/shared";
+import type {
+  Reading,
+  TrendPoint,
+  Unavailable,
+  UnavailableReason,
+  Unprobed,
+} from "@satlink/shared";
 import { formatTime } from "./format";
 
 /** Every kind a reading can be. The views switch on this; the Service board reuses it. */
@@ -32,6 +38,23 @@ export function assertNever(value: never): never {
 }
 
 /**
+ * The time to name in a "stale, as of" mark, or null when the reading is not stale or has no
+ * moment to name. Exhaustive for the same reason describeReading is.
+ */
+export function staleAsOf<T>(r: AnyReading<T>): string | null {
+  switch (r.kind) {
+    case "value":
+    case "unprobed":
+    case "unavailable":
+      return r.stale && r.asOf !== null ? r.asOf : null;
+    case "not_wired":
+      return null;
+    default:
+      return assertNever(r);
+  }
+}
+
+/**
  * The words for a reading of any kind. The `default` branch is the exhaustiveness check: add a
  * kind to the shared types and this stops compiling until it is handled here and in ReadingView.
  */
@@ -48,4 +71,18 @@ export function describeReading<T>(r: AnyReading<T>): ReadingText {
     default:
       return assertNever(r);
   }
+}
+
+/** The chart's points: an hour with no probe is a gap (null), never a number. */
+export function trendPoints(trend: TrendPoint[]): Array<number | null> {
+  return trend.map((p) => {
+    switch (p.kind) {
+      case "value":
+        return p.healthy;
+      case "unavailable":
+        return null;
+      default:
+        return assertNever(p);
+    }
+  });
 }

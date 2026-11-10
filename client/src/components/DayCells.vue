@@ -2,13 +2,23 @@
 import { computed } from "vue";
 import type { StatusCell } from "@satlink/shared";
 import { formatTime } from "../lib/format";
+import { assertNever } from "../lib/reading";
 
 // One cell per hour. Only a probed `healthy` hour is green: a gap (no probe) and an unprobed
 // hour have looks of their own, so a missing hour can never read as a good one.
 const props = defineProps<{ cells: StatusCell[] }>();
 
 function cellState(c: StatusCell): string {
-  return c.kind === "value" ? c.state : c.kind === "unprobed" ? "unprobed" : "no data";
+  switch (c.kind) {
+    case "value":
+      return c.state;
+    case "unprobed":
+      return "unprobed";
+    case "unavailable":
+      return "no data";
+    default:
+      return assertNever(c);
+  }
 }
 
 const summary = computed(() => {

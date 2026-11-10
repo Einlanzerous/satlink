@@ -10,6 +10,7 @@ import type {
 import { getToken } from "../src/api/token";
 import { POLL_INTERVAL_MS } from "../src/composables/usePolled";
 import OverviewBoard from "../src/views/OverviewBoard.vue";
+import boardSource from "../src/views/OverviewBoard.vue?raw";
 import { syntheticOverview } from "../dev/seed";
 
 const fetchMock = vi.fn();
@@ -40,8 +41,8 @@ afterEach(() => {
 function bannerOf(severity: BannerSeverity): Reading<Banner> {
   const counts = {
     healthy: 1,
-    unhealthy: 0,
-    unreachable: 0,
+    unhealthy: severity === "degraded" ? 1 : 0,
+    unreachable: severity === "down" ? 1 : 0,
     unprobed: 0,
     noData: 0,
     probed: 1,
@@ -79,6 +80,150 @@ describe("OverviewBoard", () => {
       );
     });
   }
+
+  const counts = (over: Partial<Banner["counts"]>) => ({
+    healthy: 5,
+    unhealthy: 0,
+    unreachable: 0,
+    unprobed: 0,
+    noData: 0,
+    probed: 5,
+    stale: 0,
+    ...over,
+  });
+  const banner = (
+    severity: BannerSeverity,
+    text: string,
+    over: Partial<Banner["counts"]>,
+    worst?: Banner["worst"],
+  ): Reading<Banner> => ({
+    kind: "value",
+    source: "probe",
+    asOf: "2026-11-10T12:00:00.000Z",
+    stale: false,
+    value: { severity, counts: counts(over), text, ...(worst ? { worst } : {}) },
+  });
+
+  test("an ok severity that the counts contradict is not drawn green or healthy", async () => {
+    const lying = banner("ok", "5 of 8 probed healthy", { unhealthy: 2, unreachable: 1, stale: 3 });
+    fetchMock.mockResolvedValue(json(200, { ...syntheticOverview("prod"), banner: lying }));
+    const w = await board();
+    const el = w.get("section[aria-label='Estate status']");
+    expect(el.attributes("data-severity")).toBe("inconsistent");
+    expect(el.classes()).toContain("tone-neutral");
+    expect(el.classes()).not.toContain("tone-ok");
+    expect(el.text()).toContain("Inconsistent banner");
+    expect(el.text()).not.toContain("All probed services are healthy");
+  });
+
+  test("a degraded banner without a worst service says what the API said, not unknown", async () => {
+    const b = banner("degraded", "4 of 5 probed healthy", { unhealthy: 1 });
+    fetchMock.mockResolvedValue(json(200, { ...syntheticOverview("prod"), banner: b }));
+    const el = (await board()).get("section[aria-label='Estate status']");
+    expect(el.attributes("data-severity")).toBe("degraded");
+    expect(el.text()).toContain("4 of 5 probed healthy");
+    expect(el.text()).not.toMatch(/unknown/i);
+  });
+
+  test("a healthy ok banner is green and headlines the API's own text", async () => {
+    const b = banner("ok", "5 of 5 probed healthy", {});
+    fetchMock.mockResolvedValue(json(200, { ...syntheticOverview("prod"), banner: b }));
+    const el = (await board()).get("section[aria-label='Estate status']");
+    expect(el.classes()).toContain("tone-ok");
+    expect(el.text()).toContain("5 of 5 probed healthy");
+  });
+
+  test("a Dev answer that arrives after Prod was chosen is dropped", async () => {
+    const pending: Record<string, (r: Response) => void> = {};
+    fetchMock.mockImplementation((url: string) => {
+      const env = new URL(url, "http://x").searchParams.get("env")!;
+      return new Promise((resolve) => (pending[env] = resolve));
+    });
+    const w = mount(OverviewBoard);
+    mounted.push(w);
+    pending.prod!(json(200, syntheticOverview("prod")));
+    await flushPromises();
+    const buttons = () => w.findAll(".toggle button");
+    await buttons()
+      .find((b) => b.text() === "dev")!
+      .trigger("click");
+    await buttons()
+      .find((b) => b.text() === "prod")!
+      .trigger("click");
+    pending.prod!(json(200, syntheticOverview("prod")));
+    await flushPromises();
+    pending.dev!(json(200, syntheticOverview("dev")));
+    await flushPromises();
+    expect(w.find("table").exists()).toBe(true);
+    expect(w.findAll(".env-tag")).toHaveLength(0);
+    expect(w.find(".toggle button.active").text()).toBe("prod");
+  });
+
+  test("a Dev request that never answers does not hold Prod on loading", async () => {
+    fetchMock.mockImplementation((url: string) => {
+      const env = new URL(url, "http://x").searchParams.get("env");
+      if (env === "dev") return new Promise(() => {});
+      return Promise.resolve(json(200, syntheticOverview("prod")));
+    });
+    const w = await board();
+    await w
+      .findAll(".toggle button")
+      .find((b) => b.text() === "dev")!
+      .trigger("click");
+    await flushPromises();
+    expect(w.text()).toContain("Loading the overview");
+    await w
+      .findAll(".toggle button")
+      .find((b) => b.text() === "prod")!
+      .trigger("click");
+    await flushPromises();
+    expect(w.find("table").exists()).toBe(true);
+    expect(w.text()).not.toContain("Loading the overview");
+  });
+
+  test("a payload missing a nested field is the unreadable state, not a half-drawn board", async () => {
+    const bad = syntheticOverview("prod");
+    delete (bad.services[0]!.prod as { status?: unknown }).status;
+    fetchMock.mockResolvedValue(json(200, bad));
+    const w = await board();
+    expect(w.find("table").exists()).toBe(false);
+    expect(w.text()).toContain("cannot read");
+  });
+
+  test("a disallowed API base shows the config state and sends nothing", async () => {
+    vi.stubEnv("VITE_API_BASE", "http://api.example.test/api");
+    const w = await board();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(w.text()).toContain("not allowed");
+    vi.unstubAllEnvs();
+  });
+
+  test("recovery after a failed refresh is announced once in the polite live region", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, syntheticOverview("prod")));
+    const w = await board();
+    const live = () => w.get("[role='status']").text();
+    expect(live()).toBe("");
+    fetchMock.mockRejectedValueOnce(new TypeError("offline"));
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    expect(live()).toContain("may be out of date");
+    // A fresh Response per call: a body can be read once.
+    fetchMock.mockImplementation(() => Promise.resolve(json(200, syntheticOverview("prod"))));
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    expect(live()).toContain("Updates have resumed");
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    expect(live()).toBe("");
+  });
+
+  test("restarts and uptime that are unavailable for one reason are said once", async () => {
+    fetchMock.mockResolvedValue(json(200, syntheticOverview("prod")));
+    const w = await board();
+    const echo = w.findAll("tbody tr").find((r) => r.text().includes("svc-echo"))!;
+    expect(echo.findAll("td")[4]!.findAll(".reading")).toHaveLength(1);
+  });
+
+  test("the stale treatment never dims text", () => {
+    expect(boardSource).not.toMatch(/opacity/);
+  });
 
   test("the Prod / Dev / Both toggle calls the API with that env", async () => {
     fetchMock.mockImplementation((url: string) =>

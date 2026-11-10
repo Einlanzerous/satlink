@@ -5,13 +5,15 @@ export const POLL_INTERVAL_MS = 30_000;
 
 /**
  * Keeps one read fresh. A failed refresh keeps the last good `data` and sets `error`, so the
- * view can mark it stale instead of blanking; `key` changing (the env toggle) drops the data,
- * because the old key's answer is not the new key's. Polling pauses while the tab is hidden and
- * refreshes at once when it returns. A response that arrives after the key moved on is dropped.
- * The Service board (SATL-47) reuses this.
+ * view can mark it stale instead of blanking. `key` changing (the env toggle) drops the data,
+ * because the old key's answer is not the new key's, and ABORTS the request still running for
+ * the old key so the new one starts at once instead of waiting behind it. Polls of the same key
+ * never overlap. Polling pauses while the tab is hidden and refreshes when it returns. An answer
+ * that arrives after the key moved on, or after unmount, is dropped. The Service board
+ * (SATL-47) reuses this.
  */
 export function usePolled<T>(
-  read: () => Promise<ApiResult<T>>,
+  read: (signal: AbortSignal) => Promise<ApiResult<T>>,
   key: Ref<string>,
   intervalMs: number = POLL_INTERVAL_MS,
 ) {
@@ -22,15 +24,19 @@ export function usePolled<T>(
   const updatedAt = ref<Date | null>(null);
 
   let timer: ReturnType<typeof setInterval> | undefined;
+  // Bumped whenever an answer in flight stops mattering (key change, unmount).
   let generation = 0;
   let inFlight = false;
+  let controller: AbortController | null = null;
 
   async function refresh(): Promise<void> {
     if (inFlight) return;
     inFlight = true;
     const mine = generation;
+    const own = new AbortController();
+    controller = own;
     try {
-      const result = await read();
+      const result = await read(own.signal);
       if (mine === generation) {
         if (result.ok) {
           data.value = result.data;
@@ -42,10 +48,16 @@ export function usePolled<T>(
         loading.value = false;
       }
     } finally {
-      inFlight = false;
+      // A superseded request must not release the slot its replacement now holds.
+      if (mine === generation) inFlight = false;
     }
-    // The key moved while this was running: its replacement was skipped as in-flight.
-    if (mine !== generation) void refresh();
+  }
+
+  function supersede() {
+    generation++;
+    controller?.abort();
+    controller = null;
+    inFlight = false;
   }
 
   function start() {
@@ -66,7 +78,7 @@ export function usePolled<T>(
   }
 
   watch(key, () => {
-    generation++;
+    supersede();
     data.value = null;
     error.value = null;
     updatedAt.value = null;
@@ -82,6 +94,7 @@ export function usePolled<T>(
   onBeforeUnmount(() => {
     document.removeEventListener("visibilitychange", onVisibility);
     stop();
+    supersede();
   });
 
   return { data, error, loading, updatedAt, refresh };

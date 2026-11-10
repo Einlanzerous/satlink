@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { Banner, BannerSeverity, Reading } from "@satlink/shared";
+import { assertNever } from "../lib/reading";
 import ReadingView from "./ReadingView.vue";
 
-// The tone is the API's `severity`: the board never derives it from the counts.
+// The tone is the API's `severity`: the board never derives it from the counts. It does check
+// that the counts agree with it, because a green banner next to "2 unhealthy" is the one lie this
+// board must not tell: a severity the counts contradict is drawn as inconsistent, in neutral.
 const props = defineProps<{ banner: Reading<Banner> }>();
 
-const TONE: Record<BannerSeverity, "ok" | "warn" | "bad" | "neutral"> = {
+type Tone = "ok" | "warn" | "bad" | "neutral";
+const TONE: Record<BannerSeverity, Tone> = {
   ok: "ok",
   degraded: "warn",
   down: "bad",
@@ -14,16 +18,39 @@ const TONE: Record<BannerSeverity, "ok" | "warn" | "bad" | "neutral"> = {
 };
 const GLYPH: Record<BannerSeverity, string> = { ok: "✓", degraded: "!", down: "✕", unknown: "?" };
 
-function headline(b: Banner): string {
-  if (b.worst !== undefined) {
-    return `${b.worst.service} (${b.worst.env}) is ${b.worst.state}`;
+function consistent(b: Banner): boolean {
+  const c = b.counts;
+  switch (b.severity) {
+    case "ok":
+      return c.unhealthy === 0 && c.unreachable === 0 && c.stale === 0 && c.noData === 0;
+    case "degraded":
+      return c.unhealthy > 0;
+    case "down":
+      return c.unreachable > 0;
+    case "unknown":
+      return true;
+    default:
+      return assertNever(b.severity);
   }
-  return b.severity === "ok" ? "All probed services are healthy" : "Estate health is unknown";
 }
 
-const tone = computed(() =>
-  props.banner.kind === "value" ? TONE[props.banner.value.severity] : "neutral",
-);
+// Only what the API said: the worst service when it names one, else its own text.
+function headline(b: Banner): string {
+  return b.worst !== undefined ? `${b.worst.service} (${b.worst.env}) is ${b.worst.state}` : b.text;
+}
+
+const view = computed(() => {
+  const r = props.banner;
+  if (r.kind !== "value")
+    return { tone: "neutral" as Tone, severity: r.kind, glyph: "?", ok: true };
+  const ok = consistent(r.value);
+  return {
+    tone: ok ? TONE[r.value.severity] : ("neutral" as Tone),
+    severity: ok ? r.value.severity : "inconsistent",
+    glyph: ok ? GLYPH[r.value.severity] : "?",
+    ok,
+  };
+});
 
 function counts(b: Banner): Array<[string, number]> {
   const c = b.counts;
@@ -41,15 +68,18 @@ function counts(b: Banner): Array<[string, number]> {
 <template>
   <section
     class="banner"
-    :class="`tone-${tone}`"
+    :class="`tone-${view.tone}`"
     aria-label="Estate status"
-    :data-severity="banner.kind === 'value' ? banner.value.severity : banner.kind"
+    :data-severity="view.severity"
   >
     <ReadingView :reading="banner">
       <template #value="{ value }">
-        <span class="glyph" aria-hidden="true">{{ GLYPH[value.severity] }}</span>
-        <span class="headline">{{ headline(value) }}</span>
-        <span class="text">{{ value.text }}</span>
+        <span class="glyph" aria-hidden="true">{{ view.glyph }}</span>
+        <span v-if="!view.ok" class="headline"
+          >Inconsistent banner: its severity and its counts disagree</span
+        >
+        <span v-else class="headline">{{ headline(value) }}</span>
+        <span v-if="!view.ok || value.worst !== undefined" class="text">{{ value.text }}</span>
         <ul class="counts">
           <li v-for="[name, n] in counts(value)" :key="name">
             <span class="n">{{ n }}</span> {{ name }}
