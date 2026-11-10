@@ -29,6 +29,11 @@ const Env = z.object({
       message: 'must not be the literal "undefined" or "null"',
     }),
   ),
+  // The delivery-ledger reader (SATL-22). Optional, no default: a collector with either unset
+  // is still registered and reports `unavailable`. The token is a per-actor Switchyard bearer
+  // token, minted separately (SATL-15); it is never logged.
+  SWITCHYARD_URL: blankAsUnset(z.url({ protocol: /^https?$/, message: "must be an http(s) URL" })),
+  SWITCHYARD_TOKEN: blankAsUnset(z.string()),
 });
 
 export type Env = z.infer<typeof Env>;

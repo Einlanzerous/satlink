@@ -275,3 +275,5 @@ Neither is `missing`, so the board never shows a gap nobody defined.
 
 The app shell and design tokens
 (SATL-14), secrets and runner onboarding (SATL-15), and the list of collectors.
+
+Collector docs live in `docs/collectors/` (the delivery ledger reader: `docs/collectors/ledger.md`).

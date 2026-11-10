@@ -1,0 +1,12 @@
+Both files are SYNTHETIC, not recordings: no token existed to record the live API (SATL-15).
+Shape DERIVED from Switchyard's own schema, shared/src/schemas/delivery.ts (DeliveryMatrix,
+MatrixRow, MatrixCell, MatrixDrift, Deployment, Environment, Service) and docs/delivery.md, with
+field defaults modelled on server/test/lib/delivery-history.test.ts. Values are invented.
+
+matrix-mixed.json  equal, dev ahead (drift, `v` prefix on the version), dev behind, a
+                   claimed_not_confirmed pair (with drift), prod never observed (not
+                   comparable), an archived service, and an unknown top-level field.
+matrix-empty.json  a successful call with zero services.
+
+When a token exists, replace these with recorded bodies (scrub nothing secret: the matrix holds
+no credentials) and keep the synthetic cases that the live ledger cannot produce on demand.
