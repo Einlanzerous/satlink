@@ -13,7 +13,7 @@ export type PracticesOk = Extract<PracticesResponse, { kind: "ok" }>;
 /** The scan is daily, so the board polls slowly. */
 export const PRACTICES_POLL_MS = 300_000;
 
-export type RowFilter = "all" | "gap" | "services";
+export type RowFilter = "all" | "gap" | "unreadable" | "services";
 
 /**
  * What a cell is drawn as. An undefined or unimplemented column is that, whatever a row stored in
@@ -32,12 +32,22 @@ export function gapColumns(row: PracticesRow, columns: PracticesColumn[]): Pract
   });
 }
 
+/**
+ * A defined cell the scan could not read. Such a row is neither covered nor a gap (it is
+ * "undetermined"), so it needs a way to be found that is not "Has a gap".
+ */
+export function hasUnreadable(row: PracticesRow, columns: PracticesColumn[]): boolean {
+  return columns.some((c) => cellState(row, c) === "unreadable");
+}
+
 export function matches(row: PracticesRow, columns: PracticesColumn[], filter: RowFilter): boolean {
   switch (filter) {
     case "all":
       return true;
     case "gap":
       return gapColumns(row, columns).length > 0;
+    case "unreadable":
+      return hasUnreadable(row, columns);
     case "services":
       return row.kind === "service";
     default:
@@ -50,14 +60,32 @@ export function filterCounts(
   columns: PracticesColumn[],
 ): Record<RowFilter, number> {
   const n = (f: RowFilter) => rows.filter((r) => matches(r, columns, f)).length;
-  return { all: n("all"), gap: n("gap"), services: n("services") };
+  return { all: n("all"), gap: n("gap"), unreadable: n("unreadable"), services: n("services") };
 }
 
-/** Present out of the applicable cells (present, stale, missing) of the defined columns. */
+/**
+ * Present out of every defined, applicable practice. Unreadable and not-in-scan cells stay in the
+ * total and are counted as `unknown`: dropping them would read "7 of 7" for a repo with one
+ * practice nobody could see.
+ */
 export function rowCoverage(row: PracticesRow, columns: PracticesColumn[]) {
   const states = columns.map((c) => cellState(row, c));
-  const applicable = states.filter((s) => s === "present" || s === "stale" || s === "missing");
-  return { present: applicable.filter((s) => s === "present").length, of: applicable.length };
+  const known = states.filter((s) => s === "present" || s === "stale" || s === "missing");
+  const unknown = states.filter((s) => s === "unreadable" || s === "not_in_scan").length;
+  return {
+    present: known.filter((s) => s === "present").length,
+    of: known.length + unknown,
+    unknown,
+  };
+}
+
+/** The panel's count line, saying what is not known instead of leaving it out of the total. */
+export function coverageText(c: ReturnType<typeof rowCoverage>): string {
+  if (c.of === 0) return "No applicable practices";
+  if (c.unknown === c.of) return "Nothing could be read for this repo";
+  return c.unknown > 0
+    ? `${c.present} of ${c.of} present, ${c.unknown} not known`
+    : `${c.present} of ${c.of} applicable practices present`;
 }
 
 /** Cells the detail panel lists: everything that is not present, not applicable or not defined. */

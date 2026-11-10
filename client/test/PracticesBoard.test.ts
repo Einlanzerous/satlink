@@ -140,30 +140,54 @@ describe("filters", () => {
 
   test("counts are computed client-side and never count unreadable or undefined as a gap", async () => {
     const w = await board();
-    expect(pill(w, "All repos").text()).toBe("All repos · 12");
+    expect(pill(w, "All repos").text()).toBe("All repos · 13");
     // Gap = a missing or stale defined cell. repo-india (all unreadable) and repo-hotel (n/a)
     // are not gaps.
-    expect(pill(w, "Has a gap").text()).toBe("Has a gap · 5");
-    expect(pill(w, "Services only").text()).toBe("Services only · 9");
+    expect(pill(w, "Has a gap").text()).toBe("Has a gap · 6");
+    expect(pill(w, "Services only").text()).toBe("Services only · 10");
+    expect(pill(w, "Unreadable").text()).toBe("Unreadable · 2");
   });
 
   test("Has a gap and Services only change the visible rows", async () => {
     const w = await board();
-    expect(rowsShown(w)).toHaveLength(12);
+    expect(rowsShown(w)).toHaveLength(13);
     await pill(w, "Has a gap").trigger("click");
-    expect(rowsShown(w)).toEqual(
-      ["repo-bravo", "repo-charlie", "repo-foxtrot", "repo-golf", "repo-kilo", "repo-lima"].filter(
-        (r) => r !== "repo-lima",
-      ),
-    );
+    expect(rowsShown(w)).toEqual([
+      "repo-bravo",
+      "repo-charlie",
+      "repo-foxtrot",
+      "repo-golf",
+      "repo-kilo",
+      "repo-mike",
+    ]);
     expect(pill(w, "Has a gap").attributes("aria-pressed")).toBe("true");
     await pill(w, "Services only").trigger("click");
     expect(rowsShown(w)).not.toContain("repo-echo");
     expect(rowsShown(w)).not.toContain("repo-hotel");
     expect(rowsShown(w)).not.toContain("repo-juliet");
-    expect(rowsShown(w)).toHaveLength(9);
+    expect(rowsShown(w)).toHaveLength(10);
     await pill(w, "All repos").trigger("click");
-    expect(rowsShown(w)).toHaveLength(12);
+    expect(rowsShown(w)).toHaveLength(13);
+  });
+
+  test("Unreadable finds the undetermined repos, and Has a gap does not include an unreadable-only one", async () => {
+    const w = await board();
+    await pill(w, "Unreadable").trigger("click");
+    expect(rowsShown(w)).toEqual(["repo-foxtrot", "repo-india"]);
+    await pill(w, "Has a gap").trigger("click");
+    expect(rowsShown(w)).not.toContain("repo-india");
+  });
+
+  test("a row with unreadable cells carries a marker with words, and others do not", async () => {
+    const w = await board();
+    const marked = w.findAll("tbody tr").filter((r) => r.find(".unread").exists());
+    expect(marked.map((r) => r.attributes("data-repo"))).toEqual(["repo-foxtrot", "repo-india"]);
+    expect(marked[0]!.get(".unread").text()).toContain("unreadable");
+  });
+
+  test("with no board the pills are inert and look it", async () => {
+    const w = await board(syntheticPractices("unavailable"));
+    for (const b of w.findAll(".pill")) expect(b.attributes("disabled")).toBeDefined();
   });
 });
 
@@ -174,7 +198,7 @@ describe("KPIs", () => {
   test("fully covered says what was left out and what is undetermined", async () => {
     const w = await board();
     const t = tile(w, "Fully covered").text();
-    expect(t).toContain("of 12 repos");
+    expect(t).toContain("of 13 repos");
     expect(t).toContain("1 undetermined");
     expect(t).toContain("Plan, Dispatch left out");
   });
@@ -294,7 +318,7 @@ describe("scan metadata and banners", () => {
   test("says when it scanned, the status and the unreadable repo count", async () => {
     const w = await board();
     expect(w.get(".scan").text()).toMatch(
-      /Scanned .* · scan partial · 2 of 12 repos have unreadable cells/,
+      /Scanned .* · scan partial · 2 of 13 repos have unreadable cells/,
     );
     expect(w.find(".stale-note").exists()).toBe(false);
   });
@@ -420,11 +444,11 @@ describe("an all-unavailable board", () => {
     s.columns = s.columns.map((c) => ({
       ...c,
       missingCells: 0,
-      unreadableCells: c.state === "defined" ? 12 : 0,
+      unreadableCells: c.state === "defined" ? s.rows.length : 0,
     }));
     s.kpis = {
       ...s.kpis,
-      fullyCovered: { ...s.kpis.fullyCovered, count: 0, undetermined: 12 },
+      fullyCovered: { ...s.kpis.fullyCovered, count: 0, undetermined: s.rows.length },
       biggestGap: { kind: "none" },
       staleCells: 0,
     };
@@ -436,7 +460,7 @@ describe("an all-unavailable board", () => {
     expect(w.get("section[aria-label='Biggest gap']").text()).toContain(
       "nothing is known to be missing",
     );
-    expect(w.get("section[aria-label='Fully covered']").text()).toContain("12 undetermined");
+    expect(w.get("section[aria-label='Fully covered']").text()).toContain("13 undetermined");
     // Has a gap counts nothing: unreadable is not a gap.
     expect(
       w
@@ -444,5 +468,110 @@ describe("an all-unavailable board", () => {
         .find((b) => b.text().startsWith("Has a gap"))!
         .text(),
     ).toBe("Has a gap · 0");
+  });
+});
+
+describe("review fixes", () => {
+  const panel = (w: Awaited<ReturnType<typeof board>>) => w.get("section[aria-label='Gap detail']");
+  const select = async (w: Awaited<ReturnType<typeof board>>, repo: string) =>
+    w.get(`tr[data-repo='${repo}'] button.pick`).trigger("click");
+
+  test("a repo with unreadable cells does not read as fully counted", async () => {
+    const w = await board();
+    await select(w, "repo-foxtrot");
+    // foxtrot: PR stale, Portfolio unreadable, four present: 4 of 6, 1 not known.
+    expect(panel(w).get(".count").text()).toBe("4 of 6 present, 1 not known");
+    expect(panel(w).text()).not.toContain("applicable practices present");
+  });
+
+  test("a fully unreadable row says nothing could be read, not 0 of 0", async () => {
+    const w = await board();
+    await select(w, "repo-india");
+    // india: PR present, the other five unreadable.
+    expect(panel(w).get(".count").text()).toBe("1 of 6 present, 5 not known");
+    const s = seed();
+    for (const c of s.columns)
+      s.rows[0]!.cells[c.id]!.state = c.state === "defined" ? "unreadable" : c.state;
+    const w2 = await board(s);
+    await select(w2, "repo-alpha");
+    expect(panel(w2).get(".count").text()).toBe("Nothing could be read for this repo");
+    expect(panel(w2).text()).not.toMatch(/0 of 0/);
+  });
+
+  test("a stored missing cell in a not_defined column is never a gap", async () => {
+    const s = seed();
+    s.rows[0]!.cells.plan!.state = "missing";
+    const w = await board(s);
+    expect(mark(w, "repo-alpha", "Plan").attributes("data-state")).toBe("not_defined");
+    expect(
+      w
+        .findAll(".pill")
+        .find((b) => b.text().startsWith("Has a gap"))!
+        .text(),
+    ).toBe("Has a gap · 6");
+    await select(w, "repo-alpha");
+    expect(panel(w).findAll("article")).toHaveLength(0);
+  });
+
+  test("a denied clipboard says Copy failed", async () => {
+    vi.stubGlobal("navigator", {
+      clipboard: { writeText: vi.fn().mockRejectedValue(new Error("no")) },
+    });
+    const w = await board();
+    await select(w, "repo-charlie");
+    await panel(w).get("article button").trigger("click");
+    await flushPromises();
+    expect(panel(w).get("article button").text()).toBe("Copy failed");
+  });
+
+  test("markup in a repo name, evidence and a fix path is text, never elements", async () => {
+    const evil = '<img src=x onerror="window.__pwned=1">';
+    const s = seed();
+    s.rows[0]!.repo = evil;
+    s.rows[0]!.cells.pr!.state = "missing";
+    s.rows[0]!.cells.pr!.evidence = evil;
+    s.columns[0]!.fix = { path: evil, wording: evil };
+    const w = await board(s);
+    await w.get("tr button.pick").trigger("click");
+    expect(w.find("img").exists()).toBe(false);
+    expect(panel(w).text()).toContain(evil);
+    expect(w.find("tbody th button").text()).toContain(evil);
+  });
+
+  test("polling pauses while the tab is hidden", async () => {
+    await board();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(PRACTICES_POLL_MS * 3);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flushPromises();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    hidden.mockRestore();
+  });
+
+  test("selecting a repo is announced in a polite live region", async () => {
+    const w = await board();
+    const live = panel(w).get("[role='status']");
+    expect(live.text()).toBe("");
+    await select(w, "repo-charlie");
+    expect(live.text()).toBe("Selected repo-charlie: 3 of 6 applicable practices present");
+  });
+
+  test("the legend names every state a cell can show", async () => {
+    const w = await board();
+    const states = w.findAll(".legend .mark").map((m) => m.attributes("data-state"));
+    expect(states).toEqual([
+      "present",
+      "stale",
+      "missing",
+      "not_applicable",
+      "unreadable",
+      "not_defined",
+      "not_implemented",
+      "not_in_scan",
+    ]);
   });
 });

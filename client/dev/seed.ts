@@ -394,6 +394,7 @@ const REPOS: Array<[string, PracticesRow["kind"], string]> = [
   ["repo-juliet", "site", "y--yyxyx"],
   ["repo-kilo", "service", "n--ynyyp"],
   ["repo-lima", "service", "y--yyyyy"],
+  ["repo-mike", "service", "y--pyyyp"],
 ];
 
 const LETTER = {

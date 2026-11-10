@@ -61,6 +61,7 @@ const unreadableByColumn = computed(() =>
 const FILTERS: Array<[RowFilter, string]> = [
   ["all", "All repos"],
   ["gap", "Has a gap"],
+  ["unreadable", "Unreadable"],
   ["services", "Services only"],
 ];
 
@@ -192,8 +193,11 @@ const LATEST_RUN_TEXT = {
   font-weight: 600;
 }
 
+/* No board, nothing to filter: visibly inert, not just a different cursor. */
 .pill:disabled {
   cursor: default;
+  opacity: 0.55;
+  border-style: dashed;
 }
 
 .lede,

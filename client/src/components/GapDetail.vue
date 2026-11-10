@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import type { PracticesColumn, PracticesRow } from "@satlink/shared";
-import { detailCells, gapColumns, rowCoverage } from "../lib/practices";
+import { coverageText, detailCells, gapColumns, rowCoverage } from "../lib/practices";
 import Card from "./Card.vue";
 import StatusChip from "./StatusChip.vue";
 
@@ -33,11 +33,17 @@ async function copy(path: string) {
 
 <template>
   <Card class="detail" :title="row?.repo" aria-label="Gap detail">
+    <!-- Always in the DOM so a change is announced: selecting a row says what the panel now shows. -->
+    <p class="sr-only" role="status">
+      {{
+        row === null
+          ? ""
+          : `Selected ${row.repo}: ${coverage === null ? "" : coverageText(coverage)}`
+      }}
+    </p>
     <p v-if="row === null" class="muted">Select a repo to see its gaps and how to fix each one.</p>
     <template v-else>
-      <p v-if="coverage !== null" class="count">
-        {{ coverage.present }} of {{ coverage.of }} applicable practices present
-      </p>
+      <p v-if="coverage !== null" class="count">{{ coverageText(coverage) }}</p>
       <p class="muted">
         <template v-if="cells.length === 0">Nothing to fix here.</template>
         <template v-else
@@ -81,6 +87,15 @@ async function copy(path: string) {
 
 p {
   margin: 0;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .muted {
@@ -135,6 +150,13 @@ h3 {
   background: var(--surface-subtle);
   border-radius: 8px;
   padding: 6px 6px 6px 10px;
+}
+
+@media (max-width: 520px) {
+  .path {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 
 code {

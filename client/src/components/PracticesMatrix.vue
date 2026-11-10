@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { PracticesColumn, PracticesRow } from "@satlink/shared";
-import { cellState } from "../lib/practices";
+import { cellState, hasUnreadable } from "../lib/practices";
 import type { CellState } from "../lib/state-spec";
 import Card from "./Card.vue";
 import PracticeMark from "./PracticeMark.vue";
@@ -22,6 +22,8 @@ const LEGEND: Array<[CellState, string]> = [
   ["not_applicable", "not applicable"],
   ["unreadable", "could not be read (not a gap)"],
   ["not_defined", "practice not defined yet"],
+  ["not_implemented", "no check yet (header says so)"],
+  ["not_in_scan", "not in this scan"],
 ];
 
 function headNote(c: PracticesColumn): string | null {
@@ -62,6 +64,12 @@ function headNote(c: PracticesColumn): string | null {
               >
                 <span class="name">{{ r.repo }}</span>
                 <span class="kind">{{ r.kind ?? "no longer scanned" }}</span>
+                <span
+                  v-if="hasUnreadable(r, columns)"
+                  class="unread"
+                  title="Some practices could not be read: not a gap, not known"
+                  ><span aria-hidden="true">? </span>unreadable</span
+                >
               </button>
             </th>
             <td v-for="c in columns" :key="c.id">
@@ -152,6 +160,7 @@ tr.selected > * {
 
 .pick {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 8px;
   width: 100%;
@@ -165,12 +174,23 @@ tr.selected > * {
 }
 
 .name {
+  white-space: nowrap;
   font-weight: 600;
 }
 
 .kind {
   font-size: 11px;
   color: var(--text-faint);
+}
+
+.unread {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--chip-neutral-fg);
+  border: 1px dashed currentcolor;
+  border-radius: var(--radius-chip);
+  padding: 0 5px;
+  white-space: nowrap;
 }
 
 .legend {
