@@ -177,7 +177,8 @@ turn an outage of the thing being watched into a healthy-looking flat line, the
 worst possible failure for a health dashboard. The UI renders the gap and its
 age, so stale reads as stale.
 
-Example: the Postgres sampler (`docs/collectors/postgres.md`) refuses to store counts from a role that cannot see every session.
+A collector whose source can be partially visible has a second case: the Postgres sampler
+(`docs/collectors/postgres.md`) returns `unavailable` rather than store an undercount.
 
 ## Per-actor tokens
 

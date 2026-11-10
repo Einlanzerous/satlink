@@ -22,6 +22,17 @@ is a member of `pg_monitor` and has nothing else (`pg_monitor` grants stats and 
 not table data). The owner creates it in SATL-15. Until then the collector is registered and every
 run is `unavailable` with the reason "PG_MONITOR_URL is not set".
 
+## What the numbers are not
+
+Do not derive "near the limit" from `pg_connections` against `pg_max_connections`:
+
+- `max_connections` includes `superuser_reserved_connections`, slots ordinary roles cannot use.
+- Only client backends are counted (`backend_type = 'client backend'`); walsenders, autovacuum and
+  other server processes are not, and a test pins that a walsender on a database is not counted.
+- The sampler's own session is counted.
+- Not verified: whether walsenders consume `max_connections` slots in PG16. I did not test it, so
+  treat the headroom figure as approximate.
+
 ## What it never reads
 
 The query selects aggregate counts only. It does not select `query`, `usename`, `client_addr` or
@@ -29,10 +40,18 @@ The query selects aggregate counts only. It does not select `query`, `usename`, 
 
 ## Undercount guard
 
-Without `pg_monitor`, Postgres hides other users' sessions, so counts read through such a role
-are too low. The same statement returns `pg_has_role(current_user, 'pg_monitor', 'member')`; when
-it is false the run is `unavailable` ("role lacks pg_monitor; counts would be incomplete") and
-nothing is stored. `max_connections` is read with `current_setting`, the function form of
+Without the right privilege, Postgres hides other users' sessions, so counts read through such a
+role are too low. Two independent guards, both in the same statement as the counts:
+
+1. `pg_has_role(current_user, 'pg_read_all_stats', 'usage')`. Visibility follows _inherited_
+   privileges, so `'member'` is the wrong test: a `NOINHERIT` member of `pg_monitor` passes it and
+   sees nothing. `USAGE` respects inheritance. A role holding only `pg_read_all_stats` sees everything
+   and is accepted. False means `unavailable` ("role lacks pg_monitor; counts would be incomplete").
+2. Hidden rows seen by the query itself. A session the role may not inspect comes back with
+   `backend_type` NULL and a non-null `datid` (measured on postgres:16). Any such row means
+   `unavailable` ("pg_stat_activity shows hidden rows; counts would be incomplete").
+
+Either one stores nothing. `max_connections` is read with `current_setting`, the function form of
 `SHOW max_connections`, so it shares the snapshot.
 
 ## Connection hygiene

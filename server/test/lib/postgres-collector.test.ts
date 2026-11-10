@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   ACTIVITY_SQL,
+  HIDDEN_ROWS_REASON,
   NOT_MONITOR_REASON,
   createPostgresCollector,
   readActivity,
@@ -19,7 +20,8 @@ const row = (
   datname,
   connections,
   nonIdle: 0,
-  isMonitor: true,
+  canSeeAll: true,
+  hiddenRows: 0,
   maxConnections: 100,
   ...over,
 });
@@ -35,7 +37,12 @@ describe("the activity query", () => {
 
   test("selects aggregates and the role check, nothing per-session", () => {
     expect(ACTIVITY_SQL).toMatch(/count\(a\.pid\)/);
-    expect(ACTIVITY_SQL).toMatch(/pg_has_role\(current_user, 'pg_monitor', 'member'\)/);
+    // Only client backends are connections someone opened; this pins the filter, since
+    // dropping it would otherwise break no other unit test.
+    expect(ACTIVITY_SQL).toMatch(/a\.backend_type = 'client backend'/);
+    // Visibility follows INHERITED privileges, so membership ('member') is the wrong test.
+    expect(ACTIVITY_SQL).toMatch(/pg_has_role\(current_user, 'pg_read_all_stats', 'usage'\)/);
+    expect(ACTIVITY_SQL).not.toMatch(/'member'/);
     expect(ACTIVITY_SQL).toMatch(/GROUP BY d\.datname/);
   });
 });
@@ -55,11 +62,17 @@ describe("toResult", () => {
   });
 
   test("a role outside pg_monitor is unavailable, never an undercount", () => {
-    expect(toResult([row("app", 1, { isMonitor: false })], TS)).toEqual({
+    expect(toResult([row("app", 1, { canSeeAll: false })], TS)).toEqual({
       unavailable: NOT_MONITOR_REASON,
     });
-    expect(toResult([row("a", 1), row("b", 1, { isMonitor: false })], TS)).toEqual({
+    expect(toResult([row("a", 1), row("b", 1, { canSeeAll: false })], TS)).toEqual({
       unavailable: NOT_MONITOR_REASON,
+    });
+  });
+
+  test("hidden rows seen by the same query are unavailable even when the role check passed", () => {
+    expect(toResult([row("app", 0, { hiddenRows: 3 })], TS)).toEqual({
+      unavailable: HIDDEN_ROWS_REASON,
     });
   });
 
@@ -126,6 +139,17 @@ describe("readActivity against a server that accepts and never answers", () => {
     } finally {
       server.stop(true);
     }
+  });
+});
+
+describe("a malformed URL", () => {
+  test("is an error run whose message does not echo it", async () => {
+    const err = await readActivity("postgres://u:topsecret@[bad/db", 300).then(
+      () => null,
+      (e: Error) => e,
+    );
+    expect(err?.message).toMatch(/PG_MONITOR_URL/);
+    expect(err?.message).not.toContain("topsecret");
   });
 });
 
