@@ -1,0 +1,244 @@
+// The response of `GET /api/overview` (SATL-28), shared by the server that builds it and the
+// Overview board (SATL-29) that draws it. Docs: docs/api.md.
+//
+// The rule behind every type here: a value with no data is NEVER a number. Each reading is a
+// discriminated union on `kind`, so a client that forgets a case fails to compile instead of
+// drawing a zero. Dates are ISO 8601 strings, durations seconds.
+
+import type { BACKUP_RESULT } from "./host";
+
+export const OVERVIEW_ENVS = ["prod", "dev", "both"] as const;
+export type OverviewEnv = (typeof OVERVIEW_ENVS)[number];
+
+/**
+ * Why a reading has no value. Fixed strings: a collector's own reason can carry detail from the
+ * source it read, so the API reports the class and never the text.
+ */
+export const UNAVAILABLE_REASONS = [
+  /** The collector's latest run was `unavailable`: its source could not be read. */
+  "collector_unavailable",
+  /** The collector's latest run ended in `error`. */
+  "collector_error",
+  /** The collector is registered but has not finished a run yet. */
+  "collector_not_run",
+  /** The collector is fine but this series has no sample in the read window. */
+  "no_samples",
+  /** The collector is fine but the source has nothing for this service (no container, router or ledger entry). */
+  "not_in_source",
+  /** Dev and prod are not both observed, so dev-versus-prod cannot be asked. */
+  "not_comparable",
+  /** A stored code this build does not know (a newer collector than this reader). */
+  "unrecognised_value",
+] as const;
+export type UnavailableReason = (typeof UNAVAILABLE_REASONS)[number];
+
+/** Where a reading came from and how old it is. */
+export interface Provenance {
+  /** The collector name, or the store series when a reading spans collectors. */
+  source: string;
+  /** The sample time the value stands for. */
+  asOf: string;
+  /** Older than 2x its collector's interval, or its collector has not run within that. Still shown. */
+  stale: boolean;
+}
+
+export interface ValueReading<T> extends Provenance {
+  kind: "value";
+  value: T;
+}
+
+/** Nothing is measured here yet and a ticket will wire it. Never a number. */
+export interface NotWired {
+  kind: "not_wired";
+  ticket: string;
+  note: string;
+}
+
+export interface Unavailable {
+  kind: "unavailable";
+  source: string;
+  reason: UnavailableReason;
+  /** When this was observed (a failing run's end), or null when there is no such moment. */
+  asOf: string | null;
+  /**
+   * Only on a failing run (`collector_unavailable`, `collector_error`): the sample time of the newest
+   * good sample the collector wrote, so a client can say "last good 12 min ago" without being handed
+   * a value. Absent when there is none in the read window.
+   */
+  lastGoodAt?: string;
+  stale: boolean;
+}
+
+/** The service is registered without a health endpoint: a state of its own, never healthy. */
+export interface Unprobed extends Provenance {
+  kind: "unprobed";
+}
+
+export type Reading<T> = ValueReading<T> | NotWired | Unavailable;
+
+export type ProbedState = "healthy" | "unhealthy" | "unreachable";
+export interface ProbeStatus {
+  state: ProbedState;
+  /** Why it is not healthy (`timeout`, `http-503`, ...), as the probe labelled it. */
+  cause: string | null;
+}
+export type StatusReading = Reading<ProbeStatus> | Unprobed;
+
+/** The traffic columns count what Traefik routed, nothing else. */
+export const TRAFFIC_COVERAGE =
+  "Traefik-routed traffic only; LAN and tailnet hits are not counted. WebSocket upgrades are excluded.";
+
+/** One hour of a service's 24 h status bar. `unavailable` is a gap, not a healthy hour. */
+export type StatusCell = { hour: string } & (
+  | { kind: "value"; state: ProbedState }
+  | { kind: "unprobed" }
+  | { kind: "unavailable"; reason: "no_samples" }
+);
+
+/** One environment's face of a service. */
+export interface EnvBlock {
+  env: "prod" | "dev";
+  /** The probe target and container this block was joined on (dev variants are `<name>-dev`). */
+  target: string;
+  status: StatusReading;
+  /** Exactly as the service reported it: a `v` prefix stays, nothing is repaired. A field it did not send is null. */
+  identity: Reading<{ version: string | null; sha: string | null }>;
+  restarts: Reading<number>;
+  startedAt: Reading<string>;
+  /** Worst per-minute p95 over the last hour of data (not an hourly percentile). */
+  p95: Reading<{ ms: number; windowMinutes: number }>;
+  /** Mean requests per minute over the same hour of data. */
+  requestRate: Reading<{ perMinute: number; windowMinutes: number }>;
+  /** Always TRAFFIC_COVERAGE: carried so a cell can print what it counts. */
+  coverage: string;
+  /** 24 cells, oldest first, the last is the current (partial) hour. */
+  series24h: StatusCell[];
+}
+
+export interface DevChip {
+  /** Switchyard's drift: distinct dev versions after prod's. 0 is a measured "in sync". */
+  releasesAhead: number;
+  /** The version dev reports, as reported. */
+  devVersion: string | null;
+  /** When the oldest un-promoted dev version was first seen; null when not ahead. */
+  aheadSince: string | null;
+}
+
+export interface ServiceRow {
+  name: string;
+  /** Present when `env` is `prod` or `both`. */
+  prod?: EnvBlock;
+  /** Present when `env` is `dev` or `both`. */
+  dev?: EnvBlock;
+  /** From the ledger, whatever `env` is: the blue chip on the prod view. */
+  devChip: Reading<DevChip>;
+}
+
+export interface StatusCounts {
+  healthy: number;
+  unhealthy: number;
+  unreachable: number;
+  unprobed: number;
+  /** Targets with no usable probe sample: not healthy, not anything else. */
+  noData: number;
+  /** healthy + unhealthy + unreachable: the "M" of "N of M probed healthy". */
+  probed: number;
+  /** Of the services counted above (not `noData`), how many read from a stale sample or collector. */
+  stale: number;
+}
+
+/**
+ * The banner's tone, derived here so the board does not invent it from counts. Never `ok` while a
+ * probed service is unhealthy or unreachable, a service has no data, or the data is stale.
+ * Rule (docs/api.md): `down` if any service is unreachable; else `degraded` if any is unhealthy;
+ * else `unknown` if nothing is probed, any counted service is stale or any has no data; else `ok`.
+ * `unprobed` services alone do not change it: they are in the text.
+ */
+export type BannerSeverity = "ok" | "degraded" | "down" | "unknown";
+
+export interface Banner {
+  severity: BannerSeverity;
+  /** The service the headline refers to: the first unreachable, else unhealthy one (by name). Absent for `ok` and `unknown`. */
+  worst?: { service: string; env: "prod" | "dev"; state: "unreachable" | "unhealthy" };
+  counts: StatusCounts;
+  /** "N of M probed healthy, K unprobed", plus ", J with no data" and ", S stale" when J or S > 0. */
+  text: string;
+}
+
+export type TrendPoint = { hour: string } & (
+  { kind: "value"; healthy: number; probed: number } | { kind: "unavailable"; reason: "no_samples" }
+);
+
+export interface ServicesHealthyKpi {
+  healthy: number;
+  probed: number;
+  /** 10 hourly points, oldest first. */
+  trend: TrendPoint[];
+}
+
+export interface DevAheadKpi {
+  ahead: number;
+  /** Services both environments are observed on; the rest are unknown, never counted ahead. */
+  comparable: number;
+  /** Age of the oldest un-promoted dev version; null when none is ahead. */
+  oldestAgeS: number | null;
+}
+
+export interface DiskMount {
+  mount: string;
+  usedBytes: number;
+  totalBytes: number;
+  /** used / total: lower than `df` on a disk with a root reserve (docs/collectors/host.md). */
+  usedFraction: number;
+  forecast: DiskForecastView;
+}
+
+/** `forecastDiskFull`'s answer as a value: `not_enough_history` is a result, not an error. */
+export type DiskForecastView =
+  | { kind: "days_to_full"; days: number }
+  | { kind: "not_filling" }
+  | { kind: "not_enough_history"; daysOfHistory: number }
+  | { kind: "not_forecastable" };
+
+export interface MemoryUse {
+  usedBytes: number;
+  totalBytes: number;
+}
+
+export interface BackupDestination {
+  destination: string;
+  /** The name of the stored BACKUP_RESULT code. */
+  result: keyof typeof BACKUP_RESULT;
+  /** Null while the destination has never succeeded. */
+  lastSuccessAt: string | null;
+  ageS: number | null;
+}
+
+export interface BoxCard {
+  disks: Array<{ mount: string; reading: Reading<DiskMount> }>;
+  memory: Reading<MemoryUse>;
+  gpu: Reading<{ cards: Array<MemoryUse & { card: string }> }>;
+  backup: Reading<{ destinations: BackupDestination[] }>;
+  containerMemory: NotWired;
+}
+
+export interface OverviewKpis {
+  servicesHealthy: Reading<ServicesHealthyKpi>;
+  devAhead: Reading<DevAheadKpi>;
+  openAlerts: NotWired;
+  mtta: NotWired;
+  activeUsers: NotWired;
+  practices: NotWired;
+  evals: NotWired;
+}
+
+export interface OverviewResponse {
+  generatedAt: string;
+  env: OverviewEnv;
+  /** Counts of the services whose probe is in `env` (prod targets, dev targets, or both). */
+  banner: Reading<Banner>;
+  kpis: OverviewKpis;
+  /** Attention first (unreachable, unhealthy, no data, unprobed, healthy), then by name. */
+  services: ServiceRow[];
+  box: BoxCard;
+}

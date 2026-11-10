@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import postgres from "postgres";
 import { createApp } from "../../src/app";
-import { EMPTY_SUMMARY, noCollectors } from "../support";
+import { EMPTY_SUMMARY, noCollectors, noOverview } from "../support";
 import { createDatabase } from "../../src/db";
 import { runMigrations } from "../../src/lib/migrate";
 
@@ -51,6 +51,7 @@ test("/healthz is 200 against the real database", async () => {
     identity: { version: "dev", sha: null },
     probeDatabase: database.ping,
     collectors: noCollectors,
+    overview: noOverview,
     apiToken: undefined,
   });
   const res = await app.request("/healthz");
@@ -69,6 +70,7 @@ test("/healthz degrades within the deadline when the database is unreachable", a
     identity: { version: "1.2.3", sha: "08679beff57e82e4749793b73bd7337bfeb796e8" },
     probeDatabase: database.ping,
     collectors: noCollectors,
+    overview: noOverview,
     apiToken: undefined,
   });
   const started = Date.now();

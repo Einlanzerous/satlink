@@ -1,0 +1,54 @@
+import type { CollectorStatus } from "../collector/status.js";
+import type { DailyDiskPoint } from "../forecast.js";
+
+/** One stored sample as the overview reads it. */
+export interface LatestSample {
+  ts: Date;
+  value: number;
+  labels: Record<string, unknown> | null;
+}
+/** The newest sample per (subject, metric), keyed by `latestKey`. */
+export type Latest = Map<string, LatestSample & { subject: string; metric: string }>;
+
+export interface ProbeHour {
+  subject: string;
+  /** Whole hours since the epoch (UTC). */
+  hourIdx: number;
+  value: number;
+  n: number;
+}
+
+/** A router's samples of one metric over the hour of data ending at `last`. */
+export interface TrafficRow {
+  subject: string;
+  metric: string;
+  n: number;
+  max: number;
+  sum: number;
+  last: Date;
+}
+
+export type LedgerRow = {
+  subject: string;
+  metric: string;
+  value: number;
+  labels: Record<string, unknown> | null;
+};
+
+/**
+ * Everything the pure assembly reads: store contents plus the registered collectors' status.
+ * Built by `readSnapshot` in production and by hand in unit tests.
+ */
+export interface Snapshot {
+  now: Date;
+  statuses: ReadonlyMap<string, CollectorStatus>;
+  /** Probe target names, prod and dev variants alike. */
+  targets: readonly string[];
+  mounts: readonly string[];
+  latest: Latest;
+  probeHistory: ProbeHour[];
+  traffic: TrafficRow[];
+  /** The newest ledger run, or null when no ledger sample exists in the window. */
+  ledger: { ts: Date; rows: LedgerRow[] } | null;
+  diskDaily: ReadonlyMap<string, DailyDiskPoint[]>;
+}

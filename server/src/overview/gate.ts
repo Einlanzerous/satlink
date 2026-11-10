@@ -1,0 +1,98 @@
+import type { NotWired, Provenance, Unavailable } from "@satlink/shared";
+import { STALE_AFTER_INTERVALS, type CollectorStatus } from "../collector/status.js";
+import { TRAEFIK_COLLECTOR } from "../collector/collectors/traefik/index.js";
+
+/** The collector behind each source, and the ticket that wires it when it is not registered. */
+export const COLLECTOR = {
+  probe: "probe",
+  docker: "docker",
+  ledger: "ledger",
+  memory: "host-memory",
+  gpu: "host-gpu",
+  backup: "host-backup",
+  disk: (mount: string) => `host-disk:${mount}`,
+  traefik: TRAEFIK_COLLECTOR,
+} as const;
+
+/** Registration is one line in collector/registry.ts, so a missing one means its ticket has not landed. */
+function wiredBy(name: string): string {
+  if (name === COLLECTOR.probe || name === COLLECTOR.docker) return "SATL-19";
+  if (name === COLLECTOR.ledger) return "SATL-22";
+  if (name === COLLECTOR.traefik) return "SATL-21";
+  return "SATL-20";
+}
+
+export type Gate =
+  | { open: true; source: string; intervalMs: number; collectorStale: boolean }
+  | { open: false; reading: NotWired | Unavailable };
+
+/**
+ * Whether a collector's data may be read at all. A collector whose latest run was `unavailable`
+ * or an `error` reports that CLASS (a fixed string; its own reason can carry detail from the
+ * source) and nothing it wrote earlier is shown as current. A collector that is not registered
+ * is `not_wired`, which is a different statement from a registered one that cannot read.
+ */
+export function gateFor(
+  statuses: ReadonlyMap<string, CollectorStatus>,
+  name: string,
+  /** The newest good sample this collector wrote, so a failing run can say how old the last good one is. */
+  lastGood: Date | null = null,
+): Gate {
+  const status = statuses.get(name);
+  if (!status) {
+    return {
+      open: false,
+      reading: {
+        kind: "not_wired",
+        ticket: wiredBy(name),
+        note: `collector ${name} is not registered`,
+      },
+    };
+  }
+  const closed = (reason: Unavailable["reason"], asOf: string | null): Gate => ({
+    open: false,
+    reading: {
+      kind: "unavailable",
+      source: name,
+      reason,
+      asOf,
+      stale: status.stale,
+      ...(lastGood && (reason === "collector_unavailable" || reason === "collector_error")
+        ? { lastGoodAt: lastGood.toISOString() }
+        : {}),
+    },
+  });
+  if (!status.lastRun) return closed("collector_not_run", null);
+  if (status.lastRun.status === "unavailable") {
+    return closed("collector_unavailable", status.lastRun.finishedAt);
+  }
+  if (status.lastRun.status === "error")
+    return closed("collector_error", status.lastRun.finishedAt);
+  return { open: true, source: name, intervalMs: status.intervalMs, collectorStale: status.stale };
+}
+
+/** `stale` for a sample: its collector is overdue, or the sample itself is older than 2 intervals. */
+export function provenance(
+  gate: Extract<Gate, { open: true }>,
+  sampleTs: Date,
+  now: Date,
+): Provenance {
+  return {
+    source: gate.source,
+    asOf: sampleTs.toISOString(),
+    stale:
+      gate.collectorStale ||
+      now.getTime() - sampleTs.getTime() > STALE_AFTER_INTERVALS * gate.intervalMs,
+  };
+}
+
+export const noSamples = (
+  gate: Extract<Gate, { open: true }>,
+  reason: Unavailable["reason"] = "no_samples",
+): Unavailable => ({
+  kind: "unavailable",
+  source: gate.source,
+  reason,
+  asOf: null,
+  stale: gate.collectorStale,
+});

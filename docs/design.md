@@ -172,6 +172,22 @@ intervals and timeouts are capped at 2^31-1 ms, because Bun clamps a larger time
 Error runs are logged by name and status (never the reason) so a collector failing every tick
 shows in `docker logs`.
 
+## The Overview API (SATL-28)
+
+`GET /api/overview` (`server/src/overview/`, contract in `docs/api.md`, types in `shared/src/overview.ts`)
+is the read side of the "absence is a value" rule. Every reading is a discriminated union
+(`value` | `unprobed` | `not_wired` | `unavailable` with a fixed reason class), so a client
+cannot draw a missing number as a zero without a type error. It reads the store only (newest sample
+per series, probe history, hourly rollups for the disk forecast, the ledger run as one timestamp)
+plus the collectors' run status; no migration was added. `read.ts` does the queries, `build.ts` is a
+pure function of a `Snapshot` (so known answers are unit-testable), `gate.ts` decides whether a
+collector may be read at all: a latest run of `unavailable` or `error` hides what it wrote earlier
+and reports the class, never its reason text; an unregistered collector is `not_wired`. Staleness is
+2x the collector interval from the run status, applied to the collector and to the sample. Rows are
+keyed by the probe target; the join keys and what a half-present service looks like are in
+`docs/api.md`. Each request is a handful of queries bounded by the BRIN index on `ts` (24 h window);
+concurrent requests per `env` share one in-flight build and a finished build is served for 10 s (a 6-million-row store made 50 parallel uncached requests take 8 s), never across an `env`, never a failure.
+
 ## Collectors never write zero when a source is unreadable
 
 A source that cannot be read produces **no observation**, plus a recorded

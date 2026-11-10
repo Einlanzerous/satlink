@@ -44,6 +44,7 @@ is SATL-14, secrets fan-out SATL-15).
   Persistence is SATL-35. Recorded GitHub responses for the reader tests are in
   `server/test/lib/fixtures/github/`, for the checks in `server/test/lib/fixtures/practices/` (`SOURCES.txt` says what is recorded and what is synthetic).
 - `server/src/collector/collectors/host/` — disk, memory, GPU and backup collectors (SATL-20) and `server/src/forecast.ts`; see `docs/collectors/host.md`.
+- `server/src/overview/` — the Overview API (SATL-28): `read.ts` (store queries), `build.ts` (pure assembly from a `Snapshot`), `gate.ts` (collector gating and staleness), `shape.ts` (join keys and small pure helpers), `index.ts` (`createOverview`); `routes/overview.ts` is `GET /api/overview`, `shared/src/overview.ts` its types, `docs/api.md` its contract.
 - `server/src/collector/collectors/traefik/` — the Traefik access-log rollup (SATL-21); `docs/collectors/traefik.md` is its contract.
 - `Dockerfile`, `.dockerignore` — the server image (multi-stage, Bun).
 - `client/` — `@satlink/client`. Vue 3 + Vite, Composition API. `src/styles/tokens.css`
@@ -170,3 +171,10 @@ docker build -t satlink .              # add --build-arg VERSION=x.y.z GIT_SHA=<
     store clock is ahead of the data: cutoff newer than the newest sample minus a day.
 14. `release.yml` skips cleanly while `RELEASE_BOT_APP_ID` and
     `RELEASE_BOT_PRIVATE_KEY` are absent (Signet fans them out in SATL-15).
+15. **The Overview never turns absence into a number.** Every reading in `GET /api/overview` is `value`,
+    `unprobed`, `not_wired` or `unavailable` (a fixed reason class, never a collector's own reason
+    text). `unprobed` is never counted healthy; a collector whose latest run failed hides what it wrote
+    earlier; a stale value is shown with its `asOf`. A numeric 0 in the response is a measurement, and a
+    test names each one. The route reads the store only and sits under `/api` (invariant 11). Builds are coalesced per `env`
+    and served for 10 s (`OVERVIEW_CACHE_TTL_MS`, `generatedAt` is the build time); the cache is behind
+    the auth gate, keyed by `env` alone, and a failed build is never cached.
