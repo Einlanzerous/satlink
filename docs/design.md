@@ -1,6 +1,6 @@
 # Satlink design: decisions so far
 
-Status: skeleton (SATL-12, SATL-13). These are the decisions the repo is built around.
+Status: skeleton plus the store (SATL-12, SATL-13, SATL-17). These are the decisions the repo is built around.
 Each says what was decided and why; later tickets refine, and a change to one
 belongs in the PR that makes it, in this file.
 
@@ -28,6 +28,93 @@ window, and raw rows can be pruned on a schedule without losing the trend.
 Hourly is the grain because the collectors run at minute granularity at most and
 the questions the dashboard answers ("what changed since yesterday") are not
 finer than that.
+
+### The store's shape
+
+Three tables (`server/src/schema.ts`, functions in `server/src/store/`):
+
+- `samples (subject, metric, ts, value, labels)`: narrow, append-only. `(subject, metric)`
+  is one series; `labels` describes a sample and is not part of the key. The primary
+  key `(subject, metric, ts)` serves "latest and range of a series" and makes a
+  retried write a no-op. A BRIN index on `ts` serves the time-only scans of rollup
+  and retention. `value` is CHECKed finite, and `insertSamples` rejects NaN and
+  Infinity before any write.
+- `collector_runs`: one row per run (`ok`, `unavailable`, `error`), trimmed to the
+  latest 500 per collector. Not-ok carries a reason; `unavailable` carries zero
+  samples (both CHECKs).
+- `hourly_rollups`: one row per series per UTC hour, unique on
+  `(subject, metric, hour_start)`, kept forever.
+
+**What an hourly rollup of latency means.** Percentiles do not compose: no function
+of sixty per-minute p95s is the hour's p95, so there is no hourly p50 or p95 column
+and none is faked. Every series gets `n, min, max, sum` (mean is `sum / n`). From
+those, a `latency_p95_ms` series reads as its worst minute's p95 (`max_value`), and
+`latency_p50_ms` additionally gets `weighted_sum` and `weight_sum`: the minute p50s
+weighted by that minute's `requests` sample, so a quiet minute does not count like a
+busy one (`weighted_sum / weight_sum`, null when there are no request counts). The
+metric names are the contract with the Traefik collector (SATL-21), listed in
+`store/types.ts`. A collector with a different kind of weighted value adds one entry
+to `WEIGHTED_BY`.
+
+**Retention.** `applyRetention` deletes raw samples whose hour ended more than 30
+days ago (cutoff floored to a UTC hour, so an hour goes whole), only where the
+series-hour has a rollup row counting exactly the raw rows still present. Rollups
+are never deleted; run history is trimmed to the latest 500 per collector. A weighted
+series also has to agree on its weight pairs (`weight_n`), and `requests` is kept while
+a `latency_p50_ms` raw row in the same hour is not being deleted with it.
+
+**The invariant.** A rollup is only ever written from a complete set of raw rows for
+its hour, and raw is only deleted when exactly those rows were rolled. It holds
+because of five rules, each enforced in code and tested:
+
+1. Raw is append-only until retention deletes a series-hour whole, so inside the
+   window a rollup whose `n` equals the raw count was computed from that very set of
+   rows (a count can only match if nothing was added).
+2. `rollupHour` overwrites an existing row only if the recomputed `n` and `weight_n`
+   are at least the stored ones. A re-run over a pruned remainder (60 minutes down to
+   one row) is a no-op, never a silent loss.
+3. **Late samples.** `insertSamples` refuses a sample older than the write horizon
+   (29 days, hour-floored) and returns it in `rejectedStale` instead of storing it; a
+   sample more than an hour in the future is refused as `rejectedFuture`, so a skewed
+   collector clock cannot park a row as the "latest" reading. Retention only touches
+   hours older than 30 days, so no write can ever target an hour that is being or has
+   been pruned: a pruned hour cannot grow new raw rows, and count equality cannot be
+   fooled by a different set of rows of the same size. The one-day gap is also the
+   tolerance for clock skew between inserting and pruning. Samples are never merged
+   into an already-pruned hour. The collector runtime must put `rejectedStale` and
+   `rejectedFuture` in the run's `reason` (an `ok` run may carry a note), so dropped
+   data is visible.
+4. **One clock.** The write horizon and the retention cutoff read the same store
+   clock (`clock.now` in `store/types.ts`); neither function takes a caller-supplied
+   "now". A backdated time to insert, or a future one to retention, would each break
+   rule 3. Only tests replace the clock, and restore it.
+5. On a primary-key conflict the first value wins: a retry that carries a different
+   value for the same (subject, metric, ts) does not rewrite history.
+
+**Scheduler contract (SATL-18).**
+
+- Roll hour H no earlier than H + 1 hour + the collector interval + the collector's
+  maximum run time, so the last minute of H has landed. Rolling earlier is safe (a
+  re-roll heals) but wasteful.
+- `insertSamples` returns `touchedHours`, the hours of the rows it really inserted.
+  Re-roll every touched hour that is already rolled (a minute that lands after its
+  hour's roll, or a backfill), within the write horizon.
+- `applyRetention()` returns `skippedHours`: hours past the cutoff that still hold raw
+  rows (never rolled, or a count or `weight_n` mismatch). These are stuck, not
+  finished: raw stays and the table grows until each is rolled. Run `rollupHour` for
+  every one of them, then retention again. Re-rolling a stuck hour is allowed at any
+  age, because its raw rows are complete.
+- Run retention daily. It is independent of the rollup job.
+- `rollupHour` is idempotent and safe at any time. For a series-hour whose raw has
+  already been pruned it is a no-op (the recomputation is empty or smaller than the
+  stored row), so never expect it to rebuild pruned history.
+- If the scheduler was down, roll the missed hours when it returns: a series with no
+  row yet is rolled even for an old hour, and retention keeps unrolled raw.
+- Values are bounded to +-1e15 (so an hour's `sum()` cannot overflow) and `requests`
+  must be non-negative; both are refused at insert and CHECKed in the table.
+- Readers: use `worstMinuteP95` and `requestWeightedP50`, whose names say what they
+  are, rather than reading `max_value` off a p95 series. Size figures and what they
+  mean for the budget: `docs/size-budget.md`.
 
 ## Collectors never write zero when a source is unreadable
 
@@ -106,5 +193,4 @@ Neither is `missing`, so the board never shows a gap nobody defined.
 ## Not decided yet
 
 The app shell and design tokens
-(SATL-14), secrets and runner onboarding (SATL-15), the schema, and the list of
-collectors.
+(SATL-14), secrets and runner onboarding (SATL-15), and the list of collectors.

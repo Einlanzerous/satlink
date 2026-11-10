@@ -1,0 +1,292 @@
+{
+  "id": "a7a3335b-5bfa-4a70-89ce-fb27e14bea9e",
+  "prevId": "7d100416-3691-4084-a08a-f30ccfcd1874",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.collector_runs": {
+      "name": "collector_runs",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "bigint",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "collector_runs_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "9223372036854775807",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "collector": {
+          "name": "collector",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "samples_written": {
+          "name": "samples_written",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "collector_runs_collector_started_idx": {
+          "name": "collector_runs_collector_started_idx",
+          "columns": [
+            {
+              "expression": "collector",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "started_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "collector_runs_samples_written": {
+          "name": "collector_runs_samples_written",
+          "value": "\"collector_runs\".\"samples_written\" >= 0"
+        },
+        "collector_runs_status": {
+          "name": "collector_runs_status",
+          "value": "\"collector_runs\".\"status\" IN ('ok', 'unavailable', 'error')"
+        },
+        "collector_runs_reason": {
+          "name": "collector_runs_reason",
+          "value": "\"collector_runs\".\"status\" = 'ok' OR \"collector_runs\".\"reason\" IS NOT NULL"
+        },
+        "collector_runs_unavailable_empty": {
+          "name": "collector_runs_unavailable_empty",
+          "value": "\"collector_runs\".\"status\" <> 'unavailable' OR \"collector_runs\".\"samples_written\" = 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.hourly_rollups": {
+      "name": "hourly_rollups",
+      "schema": "",
+      "columns": {
+        "subject": {
+          "name": "subject",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "metric": {
+          "name": "metric",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "hour_start": {
+          "name": "hour_start",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "n": {
+          "name": "n",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "min_value": {
+          "name": "min_value",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "max_value": {
+          "name": "max_value",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sum_value": {
+          "name": "sum_value",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "weighted_sum": {
+          "name": "weighted_sum",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "weight_sum": {
+          "name": "weight_sum",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "weight_n": {
+          "name": "weight_n",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "hourly_rollups_subject_metric_hour_start_pk": {
+          "name": "hourly_rollups_subject_metric_hour_start_pk",
+          "columns": ["subject", "metric", "hour_start"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "hourly_rollups_n_positive": {
+          "name": "hourly_rollups_n_positive",
+          "value": "\"hourly_rollups\".\"n\" > 0"
+        },
+        "hourly_rollups_values": {
+          "name": "hourly_rollups_values",
+          "value": "\"hourly_rollups\".\"min_value\" BETWEEN -1e15 AND 1e15 AND \"hourly_rollups\".\"max_value\" BETWEEN -1e15 AND 1e15 AND \"hourly_rollups\".\"sum_value\" BETWEEN -1e30 AND 1e30"
+        },
+        "hourly_rollups_weight_sum": {
+          "name": "hourly_rollups_weight_sum",
+          "value": "\"hourly_rollups\".\"weight_sum\" IS NULL OR \"hourly_rollups\".\"weight_sum\" >= 0"
+        },
+        "hourly_rollups_weight_n": {
+          "name": "hourly_rollups_weight_n",
+          "value": "coalesce(\"hourly_rollups\".\"weight_n\", 0) <= \"hourly_rollups\".\"n\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.samples": {
+      "name": "samples",
+      "schema": "",
+      "columns": {
+        "subject": {
+          "name": "subject",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "metric": {
+          "name": "metric",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ts": {
+          "name": "ts",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "labels": {
+          "name": "labels",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "samples_ts_brin_idx": {
+          "name": "samples_ts_brin_idx",
+          "columns": [
+            {
+              "expression": "ts",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "brin",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "samples_subject_metric_ts_pk": {
+          "name": "samples_subject_metric_ts_pk",
+          "columns": ["subject", "metric", "ts"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "samples_value_range": {
+          "name": "samples_value_range",
+          "value": "\"samples\".\"value\" BETWEEN -1e15 AND 1e15"
+        },
+        "samples_requests_nonnegative": {
+          "name": "samples_requests_nonnegative",
+          "value": "\"samples\".\"metric\" <> 'requests' OR \"samples\".\"value\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}
