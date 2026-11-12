@@ -62,7 +62,7 @@ is SATL-14, secrets fan-out SATL-15).
 - `docs/collectors/ledger.md` — the delivery-ledger collector (SATL-22): samples, unavailable cases.
 - `docs/design.md` — architecture decisions so far. `docs/size-budget.md` — store size arithmetic and measurement.
 - `.github/workflows/` — `ci.yml` (`check`, `unit`, `integration`,
-  `client-build`) and `release.yml` (release-please).
+  `client-build`), `release.yml` (release-please) and `image.yml` (ghcr image on `release: published` or a dispatch with a `tag`; PRs build without pushing; SATL-50).
 
 ## Commands
 
