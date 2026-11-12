@@ -1,5 +1,5 @@
 import { mount } from "@vue/test-utils";
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Reading, Unprobed, UnavailableReason } from "@satlink/shared";
 import { UNAVAILABLE_REASONS } from "@satlink/shared";
 import ReadingView from "../src/components/ReadingView.vue";
@@ -26,6 +26,16 @@ const BY_KIND = {
   not_wired: notWired,
   unavailable,
 } satisfies Record<AnyReading<number>["kind"], AnyReading<number>>;
+
+// The view prints a bare HH:MM only for today. The fixtures above are fixed instants, so the clock
+// is pinned to the same day: without this the suite passes on the day it is written and fails after.
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-11-10T13:00:00.000Z"));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 function render(reading: AnyReading<number>) {
   return mount(ReadingView<number>, {
