@@ -59,3 +59,83 @@ describe("PRACTICES_GITHUB_TOKEN (SATL-35)", () => {
     ).toBe("t");
   });
 });
+
+describe("SWITCHYARD_ALLOW_HTTP_HOST (SATL-49)", () => {
+  const parse = (url: string, allow?: string) =>
+    parseEnv({ DATABASE_URL: URL, SWITCHYARD_URL: url, SWITCHYARD_ALLOW_HTTP_HOST: allow });
+
+  test("an http URL whose hostname equals the allowed host is accepted, case-insensitively", () => {
+    expect(parse("http://switchyard:4002", "switchyard").SWITCHYARD_URL).toBe(
+      "http://switchyard:4002",
+    );
+    expect(parse("http://switchyard/", "switchyard").SWITCHYARD_URL).toBeDefined();
+    expect(parse("http://SwitchYard:4002", "switchyard").SWITCHYARD_URL).toBeDefined();
+    expect(parse("http://switchyard:4002", "SWITCHYARD").SWITCHYARD_URL).toBeDefined();
+  });
+
+  test("lookalike and userinfo hosts are refused, naming the URL", () => {
+    for (const bad of [
+      "http://switchyard@evil/",
+      "http://switchyard:pw@evil:4002/",
+      "http://switchyard.evil.example",
+      "http://switchyard-x",
+      "http://xswitchyard",
+      "http://evil/#switchyard",
+      "http://evil/?h=switchyard",
+      "http://evil",
+    ]) {
+      expect(() => parse(bad, "switchyard")).toThrow(/SWITCHYARD_URL/);
+    }
+  });
+
+  test("the error says what is wrong", () => {
+    expect(() => parse("http://switchyard:4002")).toThrow(/only for localhost.*use https/);
+    expect(() => parse("http://evil", "switchyard")).toThrow(
+      /does not equal SWITCHYARD_ALLOW_HTTP_HOST/,
+    );
+    expect(() => parse("http://switchyard", "sw*")).toThrow(
+      /SWITCHYARD_ALLOW_HTTP_HOST.*bare hostname/,
+    );
+  });
+
+  test("unset (or blank) leaves http loopback-only; loopback and https are unchanged", () => {
+    for (const allow of [undefined, "", "  "]) {
+      expect(() => parse("http://switchyard:4002", allow)).toThrow(/SWITCHYARD_URL/);
+      expect(parse("http://localhost:4002", allow).SWITCHYARD_URL).toBeDefined();
+      expect(parse("http://[::1]:4002", allow).SWITCHYARD_URL).toBeDefined();
+    }
+    expect(parse("http://127.0.0.1:4002", "switchyard").SWITCHYARD_URL).toBeDefined();
+    expect(parse("https://switchyard.example.com", "switchyard").SWITCHYARD_URL).toBeDefined();
+    expect(parse("https://elsewhere", "switchyard").SWITCHYARD_URL).toBeDefined();
+  });
+
+  test("query and fragment are still refused for the allowed host", () => {
+    for (const bad of ["http://switchyard/?a=1", "http://switchyard/#x", "http://switchyard?"]) {
+      expect(() => parse(bad, "switchyard")).toThrow(/SWITCHYARD_URL.*no query or fragment/);
+    }
+  });
+
+  test("the allowed host must be one bare hostname", () => {
+    for (const bad of [
+      "http://switchyard",
+      "switchyard:4002",
+      "switchyard/",
+      "*.example",
+      "*",
+      "a,b",
+      "a b",
+      "user@switchyard",
+      ".switchyard",
+      "switchyard.",
+      "-switchyard",
+    ]) {
+      expect(() => parse("http://switchyard", bad)).toThrow(/SWITCHYARD_ALLOW_HTTP_HOST/);
+    }
+  });
+
+  test("an allowed host with no URL is harmless", () => {
+    expect(
+      parseEnv({ DATABASE_URL: URL, SWITCHYARD_ALLOW_HTTP_HOST: "switchyard" }).SWITCHYARD_URL,
+    ).toBeUndefined();
+  });
+});

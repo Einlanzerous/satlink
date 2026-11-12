@@ -22,7 +22,13 @@ new response shape makes every service unavailable until the reader is updated. 
 deliberate (fail closed), not a bug. Unknown extra fields are ignored.
 
 `SWITCHYARD_URL` must be https, or http only for localhost, 127.0.0.1 or ::1 (the bearer token
-must not cross a network in cleartext), with no query or fragment.
+must not cross a network in cleartext), with no query or fragment. One named exception (SATL-49):
+`SWITCHYARD_ALLOW_HTTP_HOST`, a single bare hostname (no scheme, port, path, wildcard or list;
+blank is unset). An http URL is then accepted when its parsed hostname equals that value exactly,
+case-insensitively, so `http://switchyard:4002` works on the Docker bridge (`construct_net`), where
+the token never leaves the host. Deploy sets it to `switchyard` (SATL-15). Lookalikes
+(`switchyard.evil.example`, `switchyard-x`, `http://switchyard@evil/`) are refused, and unset
+means loopback-only as before.
 
 ## Samples
 

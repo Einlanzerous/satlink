@@ -141,7 +141,9 @@ docker build -t satlink .              # add --build-arg VERSION=x.y.z GIT_SHA=<
    `restart: unless-stopped` is what recovers it.
 8. **Env vars take one of three shapes** (`lib/env-blank.ts`): has a default,
    `blankAsDefault`; optional, `blankAsUnset`; required, neither (a blank fails
-   boot). Blank is unset, never configured.
+   boot). Blank is unset, never configured. `SWITCHYARD_URL` over cleartext http is
+   accepted only for loopback or the single host in `SWITCHYARD_ALLOW_HTTP_HOST` (SATL-49; exact
+   parsed-hostname match, checked across fields in `env.ts`); never widen it to a list, suffix or wildcard.
 9. **Migrations follow switchyard's five rules** (`docs/migrations.md` there):
    additive on hot tables, a two-PR ladder for destructive change, batched
    backfills, no subquery CHECKs, `CONCURRENTLY` indexes on populated tables
