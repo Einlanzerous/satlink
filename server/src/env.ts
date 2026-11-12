@@ -108,7 +108,7 @@ const Env = z
     // Cross-field: the URL's own check cannot see the allowed host. Already-invalid fields are
     // reported by their own issues, so only a well-formed URL gets here.
     const raw = env.SWITCHYARD_URL;
-    if (raw === undefined) return;
+    if (raw === undefined || !URL.canParse(raw)) return;
     const u = new URL(raw);
     if (u.protocol !== "http:") return;
     const host = u.hostname.toLowerCase();
@@ -145,6 +145,9 @@ export function parseEnv(raw: Record<string, string | undefined>): Env {
 }
 
 function hasNoQueryOrFragment(raw: string): boolean {
+  // An unparseable string must fail validation, not throw: the raw TypeError carries the whole
+  // input, userinfo included, into the boot log.
+  if (!URL.canParse(raw)) return false;
   const u = new URL(raw);
   return u.search === "" && u.hash === "" && !raw.includes("?") && !raw.includes("#");
 }

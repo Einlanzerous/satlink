@@ -73,6 +73,17 @@ describe("SWITCHYARD_ALLOW_HTTP_HOST (SATL-49)", () => {
     expect(parse("http://switchyard:4002", "SWITCHYARD").SWITCHYARD_URL).toBeDefined();
   });
 
+  test("an unparseable URL fails validation without echoing its userinfo", () => {
+    let message = "";
+    try {
+      parse("http://user:SECRETPW@evil%2f.x", "switchyard");
+    } catch (e) {
+      message = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+    }
+    expect(message).toContain("SWITCHYARD_URL");
+    expect(message).not.toContain("SECRETPW");
+  });
+
   test("lookalike and userinfo hosts are refused, naming the URL", () => {
     for (const bad of [
       "http://switchyard@evil/",
