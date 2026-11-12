@@ -17,7 +17,8 @@ name: Image
 # never `latest`. construct-server pins first-party images by major.minor
 # (e.g. TRESTLE_TAG=0.1 in versions.env) and the image label must equal the
 # version /healthz reports, which PRINCIPLES.md section 4 says is bare semver.
-# A prerelease publishes only its full version, so it cannot move the pin.
+# `:X.Y` is pushed only for the highest non-prerelease X.Y.* tag, so a backfill or a
+# prerelease can never move the pin backwards; `:X.Y.Z` is never overwritten.
 #
 # Package visibility is deliberately not touched here: a package from a private
 # repo starts private and making it public is the owner's decision.
@@ -56,6 +57,8 @@ jobs:
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # No VERSION or GIT_SHA: a build outside a release reports `dev` (CLAUDE.md invariant 6).
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -71,35 +74,88 @@ jobs:
     permissions:
       contents: read
       packages: write
-    # Never cancelled: a half-pushed manifest is worse than a slow queue.
+    # ONE group for every publish, not one per tag: two releases close together
+    # would otherwise race for :X.Y. Never cancelled: a half-pushed manifest is
+    # worse than a slow queue.
     concurrency:
-      group: image-publish-${{ github.event.release.tag_name || inputs.tag }}
+      group: image-publish
       cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - id: ver
         # Inputs arrive by env, never ${{ }} pasted into the script.
         env:
           RAW_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
         run: |
           set -euo pipefail
+          # Whole-string match: `grep` matches per line, so a tag containing a newline
+          # could pass on one line and then inject keys into $GITHUB_OUTPUT.
           # SemVer 2.0.0 (semver.org) as POSIX ERE, with the `v` that release-please writes.
           SEMVER='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?$'
-          if ! printf '%s' "$RAW_TAG" | grep -qE "$SEMVER"; then
-            echo "::error::'$RAW_TAG' is not a vX.Y.Z release tag; refusing to publish"
+          if [[ "$RAW_TAG" =~ [[:cntrl:]] ]] || [[ ! "$RAW_TAG" =~ $SEMVER ]]; then
+            # %q keeps a hostile value on one line, so it cannot forge a workflow command.
+            printf '::error::%q is not a vX.Y.Z release tag; refusing to publish\n' "$RAW_TAG"
+            exit 1
+          fi
+          # Only a manual run needs this: a `release` event is already a published
+          # release. Running from main means the workflow logic is main's reviewed one.
+          if [ "$EVENT" = workflow_dispatch ] && [ "$REF" != refs/heads/main ]; then
+            echo "::error::dispatch only from main, not $REF"
+            exit 1
+          fi
+          # A tag with no published release is not a release (release-please makes
+          # the tag and the release together), so a stray tag cannot be published.
+          draft="$(gh release view "$RAW_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" || {
+            echo "::error::$RAW_TAG has no GitHub release"
+            exit 1
+          }
+          if [ "$draft" != false ]; then
+            echo "::error::the release for $RAW_TAG is a draft"
             exit 1
           fi
           echo "tag=$RAW_TAG" >> "$GITHUB_OUTPUT"
           echo "stamp=${RAW_TAG#v}" >> "$GITHUB_OUTPUT"
 
       # The tagged ref, never main's head: on workflow_dispatch github.sha is the
-      # branch the run was started from.
+      # branch the run was started from. Full history for the tag and ancestry checks.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ steps.ver.outputs.tag }}
+          fetch-depth: 0
           persist-credentials: false
 
       - id: rev
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        env:
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          # Release tags come from main; a tag pointing anywhere else (a side branch,
+          # a force-pushed ref) must not become a deployable image.
+          git merge-base --is-ancestor "$sha" origin/main || {
+            echo "::error::$TAG ($sha) is not reachable from main"
+            exit 1
+          }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      # :X.Y moves, so it may only move forward: emit it only when this is the highest
+      # non-prerelease vX.Y.* tag. A backfill of an older patch, or a prerelease, never
+      # drags the pin backwards.
+      - id: minor
+        env:
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          set -euo pipefail
+          latest=false
+          if [[ "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.[0-9]+$ ]]; then
+            highest="$(git tag -l "v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.*" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+            [ "$highest" = "$TAG" ] && latest=true
+          fi
+          echo "$TAG: moves :X.Y = $latest"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
@@ -107,6 +163,24 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      # :X.Y.Z is immutable. A rebuild of a published version is a human decision,
+      # so it fails here rather than silently replacing what a deploy may have pinned.
+      - name: refuse to overwrite an existing version
+        env:
+          IMAGE: ghcr.io/einlanzerous/satlink:${{ steps.ver.outputs.stamp }}
+        run: |
+          set -uo pipefail
+          if out="$(docker buildx imagetools inspect "$IMAGE" 2>&1)"; then
+            echo "::error::$IMAGE already exists; refusing to overwrite it. Delete the tag deliberately if a rebuild is intended."
+            exit 1
+          fi
+          # Only a clean "not found" means free; any other failure (auth, network) must not read as free.
+          if ! printf '%s' "$out" | grep -qiE 'not found|manifest unknown|name unknown'; then
+            echo "::error::could not tell whether $IMAGE exists: $out"
+            exit 1
+          fi
+          echo "$IMAGE is free"
 
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
@@ -120,7 +194,7 @@ jobs:
           # (which on workflow_dispatch is a branch).
           tags: |
             type=semver,pattern={{version}},value=${{ steps.ver.outputs.tag }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ steps.ver.outputs.tag }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ steps.ver.outputs.tag }},enable=${{ steps.minor.outputs.latest == 'true' }}
           # revision is set from the checked-out commit because the action's default
           # is github.sha, which is main's head on a dispatch.
           labels: |
