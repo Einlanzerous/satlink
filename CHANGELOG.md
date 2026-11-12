@@ -1,0 +1,32 @@
+# Changelog
+
+## 0.1.0 (2026-11-12)
+
+
+### Features
+
+* **client:** add the app shell, design tokens and navigation (SATL-14) ([#2](https://github.com/Einlanzerous/satlink/issues/2)) ([c86a1b9](https://github.com/Einlanzerous/satlink/commit/c86a1b923436db7570c234d9a7ce9f314917d6c6))
+* **client:** add the Overview board (SATL-29) ([#16](https://github.com/Einlanzerous/satlink/issues/16)) ([059ba0e](https://github.com/Einlanzerous/satlink/commit/059ba0e99a7a4f0a3f3583c96fd6ba2a894e4e9e))
+* **client:** add the Practices board (SATL-36) ([#19](https://github.com/Einlanzerous/satlink/issues/19)) ([372fbde](https://github.com/Einlanzerous/satlink/commit/372fbde9cbb5a4be03b0b9ed41b67c0e25b6ab68))
+* **client:** add the Service drill-down board (SATL-47) ([#20](https://github.com/Einlanzerous/satlink/issues/20)) ([76e82cf](https://github.com/Einlanzerous/satlink/commit/76e82cf28fbccfbe7f6dabd4f9b4bd8b8f03728a))
+* **env:** allow cleartext http to one named host for Switchyard (SATL-49) ([#21](https://github.com/Einlanzerous/satlink/issues/21)) ([57f920b](https://github.com/Einlanzerous/satlink/commit/57f920b356f33a9c0d01b6e53c03174f7c92ad5c))
+* **repo:** scaffold the satlink workspace, CI and doctrine (SATL-12) ([#1](https://github.com/Einlanzerous/satlink/issues/1)) ([6eccad9](https://github.com/Einlanzerous/satlink/commit/6eccad9e2fb80ae513b8be050374247039152179))
+* **server:** add the collector runtime, maintenance jobs and run-status API (SATL-18) ([#9](https://github.com/Einlanzerous/satlink/issues/9)) ([2720aca](https://github.com/Einlanzerous/satlink/commit/2720aca845b0dcf6c84c78462f991c98aba74c68))
+* **server:** add the delivery-ledger collector (SATL-22) ([#12](https://github.com/Einlanzerous/satlink/issues/12)) ([e73f930](https://github.com/Einlanzerous/satlink/commit/e73f9307c57360ee4393a9a770f8b5964b8fb753))
+* **server:** add the host collectors and disk forecast (SATL-20) ([#13](https://github.com/Einlanzerous/satlink/issues/13)) ([fdcf46d](https://github.com/Einlanzerous/satlink/commit/fdcf46d4bb644c3aa9c83be7b8452468cbc6c18d))
+* **server:** add the Overview API (SATL-28) ([#15](https://github.com/Einlanzerous/satlink/issues/15)) ([a25c529](https://github.com/Einlanzerous/satlink/commit/a25c52997afdc22214afb6b6f348c7a061b128d9))
+* **server:** add the Postgres connection-count sampler (SATL-23) ([#10](https://github.com/Einlanzerous/satlink/issues/10)) ([68e330e](https://github.com/Einlanzerous/satlink/commit/68e330e99b2d3d1fabc5d079d217caf43bc266d4))
+* **server:** add the practices registry, repo scoping and fail-closed reader (SATL-41) ([#4](https://github.com/Einlanzerous/satlink/issues/4)) ([23bfc18](https://github.com/Einlanzerous/satlink/commit/23bfc18b95f334f4bd516d1efc0e86111657ea3b))
+* **server:** add the Practices snapshot, trend and API (SATL-35) ([#17](https://github.com/Einlanzerous/satlink/issues/17)) ([c1406eb](https://github.com/Einlanzerous/satlink/commit/c1406eb08c5bb44507682bd1605c360188a2a1be))
+* **server:** add the probe and Docker-state collectors (SATL-19) ([#11](https://github.com/Einlanzerous/satlink/issues/11)) ([3bb19c0](https://github.com/Einlanzerous/satlink/commit/3bb19c03d3f1d4838c3004f9b96e944a726b897a))
+* **server:** add the sample store, hourly rollups and retention (SATL-17) ([#5](https://github.com/Einlanzerous/satlink/issues/5)) ([8116a17](https://github.com/Einlanzerous/satlink/commit/8116a172cb3acfa4551b43cc646632c01910d1b0))
+* **server:** add the server skeleton, /healthz contract and Dockerfile (SATL-13) ([#3](https://github.com/Einlanzerous/satlink/issues/3)) ([3e16d97](https://github.com/Einlanzerous/satlink/commit/3e16d976a66839cbd062637c6ec0e98eb1a559fe))
+* **server:** add the Service drill-down API (SATL-30) ([#18](https://github.com/Einlanzerous/satlink/issues/18)) ([35d84e9](https://github.com/Einlanzerous/satlink/commit/35d84e9373d865076a768a74892416c974c6f81f))
+* **server:** add the six practice checks (SATL-34) ([#8](https://github.com/Einlanzerous/satlink/issues/8)) ([dcb51f2](https://github.com/Einlanzerous/satlink/commit/dcb51f2424cfd704e3fdee05c6172f802f914584))
+* **server:** add the Traefik access-log rollup collector (SATL-21) ([#14](https://github.com/Einlanzerous/satlink/issues/14)) ([76b1165](https://github.com/Einlanzerous/satlink/commit/76b1165aadb86e671e5c0cf4b73efda57c4042c1))
+
+
+### Maintenance
+
+* **release:** start satlink at 0.x with bump-minor-pre-major (SATL-15) ([#7](https://github.com/Einlanzerous/satlink/issues/7)) ([82b73a0](https://github.com/Einlanzerous/satlink/commit/82b73a04c0afde840aac9e7e281873f4b0643467))
+* **repo:** initial README ([ac417a7](https://github.com/Einlanzerous/satlink/commit/ac417a73b25afb9598fa646ac1935fd5c27ce995))
