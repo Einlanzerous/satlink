@@ -4,7 +4,7 @@
 //   DATABASE_URL_TEST=postgres://postgres@localhost:5432/satlink_test \
 //     bun --preload ./test/db-guard.ts test/practices-size.ts [evidence-chars] [vacuum-every-days]
 //
-// The evidence length defaults to 120, a little over what the six checks write. A vacuum runs
+// The evidence length defaults to 120, a little over what the practice checks write. A vacuum runs
 // every N days (default 1; 0 = never), to show what the budget owes to autovacuum.
 import postgres from "postgres";
 import { createDatabase } from "../src/db";

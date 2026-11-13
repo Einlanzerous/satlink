@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
 import type { GithubReader } from "../../src/practices/github.js";
-import { PRACTICE_IDS, PRACTICES } from "../../src/practices/registry.js";
+import {
+  PRACTICE_IDS,
+  PRACTICES,
+  type Practice,
+  type PracticeId,
+} from "../../src/practices/registry.js";
 import type { RepoEntry } from "../../src/practices/repo-scope.js";
 import { countsByState, scanCell, type CheckFn } from "../../src/practices/scan";
 
@@ -14,11 +19,10 @@ const site: RepoEntry = { name: "demo-site", kind: "site", derivation: [] };
 const byId = (id: string) => PRACTICES.find((p) => p.id === id)!;
 
 describe("registry", () => {
-  test("has the eight design columns, once each, in board order", () => {
+  test("has the seven design columns, once each, in board order", () => {
     expect(PRACTICES.map((p) => p.column)).toEqual([
       "PR",
       "Plan",
-      "Dispatch",
       "Runner",
       "Wiki",
       "Portfolio",
@@ -28,9 +32,12 @@ describe("registry", () => {
     expect(PRACTICES.map((p) => p.id)).toEqual([...PRACTICE_IDS]);
   });
 
-  test("only Plan and Dispatch are undefined, and they carry no fix", () => {
-    const undef = PRACTICES.filter((p) => !p.check.defined).map((p) => p.id);
-    expect(undef).toEqual(["plan", "dispatch"]);
+  test("Dispatch is cut: the column is gone until Switchyard holds a dispatch project list (SATL-33)", () => {
+    expect(PRACTICES.map((p) => p.id as string)).not.toContain("dispatch");
+    expect(PRACTICES.map((p) => p.column)).not.toContain("Dispatch");
+  });
+
+  test("a practice carries a fix exactly when it is defined", () => {
     for (const p of PRACTICES) expect(p.fix === null).toBe(!p.check.defined);
   });
 });
@@ -38,10 +45,16 @@ describe("registry", () => {
 describe("scanCell", () => {
   test("an undefined practice is not_defined, even with a check registered for it", async () => {
     const checks = { anything: (async () => ({ state: "missing", evidence: "x" })) as CheckFn };
-    for (const id of ["plan", "dispatch"]) {
-      const r = await scanCell(service, byId(id), { reader, checks });
-      expect(r.state).toBe("not_defined");
-    }
+    // Made up, so the test does not depend on which real practices are undecided.
+    const undecided: Practice = {
+      id: "pilot" as PracticeId,
+      column: "Pilot",
+      appliesTo: ["service"],
+      check: { defined: false, decidedBy: "SATL-0" },
+      fix: null,
+    };
+    const r = await scanCell(service, undecided, { reader, checks });
+    expect(r).toEqual({ state: "not_defined", evidence: "Pilot is undecided (SATL-0)" });
   });
 
   test("a defined practice with no check function is not_implemented, never missing", async () => {

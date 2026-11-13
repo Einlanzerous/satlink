@@ -238,7 +238,7 @@ indexes need their own non-transactional file, added when the first one is).
 
 ## Practices scanner core
 
-The practices board (SATL-6) scores each repo against eight practices read from its default
+The practices board (SATL-6) scores each repo against seven practices read from its default
 branch. `server/src/practices/` holds the parts every check shares.
 
 **Repo list.** Derived, not typed: every compose service whose image is under
@@ -290,9 +290,28 @@ the self-hosted runner, so any repo that calls it needs one).
 `scan-all.ts` scans `repos.json` once with `GITHUB_TOKEN` taken from the environment and prints
 counts per state per column through `countsByState`, never per-repo values.
 
-**Undecided practices.** Plan and Dispatch have no check until SATL-33 is decided and report
+**Undecided practices.** Plan has no check until its subtask of SATL-33 lands (SATL-53) and reports
 `not_defined`; a defined practice whose check is not written yet reports `not_implemented`.
 Neither is `missing`, so the board never shows a gap nobody defined.
+
+## Practice definitions (SATL-33)
+
+SATL-33's approved plan is the decision of record for what Plan, Dispatch and a stale reviewer
+config mean as practices; this section states what was settled and repeats none of the reasoning.
+Each subtask adds its part.
+
+**Dispatch (SATL-52): there is no Dispatch column.** The registry has no `dispatch` entry, so the
+matrix has seven columns. Eligibility today is a constant in Switchyard's dispatcher and arming is
+a host file, so a per-repo cell would read `missing` for every repo but one and tell nothing. A new
+SATL ticket brings the column back once Switchyard holds a dispatch project list to read. Scans
+stored before the cut hold a `not_defined` `dispatch` cell per repo; they still build (the row
+carries the cell, no column draws it, no KPI counts it) and retention removes them with the scans.
+
+What another project needs to become dispatch-eligible is Switchyard work, recorded in the plan: a
+project list in place of `DISPATCH_PROJECT_KEY` (`frontier.ts`) and the `DISPATCH_REPO_URL` default
+(`dispatch.ts`), a per-repo local gate in place of `verify:fast` (`session.ts`), clone naming
+and a push login not tied to `switchyard-<KEY>` (`paths.ts`), and a working PR reviewer in the
+joining repo.
 
 ## The practices snapshot and trend (SATL-35)
 

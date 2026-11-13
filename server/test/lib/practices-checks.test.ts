@@ -5,7 +5,7 @@ import { judgeDockerfile } from "../../src/practices/checks/base-image.js";
 import { parseSystems } from "../../src/practices/checks/portfolio.js";
 import { createGithubReader } from "../../src/practices/github.js";
 import type { ApiRead, FileRead, GithubReader } from "../../src/practices/github.js";
-import { PRACTICES } from "../../src/practices/registry.js";
+import { PRACTICES, type Practice, type PracticeId } from "../../src/practices/registry.js";
 import type { RepoEntry } from "../../src/practices/repo-scope.js";
 import { scanCell } from "../../src/practices/scan.js";
 
@@ -480,10 +480,20 @@ describe("through the real reader", () => {
 });
 
 describe("registry wiring", () => {
-  test("every defined practice has a check; Plan and Dispatch stay not_defined", async () => {
+  test("every defined practice has a check, and an undefined one is not_defined", async () => {
     for (const p of PRACTICES) {
       if (p.check.defined) expect(CHECKS[p.check.id]).toBeDefined();
       else expect((await cell(p.id, repo("demo"), fake())).state).toBe("not_defined");
     }
+    // Whichever real practices are undecided, a made-up one is the case that stays covered.
+    const made: Practice = {
+      id: "pilot" as PracticeId,
+      column: "Pilot",
+      appliesTo: ["service"],
+      check: { defined: false, decidedBy: "SATL-0" },
+      fix: null,
+    };
+    const r = await scanCell(repo("demo"), made, { reader: fake(), checks: CHECKS });
+    expect(r.state).toBe("not_defined");
   });
 });

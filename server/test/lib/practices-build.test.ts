@@ -1,8 +1,21 @@
 import { describe, expect, test } from "bun:test";
 
 import { buildPractices, type PracticesInput } from "../../src/practices/build";
-import { PRACTICES } from "../../src/practices/registry";
+import { PRACTICES, type Practice, type PracticeId } from "../../src/practices/registry";
 import { SCAN_INTERVAL_MS, type LatestScan } from "../../src/practices/store";
+
+// A made-up undecided practice: the not_defined branch is tested on it, not on a real practice
+// whose status changes as tickets land.
+const PILOT: Practice = {
+  id: "pilot" as PracticeId,
+  column: "Pilot",
+  appliesTo: ["service", "host", "site", "library"],
+  check: { defined: false, decidedBy: "SATL-0" },
+  fix: null,
+};
+// Without the real Plan, whose status is not this test's business.
+const DEFINED = PRACTICES.filter((p) => p.id !== "plan");
+const WITH_PILOT = [DEFINED[0]!, PILOT, ...DEFINED.slice(1)];
 
 const NOW = new Date("2026-06-10T12:00:00Z");
 const REPOS = [
@@ -10,10 +23,14 @@ const REPOS = [
   { name: "beta", kind: "host" as const },
 ];
 
-function scan(over: Partial<LatestScan> = {}, finishedAt = new Date(NOW.getTime() - 3_600_000)) {
+function scan(
+  over: Partial<LatestScan> = {},
+  finishedAt = new Date(NOW.getTime() - 3_600_000),
+  practices: readonly Practice[] = PRACTICES,
+) {
   const cells: LatestScan["cells"] = [];
   for (const repo of REPOS) {
-    for (const p of PRACTICES) {
+    for (const p of practices) {
       const state = !p.check.defined
         ? "not_defined"
         : repo.name === "alpha"
@@ -60,12 +77,13 @@ describe("buildPractices", () => {
   });
 
   test("columns carry the registry's fix and say which are not defined", () => {
-    const r = buildPractices(input());
+    const r = buildPractices(
+      input({ scan: scan({}, undefined, WITH_PILOT), practices: WITH_PILOT }),
+    );
     if (r.kind !== "ok") throw new Error("expected ok");
     expect(r.columns.map((c) => [c.id, c.state])).toEqual([
       ["pr", "defined"],
-      ["plan", "not_defined"],
-      ["dispatch", "not_defined"],
+      ["pilot", "not_defined"],
       ["runner", "defined"],
       ["wiki", "defined"],
       ["portfolio", "defined"],
@@ -73,8 +91,30 @@ describe("buildPractices", () => {
       ["base_image", "defined"],
     ]);
     expect(r.columns[0]!.fix?.path).toBe(".github/workflows/pr-review.yml");
-    expect(r.columns[1]).toMatchObject({ fix: null, decidedBy: "SATL-33" });
-    expect(r.kpis.fullyCovered.excludedColumns).toEqual(["plan", "dispatch"]);
+    expect(r.columns[1]).toMatchObject({ fix: null, decidedBy: "SATL-0" });
+    expect(r.kpis.fullyCovered.excludedColumns).toEqual(["pilot"]);
+  });
+
+  test("a stored scan from before the Dispatch cut still builds: its cells are rows, never a column", () => {
+    const finishedAt = new Date(NOW.getTime() - 3_600_000);
+    const earlier = scan();
+    for (const repo of REPOS) {
+      earlier.cells.push({
+        repo: repo.name,
+        practice: "dispatch",
+        state: "not_defined",
+        evidence: "Dispatch is undecided (SATL-33)",
+        observedAt: finishedAt,
+      });
+    }
+    const r = buildPractices(input({ scan: earlier }));
+    const without = buildPractices(input());
+    if (r.kind !== "ok" || without.kind !== "ok") throw new Error("expected ok");
+    expect(r.columns.map((c) => c.id)).not.toContain("dispatch");
+    expect(r.rows[0]!.cells.dispatch).toMatchObject({ state: "not_defined" });
+    // The orphan cells change nothing a client counts.
+    expect(r.columns).toEqual(without.columns);
+    expect(r.kpis).toEqual(without.kpis);
   });
 
   test("rows follow the repo list and carry kind and cells", () => {
@@ -84,7 +124,7 @@ describe("buildPractices", () => {
       ["alpha", "service"],
       ["beta", "host"],
     ]);
-    expect(r.rows[0]!.cells.plan).toMatchObject({ state: "not_defined" });
+    expect(r.rows[0]!.cells.pr).toMatchObject({ state: "present" });
     expect(r.rows[1]!.cells.pr).toMatchObject({ state: "missing", evidence: "e" });
   });
 
@@ -136,16 +176,16 @@ describe("buildPractices", () => {
   });
 
   test("columns count their missing and unreadable cells apart, for the board", () => {
-    const s = scan();
+    const s = scan({}, undefined, WITH_PILOT);
     // alpha is all present and beta all missing; make one of beta's runner cells unreadable
     const i = s.cells.findIndex((c) => c.repo === "beta" && c.practice === "runner");
     s.cells[i] = { ...s.cells[i]!, state: "unreadable" };
-    const r = buildPractices(input({ scan: s }));
+    const r = buildPractices(input({ scan: s, practices: WITH_PILOT }));
     if (r.kind !== "ok") throw new Error("expected ok");
     const col = (id: string) => r.columns.find((c) => c.id === id)!;
     expect(col("pr")).toMatchObject({ missingCells: 1, unreadableCells: 0 });
     expect(col("runner")).toMatchObject({ missingCells: 0, unreadableCells: 1 });
-    expect(col("plan")).toMatchObject({ missingCells: 0, unreadableCells: 0 });
+    expect(col("pilot")).toMatchObject({ missingCells: 0, unreadableCells: 0 });
   });
 
   test("the latest run is reported beside a stored scan", () => {

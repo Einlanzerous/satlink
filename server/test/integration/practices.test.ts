@@ -326,7 +326,7 @@ describe("the scan task", () => {
     expect(latest).toMatchObject({ status: "partial", reposTotal: 3, reposUnreadable: 1 });
     const gamma = latest!.cells.filter((c) => c.repo === "gamma");
     expect(gamma.filter((c) => c.state === "unreadable")).toHaveLength(6);
-    expect(gamma.filter((c) => c.state === "not_defined")).toHaveLength(2);
+    expect(gamma.filter((c) => c.state === "not_defined")).toHaveLength(1);
     expect(latest!.cells.some((c) => c.state === "missing")).toBe(false);
   });
 
@@ -514,7 +514,7 @@ describe("GET /api/practices", () => {
       count: 1,
       of: 3,
       undetermined: 0,
-      excludedColumns: ["plan", "dispatch"],
+      excludedColumns: ["plan"],
     });
     // pr: 1 missing (beta); wiki: 1 missing (gamma); a tie goes to the earlier column
     expect(body.kpis.biggestGap).toEqual({ kind: "gap", practice: "pr", column: "PR", repos: 1 });
