@@ -213,6 +213,10 @@ describe("S4: sensitive_paths", () => {
     ["a)", "an unbalanced )"],
     ["a|", "an empty alternative"],
     ["()", "an empty group"],
+    ["-a|REVIEW", "a leading dash"],
+    ["[a-c-e]", "a range followed by a range endpoint"],
+    ["[é-z]", "non-ASCII in a bracket"],
+    ["a{32768}", "a repeat count over 32767"],
   ];
   test.each(DIVERGENT)("%j is named by the pre-scan (%s)", (pattern) => {
     expect(divergence(pattern)).not.toBeNull();
@@ -336,6 +340,39 @@ describe("which job, and what cannot be read", () => {
     expect(b.state).toBe("unreadable");
   });
 
+  test("inside one job a fired rule outranks an unreadable input", async () => {
+    const d = String.raw`'\d'`;
+    const s1 = await judge(
+      file(job("r", `${REUSE}@main`, `      sensitive_paths: ${d}\n      prompt_ref: v1`)),
+    );
+    expect(s1.state).toBe("stale");
+    expect(s1.evidence).toContain("S1");
+    const s2 = await judge(file(job("r", `${REUSE}@v1`, `      sensitive_paths: ${d}`)));
+    expect(s2.state).toBe("stale");
+    expect(s2.evidence).toContain("S2");
+    const s4 = await judge(
+      file(job("r", `${REUSE}@main`, "      sensitive_paths: ''\n      prompt_ref: 1.0")),
+    );
+    expect(s4.state).toBe("stale");
+    expect(s4.evidence).toContain("S4");
+  });
+
+  test("YAML null is the empty case: with:, sensitive_paths: and prompt_ref:", async () => {
+    const bare = await judge(
+      file(job("r", `${REUSE}@main`, "")).replace(/(uses: .*\n)/, "$1    with:\n"),
+    );
+    expect(bare.state).toBe("stale");
+    expect(bare.evidence).toContain("S4");
+    const nullPaths = await judge(file(job("r", `${REUSE}@main`, "      sensitive_paths:")));
+    expect(nullPaths.state).toBe("stale");
+    expect(nullPaths.evidence).toContain("S4");
+    const nullRef = await judge(
+      file(job("r", `${REUSE}@main`, `      sensitive_paths: ${GOOD}\n      prompt_ref:`)),
+    );
+    expect(nullRef.state).toBe("stale");
+    expect(nullRef.evidence).toContain("S1");
+  });
+
   test("a stale rule outranks an unreadable one in the same cell", async () => {
     const out = await judge(
       file(job("a", `${REUSE}@v1`), job("b", `${REUSE}@main`, "      sensitive_paths: 42")),
@@ -361,6 +398,8 @@ describe("evidence fits 300 characters", () => {
     expect(out.evidence.length).toBeLessThanOrEqual(300);
     expect(out.evidence).toStartWith("stale reviewer config: S1,S2,S3,S4 in ");
     expect(out.evidence).toContain("+2 more");
+    // Values come after ids and jobs, only while they fit.
+    expect(out.evidence).toContain("sensitive_paths is absent or empty");
   });
 
   test("an unreadable cell stays within 300 characters", async () => {

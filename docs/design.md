@@ -335,7 +335,7 @@ project list in place of `DISPATCH_PROJECT_KEY` (`frontier.ts`) and the `DISPATC
 and a push login not tied to `switchyard-<KEY>` (`paths.ts`), and a working PR reviewer in the
 joining repo.
 
-**Stale config (SATL-54): folded into the PR column.** There is no ninth column. On the PR check's
+**Stale config (SATL-54): folded into the PR column.** There is no extra column. On the PR check's
 success path (a job calls the shared reviewer) `checks/pr-config.ts` judges **each caller job** on
 its own `with:` block, and a job that is not a caller (amber's audit job) is ignored. Any fired rule
 makes the PR cell `stale`, the evidence leads with the rule ids, then the jobs, then values, all within
@@ -355,7 +355,7 @@ is `main`. construct-server's own `./` call compares against `main`, so S2 and S
 S4's evaluator on the runner is GNU `grep -E`; Satlink evaluates a JavaScript `RegExp`, and the
 dialects differ, so a pre-scan evaluates only a whitelist (literals, a backslash before punctuation, `.`,
 `^`, `$`, `|`, plain groups, `* + ?` and `{n}` `{n,}` `{n,m}` once after an atom, bracket expressions
-of literals and ranges) and names anything else `unreadable` (backslash-letter, `\<`, POSIX classes,
+of literals and ranges) and names anything else `unreadable` (a leading `-` (the runner calls `grep -qE` without `--`), backslash-letter, `\<`, POSIX classes,
 `(?`, lazy quantifiers, a newline, a leading `]`, a `[` or backslash inside a bracket, and so on). It does
 not shell out to grep. Requiring both probes is this plan's policy, not a workflow rule. The stale
 count today is expected to be zero: the rules are a tripwire, not a backlog. S5 reads construct-server

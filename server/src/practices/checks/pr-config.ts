@@ -43,6 +43,9 @@ const isAlnum = (c: string) => isDigit(c) || (c >= "a" && c <= "z") || (c >= "A"
 /** The first construct outside the evaluated set, or null when the whole pattern is inside it. */
 export function divergence(p: string): string | null {
   if (/[\n\r]/.test(p)) return "a newline or carriage return";
+  // The runner matches with `grep -qE "$RE"` and no `--`: a leading - is an option, grep exits 2 and
+  // the step quietly takes the cheaper tier.
+  if (p.startsWith("-")) return "a leading - (grep would read it as an option)";
   const n = p.length;
   let i = 0;
   let depth = 0;
@@ -70,14 +73,20 @@ export function divergence(p: string): string | null {
       i++;
       if (p[i] === "^") i++;
       if (p[i] === "]") return "a ] directly after [ or [^";
+      const bodyStart = i;
       for (;;) {
         const b = p[i];
         if (b === undefined) return "an unclosed bracket expression";
         if (b === "]") break;
         if (b === "[") return "a [ inside a bracket expression";
         if (b === "\\") return "a backslash inside a bracket expression";
+        if (b.charCodeAt(0) > 126) return "a non-ASCII character inside a bracket expression";
         i++;
       }
+      // The body between the brackets: GNU rejects a range that continues into another range.
+      const body = p.slice(bodyStart, i);
+      if (/[^-]-[^-]-./.test(body.replace(/^\^/, "")))
+        return "a range followed by another range endpoint";
       i++;
       atom = true;
       quantified = false;
@@ -117,6 +126,7 @@ export function divergence(p: string): string | null {
         const m = /^\{(\d+)(,(\d*))?\}/.exec(p.slice(i));
         if (!m) return "a { that is not {n}, {n,} or {n,m}";
         end = i + m[0].length;
+        if (Number(m[1]) > 32767 || Number(m[3] ?? 0) > 32767) return "a repeat count over 32767";
       }
       if (quantified) return "a quantifier after a quantifier";
       if (!atom) return "a quantifier with nothing to repeat";
@@ -211,9 +221,10 @@ function mainBlob(reader: GithubReader, path: string): Promise<MainBlob> {
     );
     per.set(path, known);
     // A failed read is a failed question: ask again next time.
-    void known.then((b) => {
-      if ("fail" in b) per!.delete(path);
-    });
+    const forget = (b?: MainBlob) => {
+      if (b === undefined || "fail" in b) per!.delete(path);
+    };
+    void known.then(forget, () => forget());
   }
   return known;
 }
@@ -251,43 +262,50 @@ async function judgePin(reader: GithubReader, ref: string): Promise<Verdict> {
 // ---------------------------------------------------------------------------------------------
 
 async function judgeJob(job: CallerJob, reader: GithubReader): Promise<Verdict> {
-  const w = job.with;
-  if (w !== undefined && (typeof w !== "object" || w === null || Array.isArray(w))) {
+  // YAML null is how an empty value is written (`with:`, `prompt_ref:`): it is the empty case, not an unknown one.
+  const w = job.with ?? {};
+  if (typeof w !== "object" || Array.isArray(w)) {
     return { kind: "unreadable", why: "with: is not a mapping" };
   }
-  const inputs = (w ?? {}) as Record<string, unknown>;
-  const promptRef = inputs.prompt_ref;
-  const promptRepo = inputs.prompt_repo;
-  if (promptRef !== undefined && typeof promptRef !== "string") {
-    return { kind: "unreadable", why: "prompt_ref is not a string" };
-  }
-  if (promptRepo !== undefined && typeof promptRepo !== "string") {
-    return { kind: "unreadable", why: "prompt_repo is not a string" };
-  }
-  const sensitive = judgeSensitivePaths(inputs.sensitive_paths);
-  if (sensitive.kind === "unreadable") return sensitive;
+  const inputs = w as Record<string, unknown>;
+  const input = (k: string) => (inputs[k] === null ? "" : inputs[k]);
+  const promptRef = input("prompt_ref");
+  const promptRepo = input("prompt_repo");
+  const unreadable: string[] = [];
+  if (promptRef !== undefined && typeof promptRef !== "string")
+    unreadable.push("prompt_ref is not a string");
+  if (promptRepo !== undefined && typeof promptRepo !== "string")
+    unreadable.push("prompt_repo is not a string");
+  const sensitive = judgeSensitivePaths(
+    inputs.sensitive_paths === null ? undefined : inputs.sensitive_paths,
+  );
+  if (sensitive.kind === "unreadable") unreadable.push(sensitive.why);
 
+  // Every rule that can be decided is decided: a fired rule is a fact, an unreadable input only
+  // blocks the rules that depend on it, so stale outranks unreadable inside one job too.
   const fired: Fired[] = [];
   // construct-server's own `./` form has no ref: the comparison ref is main and S2 and S5 never apply.
   const usesRef = job.ref === null ? MAIN : stripHeads(job.ref);
   const pinned = job.ref !== null && usesRef !== MAIN;
-  const refIn = promptRef === undefined ? undefined : stripHeads(promptRef);
-  if (refIn !== undefined && (promptRef!.includes("${{") || refIn !== usesRef)) {
+  const refKnown = promptRef === undefined || typeof promptRef === "string";
+  const refIn = typeof promptRef === "string" ? stripHeads(promptRef) : undefined;
+  if (typeof promptRef === "string" && (promptRef.includes("${{") || refIn !== usesRef)) {
     fired.push({
       id: "S1",
-      detail: promptRef!.includes("${{")
+      detail: promptRef.includes("${{")
         ? "prompt_ref is an expression"
-        : `prompt_ref ${cut(refIn, 24)} differs from uses ${cut(usesRef, 24)}`,
+        : `prompt_ref ${cut(refIn!, 24)} differs from uses ${cut(usesRef, 24)}`,
     });
   }
-  if (promptRepo !== undefined && promptRepo.toLowerCase() !== SHARED_PROMPT_REPO) {
+  if (typeof promptRepo === "string" && promptRepo.toLowerCase() !== SHARED_PROMPT_REPO) {
     fired.push({ id: "S1", detail: `prompt_repo ${cut(promptRepo, 40)} is not the shared prompt` });
   }
-  if (pinned && refIn === undefined) {
+  if (pinned && refKnown && refIn === undefined) {
     fired.push({ id: "S2", detail: `pinned to ${cut(usesRef, 24)}, prompt_ref unset` });
   }
   if (sensitive.kind === "stale") fired.push(...sensitive.rules);
   if (fired.length > 0) return { kind: "stale", rules: fired };
+  if (unreadable.length > 0) return { kind: "unreadable", why: unreadable.join("; ") };
 
   // S5 only when the pin is matched: a mismatch is S1's.
   if (pinned && refIn === usesRef) return judgePin(reader, usesRef);
