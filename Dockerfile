@@ -24,11 +24,12 @@ FROM oven/bun:1.4-alpine AS client
 WORKDIR /app
 
 COPY package.json bun.lock tsconfig.base.json ./
-COPY shared ./shared
+COPY shared/package.json ./shared/
 COPY server/package.json ./server/
 COPY client/package.json ./client/
 RUN bun install --frozen-lockfile --filter @satlink/client --filter @satlink/shared
 
+COPY shared ./shared
 COPY client/index.html client/vite.config.ts client/tsconfig.json ./client/
 COPY client/src ./client/src
 # `vite build` directly: the package's `build` script also typechecks, which CI's `check`

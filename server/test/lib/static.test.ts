@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../../src/app";
@@ -18,6 +18,10 @@ beforeAll(() => {
   writeFileSync(join(root, "index.html"), SHELL);
   writeFileSync(join(root, "assets", "index-abc123.js"), "console.log(1)");
   writeFileSync(outside, "outside the root");
+  symlinkSync(outside, join(root, "assets", "link.txt"));
+  // A sibling whose name starts with the root's: a bare prefix check would admit it.
+  mkdirSync(join(base, "dist-evil"));
+  writeFileSync(join(base, "dist-evil", "x.txt"), "sibling");
 });
 afterAll(() => rmSync(join(root, ".."), { recursive: true, force: true }));
 
@@ -76,7 +80,7 @@ describe("serving the built client", () => {
       const res = await a.request(path, authed);
       expect(res.status).toBe(404);
       expect(res.headers.get("content-type")).toContain("application/json");
-      expect(await res.json()).toEqual({ error: "not_found" });
+      expect(await res.json()).toEqual({ error: "not found" });
     }
     expect((await a.request("/api/nope")).status).toBe(401);
   });
@@ -102,10 +106,25 @@ describe("serving the built client", () => {
       "/%2e%2e%2fsecret.txt",
       "/..%5csecret.txt",
       "/%00.js",
+      "/..%2fdist-evil/x.txt",
+      "/%252e%252e/secret.txt",
+      "/assets/link.txt",
     ]) {
       const res = await app().request(path);
-      expect(await res.text()).not.toContain("outside the root");
+      const body = await res.text();
+      expect(body).not.toContain("outside the root");
+      expect(body).not.toContain("sibling");
+      expect(res.status).not.toBe(200);
     }
+  });
+
+  test("a file reached by a traversal is not cached as a hashed bundle", async () => {
+    const res = await app().request("/assets/%2e%2e%2findex.html");
+    expect(res.headers.get("cache-control")).not.toContain("immutable");
+  });
+
+  test("POST to a client route is not served", async () => {
+    expect((await app().request("/practices", { method: "POST" })).status).toBe(404);
   });
 
   test("a root with no index.html is unavailable, not an empty page", async () => {

@@ -10,3 +10,4 @@ docs
 *.md
 **/test
 client/dev
+.mcp.json

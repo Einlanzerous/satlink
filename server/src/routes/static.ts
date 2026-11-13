@@ -1,5 +1,5 @@
-import { stat } from "node:fs/promises";
-import { resolve, sep } from "node:path";
+import { realpath, stat } from "node:fs/promises";
+import { relative, resolve, sep } from "node:path";
 import type { Context, Hono } from "hono";
 
 export type StaticOptions = {
@@ -7,7 +7,7 @@ export type StaticOptions = {
   root: string;
 };
 
-const NOT_FOUND = { error: "not_found" } as const;
+const NOT_FOUND = { error: "not found" } as const;
 
 // Vite names bundles under /assets/ by content hash, so they never change under one name.
 const IMMUTABLE = "public, max-age=31536000, immutable";
@@ -25,12 +25,18 @@ const REVALIDATE = "no-cache";
  */
 export function mountStatic(app: Hono, opts: StaticOptions): void {
   const root = resolve(opts.root);
+  // Resolved once per request, not at mount: the directory may be built after the process starts.
 
   app.on(["GET", "HEAD"], "*", async (c) => {
     const path = decode(new URL(c.req.url).pathname);
     if (path === null) return c.json(NOT_FOUND, 404);
     const file = await readable(root, path);
-    if (file !== null) return send(c, file, path.startsWith("/assets/") ? IMMUTABLE : REVALIDATE);
+    if (file !== null) {
+      // Classed by where the file really is, not by the request text: `/assets/..%2findex.html`
+      // names the shell and must not be cached for a year.
+      const hashed = relative(await realpath(root), file).startsWith(`assets${sep}`);
+      return send(c, file, hashed ? IMMUTABLE : REVALIDATE);
+    }
     const last = path.slice(path.lastIndexOf("/") + 1);
     if (last.includes(".")) return c.json(NOT_FOUND, 404);
     const index = await readable(root, "/index.html");
@@ -49,12 +55,18 @@ function decode(pathname: string): string | null {
   }
 }
 
-/** The absolute path of a regular file under `root`, or null. Never a path that leaves `root`. */
+/**
+ * The real path of a regular file under `root`, or null. Never a path that leaves `root`, by name
+ * or through a symlink: both the request and the root are resolved before they are compared.
+ */
 async function readable(root: string, path: string): Promise<string | null> {
   const target = resolve(root, `.${path}`);
   if (target !== root && !target.startsWith(root + sep)) return null;
   try {
-    return (await stat(target)).isFile() ? target : null;
+    const real = await realpath(target);
+    const realRoot = await realpath(root);
+    if (!real.startsWith(realRoot + sep)) return null;
+    return (await stat(real)).isFile() ? real : null;
   } catch {
     return null;
   }

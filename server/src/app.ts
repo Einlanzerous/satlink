@@ -37,8 +37,8 @@ export function createApp(deps: AppDeps): Hono {
   mountServices(app, deps.services);
   mountPractices(app, deps.practices);
   // A mistyped API path is a JSON 404, never the SPA fallback below.
-  app.all("/api", (c) => c.json({ error: "not_found" }, 404));
-  app.all("/api/*", (c) => c.json({ error: "not_found" }, 404));
+  app.all("/api", (c) => c.json({ error: "not found" }, 404));
+  app.all("/api/*", (c) => c.json({ error: "not found" }, 404));
   if (deps.staticRoot !== undefined) mountStatic(app, { root: deps.staticRoot });
   return app;
 }
