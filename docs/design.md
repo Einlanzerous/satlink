@@ -261,7 +261,7 @@ receive it), caps a response at 1 MiB, and treats a directory, symlink or submod
 expected as `unreadable`: a misconfiguration is neither a present file nor an absent one. A failed
 visibility check is not cached, so one bad call cannot decide a repo's other cells.
 
-**The six checks (SATL-34).** Each is `(repo, reader) -> {state, evidence}` in
+**The checks (SATL-34; Plan is the seventh, SATL-53, below).** Each is `(repo, reader) -> {state, evidence}` in
 `server/src/practices/checks/`, registered by `check.id` in `checks/index.ts`. `readApi` is the reader's
 second method (a JSON GET under the same fail-closed rules) for the runners API and the git tree.
 
@@ -290,15 +290,37 @@ the self-hosted runner, so any repo that calls it needs one).
 `scan-all.ts` scans `repos.json` once with `GITHUB_TOKEN` taken from the environment and prints
 counts per state per column through `countsByState`, never per-repo values.
 
-**Undecided practices.** Plan has no check until its subtask of SATL-33 lands (SATL-53) and reports
-`not_defined`; a defined practice whose check is not written yet reports `not_implemented`.
-Neither is `missing`, so the board never shows a gap nobody defined.
+**Undecided practices.** A practice with no definition reports `not_defined`, and a defined one whose
+check is not written yet reports `not_implemented`. Neither is `missing`, so the board never shows a
+gap nobody defined. None is undecided today: Plan is defined and Dispatch is cut (_Practice definitions_).
 
 ## Practice definitions (SATL-33)
 
 SATL-33's approved plan is the decision of record for what Plan, Dispatch and a stale reviewer
 config mean as practices; this section states what was settled and repeats none of the reasoning.
 Each subtask adds its part.
+
+**Plan (SATL-53): the column is "Plan doctrine".** One cell per repo in `repos.json` (every kind, no
+Switchyard read). `present` when `REVIEW.md` on the default branch has a `## Reviewing a plan`
+section that Switchyard's `doctrine.sh` would report `found` (`checks/plan.ts` is a TypeScript port,
+checked against recordings of the real script in `test/lib/fixtures/practices/doctrine-corpus/`,
+`bun test/record-doctrine.ts <switchyard checkout>` re-records them): the exact heading line, up to
+the next `## ` or the end, an empty or blank-only body is `missing`, and a one-paragraph body with one
+repo-relative `.md` link is followed once (an absent target is `missing`; an absolute or URL target is
+not followed and reads as inline; a `..` target is `unreadable`). `missing` only on a 404 from a repo
+the token was shown to see; every failed read is `unreadable`. `stale` and `not_applicable` are unused.
+
+The cell reads the repository, not Switchyard's rule. `present` therefore says the section exists,
+**not** that plans are reviewed: the project may be absent from the plan-review rule's list, the rule
+may be off, and the pass's token reads only public repos and switchyard's own. The last is carried as a
+separate fact that leads the evidence and never changes the state: `CI reads (public)`,
+`CI reads (switchyard)`, `CI skips: private` or `CI reach unknown` (from `GET /repos/{owner}/{repo}`,
+`GithubReader.readRepo`). It is in the `GET /api/practices` payload; the board does not draw it on a
+`present` cell. The three phrases copy a Switchyard fact and go stale if the pass's token is widened.
+Repos with no Switchyard project (they owe nothing under PRINCIPLES.md section 5) are scored anyway and
+read `missing`, so they cannot be fully covered. Plan entering the applicable cells steps the coverage
+trend on the day it lands: a definition change, not a regression. Evidence is built within 300
+characters (the store slices silently), the phrase or the failing call first.
 
 **Dispatch (SATL-52): there is no Dispatch column.** The registry has no `dispatch` entry, so the
 matrix has seven columns. Eligibility today is a constant in Switchyard's dispatcher and arming is

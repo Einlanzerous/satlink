@@ -47,10 +47,15 @@ export const PRACTICES: readonly Practice[] = [
   },
   {
     id: "plan",
-    column: "Plan",
+    // Named for what it reads: `present` says the doctrine section exists, not that plans are
+    // reviewed (SATL-33). Every repo is scored, the four with no Switchyard project included.
+    column: "Plan doctrine",
     appliesTo: ALL_KINDS,
-    check: { defined: false, decidedBy: "SATL-33" },
-    fix: null,
+    check: { defined: true, id: "plan" },
+    fix: {
+      path: "REVIEW.md",
+      wording: 'Add a "## Reviewing a plan" section to REVIEW.md (PRINCIPLES.md section 5).',
+    },
   },
   {
     id: "runner",

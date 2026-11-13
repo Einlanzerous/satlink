@@ -34,7 +34,7 @@ board can say the newest attempt failed while an older scan is shown).
 `not_implemented`, read from the scan's cells), `missingCells` and `unreadableCells` (counts in that
 column: `biggestGap` ranks by known `missing` cells alone, so a mostly-unreadable column can lose it;
 show the unreadable count beside it), the registry's `fix` ({`path`, `wording`}, null while
-undefined) and `decidedBy`. Plan is `not_defined` until SATL-53. A scan stored before the Dispatch column was cut (SATL-52) still carries a `dispatch` cell in each row; no `columns` entry matches it and clients draw nothing for it.
+undefined) and `decidedBy`. Plan's column is "Plan doctrine". A scan stored before the Dispatch column was cut (SATL-52) still carries a `dispatch` cell in each row; no `columns` entry matches it and clients draw nothing for it.
 
 **`rows`**: one per repo, in the repo list's order: `repo`, `kind` (null once the repo has left the
 list), and `cells` keyed by practice id: `state` (`present`, `stale`, `missing`, `not_applicable`,

@@ -4,7 +4,7 @@ import { CHECKS } from "../../src/practices/checks/index.js";
 import { judgeDockerfile } from "../../src/practices/checks/base-image.js";
 import { parseSystems } from "../../src/practices/checks/portfolio.js";
 import { createGithubReader } from "../../src/practices/github.js";
-import type { ApiRead, FileRead, GithubReader } from "../../src/practices/github.js";
+import type { ApiRead, FileRead, GithubReader, RepoRead } from "../../src/practices/github.js";
 import { PRACTICES, type Practice, type PracticeId } from "../../src/practices/registry.js";
 import type { RepoEntry } from "../../src/practices/repo-scope.js";
 import { scanCell } from "../../src/practices/scan.js";
@@ -27,10 +27,12 @@ const api = (body: unknown): ApiRead => ({ state: "present", body, evidence: "20
 function fake(
   files: Record<string, FileRead> = {},
   apis: Record<string, ApiRead> = {},
+  repos: Record<string, RepoRead> = {},
 ): GithubReader {
   return {
     readFile: async (r, path) => files[`${r}:${path}`] ?? missing,
     readApi: async (r, path) => apis[`${r}:${path}`] ?? missingApi,
+    readRepo: async (r) => repos[r] ?? { state: "unreadable", evidence: "no repo recorded" },
   };
 }
 
@@ -473,7 +475,7 @@ describe("through the real reader", () => {
 
   test("evidence never carries the token", async () => {
     const reader = readerFor(() => new Response("{}", { status: 500 }));
-    for (const id of ["pr", "wiki", "portfolio", "semver", "base_image", "runner"]) {
+    for (const id of ["pr", "plan", "wiki", "portfolio", "semver", "base_image", "runner"]) {
       expect((await cell(id, repo("demo"), reader)).evidence).not.toContain("test-token-not-real");
     }
   });

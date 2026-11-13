@@ -7,7 +7,7 @@ by `practicesTasks` in `server/src/collector/collectors/practices/` and added to
 `index.ts`; it appears in `GET /api/collectors` and `/healthz` like any other task.
 
 What it does: scans every repo of `server/src/practices/repos.json` against the seven practices
-(six checks; Plan is `not_defined` until SATL-53) with `scanRepos`, and stores the
+(seven checks) with `scanRepos`, and stores the
 result as one scan.
 
 ## Token

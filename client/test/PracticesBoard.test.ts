@@ -280,8 +280,13 @@ describe("selection and the detail panel", () => {
     const p = panel(w);
     expect(p.text()).toContain("repo-charlie");
     const items = p.findAll("article");
-    // charlie: PR, Runner, Wiki missing (an undefined column is not listed).
-    expect(items.map((i) => i.attributes("data-state"))).toEqual(["missing", "missing", "missing"]);
+    // charlie: PR, Plan doctrine, Runner, Wiki missing (an undefined column would not be listed).
+    expect(items.map((i) => i.attributes("data-state"))).toEqual([
+      "missing",
+      "missing",
+      "missing",
+      "missing",
+    ]);
     expect(items[0]!.text()).toContain("PR");
     expect(items[0]!.text()).toContain("no file at the expected path");
     expect(items[0]!.text()).toContain("Add a pr-review.yml caller");
@@ -304,11 +309,11 @@ describe("selection and the detail panel", () => {
     await w.get("tr[data-repo='repo-india']").trigger("click");
     const p = panel(w);
     const items = p.findAll("article");
-    expect(items.length).toBe(5);
+    expect(items.length).toBe(6);
     expect(items.every((i) => i.attributes("data-state") === "unreadable")).toBe(true);
     expect(p.find("code").exists()).toBe(false);
     expect(p.text()).toContain("0 known gaps");
-    expect(p.text()).toContain("5 not known");
+    expect(p.text()).toContain("6 not known");
   });
 
   test("a selection the filter hides is dropped, not described", async () => {
@@ -499,16 +504,16 @@ describe("review fixes", () => {
   test("a repo with unreadable cells does not read as fully counted", async () => {
     const w = await board();
     await select(w, "repo-foxtrot");
-    // foxtrot: PR stale, Portfolio unreadable, four present: 4 of 6, 1 not known.
-    expect(panel(w).get(".count").text()).toBe("4 of 6 present, 1 not known");
+    // foxtrot: PR stale, Portfolio unreadable, five present: 5 of 7, 1 not known.
+    expect(panel(w).get(".count").text()).toBe("5 of 7 present, 1 not known");
     expect(panel(w).text()).not.toContain("applicable practices present");
   });
 
   test("a fully unreadable row says nothing could be read, not 0 of 0", async () => {
     const w = await board();
     await select(w, "repo-india");
-    // india: PR present, the other five unreadable.
-    expect(panel(w).get(".count").text()).toBe("1 of 6 present, 5 not known");
+    // india: PR present, the other six unreadable.
+    expect(panel(w).get(".count").text()).toBe("1 of 7 present, 6 not known");
     const s = seed();
     for (const c of s.columns)
       s.rows[0]!.cells[c.id]!.state = c.state === "defined" ? "unreadable" : c.state;
@@ -592,7 +597,7 @@ describe("review fixes", () => {
     const live = panel(w).get("[role='status']");
     expect(live.text()).toBe("");
     await select(w, "repo-charlie");
-    expect(live.text()).toBe("Selected repo-charlie: 3 of 6 applicable practices present");
+    expect(live.text()).toBe("Selected repo-charlie: 3 of 7 applicable practices present");
   });
 
   test("the legend names every state a cell can show", async () => {

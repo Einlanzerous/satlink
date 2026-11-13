@@ -215,7 +215,7 @@ describe("a partial scan", () => {
     const snaps = await readDailySnapshots(db);
     expect(snaps).toHaveLength(1);
     expect(snaps[0]!.day).toBe("2026-03-01");
-    expect(snaps[0]!.presentCells).toBe(3 * 6);
+    expect(snaps[0]!.presentCells).toBe(3 * 7);
   });
 });
 
@@ -271,6 +271,7 @@ describe("the scan task", () => {
   const reader: GithubReader = {
     readFile: async () => ({ state: "unreadable", evidence: "stub" }),
     readApi: async () => ({ state: "unreadable", evidence: "stub" }),
+    readRepo: async () => ({ state: "unreadable", evidence: "stub" }),
   };
   const checks = (f: (repo: string, id: string) => PracticeState): Record<string, CheckFn> =>
     Object.fromEntries(
@@ -325,8 +326,8 @@ describe("the scan task", () => {
     const latest = await readLatestScan(db);
     expect(latest).toMatchObject({ status: "partial", reposTotal: 3, reposUnreadable: 1 });
     const gamma = latest!.cells.filter((c) => c.repo === "gamma");
-    expect(gamma.filter((c) => c.state === "unreadable")).toHaveLength(6);
-    expect(gamma.filter((c) => c.state === "not_defined")).toHaveLength(1);
+    expect(gamma.filter((c) => c.state === "unreadable")).toHaveLength(7);
+    expect(gamma.filter((c) => c.state === "not_defined")).toHaveLength(0);
     expect(latest!.cells.some((c) => c.state === "missing")).toBe(false);
   });
 
@@ -507,14 +508,16 @@ describe("GET /api/practices", () => {
     expect(body.rows.map((r) => r.repo)).toEqual(REPOS);
     expect(body.rows[1]!.cells.pr).toMatchObject({ state: "missing", evidence: "evidence for pr" });
     expect(body.columns.find((c) => c.id === "plan")).toMatchObject({
-      state: "not_defined",
-      decidedBy: "SATL-33",
+      column: "Plan doctrine",
+      state: "defined",
+      decidedBy: null,
+      fix: { path: "REVIEW.md" },
     });
     expect(body.kpis.fullyCovered).toEqual({
       count: 1,
       of: 3,
       undetermined: 0,
-      excludedColumns: ["plan"],
+      excludedColumns: [],
     });
     // pr: 1 missing (beta); wiki: 1 missing (gamma); a tie goes to the earlier column
     expect(body.kpis.biggestGap).toEqual({ kind: "gap", practice: "pr", column: "PR", repos: 1 });
@@ -558,7 +561,7 @@ describe("GET /api/practices", () => {
 
   test("a 31-day history gives the trend; a partial scan on top does not disturb it", async () => {
     // coverage rises: day d has present = d for the first repo's practices... use a counter of
-    // missing cells that shrinks: day 0 has 6 missing of 18, day 30 has none.
+    // missing cells that shrinks: day 0 has 6 missing of 21, day 30 has none.
     for (let d = 0; d <= 30; d++) {
       let budget = Math.max(0, 6 - Math.floor(d / 5));
       await scanAt(at(d), () => (budget-- > 0 ? "missing" : "present"));
@@ -569,11 +572,11 @@ describe("GET /api/practices", () => {
     clock.now = () => at(30, 13);
     const body = (await (await get()).json()) as Extract<PracticesResponse, { kind: "ok" }>;
     expect(body.scan.status).toBe("partial");
-    // day 0: 12/18 = 66.7%, day 30: 18/18 = 100% (the partial scan of day 30 is not the snapshot)
+    // day 0: 15/21 = 71.4%, day 30: 21/21 = 100% (the partial scan of day 30 is not the snapshot)
     expect(body.kpis.coverageTrend).toEqual({
       kind: "value",
-      deltaPoints: 33.3,
-      from: { day: "2026-03-01", coveragePct: 66.7 },
+      deltaPoints: 28.6,
+      from: { day: "2026-03-01", coveragePct: 71.4 },
       to: { day: "2026-03-31", coveragePct: 100 },
     });
   });
