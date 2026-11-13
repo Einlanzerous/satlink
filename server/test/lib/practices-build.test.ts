@@ -108,11 +108,13 @@ describe("buildPractices", () => {
       });
     }
     const r = buildPractices(input({ scan: earlier }));
-    if (r.kind !== "ok") throw new Error("expected ok");
+    const without = buildPractices(input());
+    if (r.kind !== "ok" || without.kind !== "ok") throw new Error("expected ok");
     expect(r.columns.map((c) => c.id)).not.toContain("dispatch");
     expect(r.rows[0]!.cells.dispatch).toMatchObject({ state: "not_defined" });
-    expect(r.kpis.fullyCovered.excludedColumns).not.toContain("Dispatch");
-    expect(r.kpis.fullyCovered.of).toBe(2);
+    // The orphan cells change nothing a client counts.
+    expect(r.columns).toEqual(without.columns);
+    expect(r.kpis).toEqual(without.kpis);
   });
 
   test("rows follow the repo list and carry kind and cells", () => {
@@ -183,7 +185,7 @@ describe("buildPractices", () => {
     const col = (id: string) => r.columns.find((c) => c.id === id)!;
     expect(col("pr")).toMatchObject({ missingCells: 1, unreadableCells: 0 });
     expect(col("runner")).toMatchObject({ missingCells: 0, unreadableCells: 1 });
-    expect(col("plan")).toMatchObject({ missingCells: 0, unreadableCells: 0 });
+    expect(col("wiki")).toMatchObject({ missingCells: 0, unreadableCells: 0 });
   });
 
   test("the latest run is reported beside a stored scan", () => {
