@@ -48,7 +48,8 @@ is SATL-14, secrets fan-out SATL-15).
 - `server/src/overview/` — the Overview API (SATL-28): `read.ts` (store queries), `build.ts` (pure assembly from a `Snapshot`), `gate.ts` (collector gating and staleness), `shape.ts` (join keys and small pure helpers), `index.ts` (`createOverview`); `routes/overview.ts` is `GET /api/overview`, `shared/src/overview.ts` its types, `docs/api.md` its contract.
 - `server/src/services/` — the Service drill-down API (SATL-30): `read.ts` (store queries for one service), `build.ts` (pure assembly from a `ServiceSnapshot`), `index.ts` (`createServices`: the registered-name check and the cache); `routes/services.ts` is `GET /api/services/{name}`, `shared/src/services.ts` its types. It reuses the Overview's gates and readings (`overview/readings.ts`) and the shared cache (`lib/coalesced.ts`).
 - `server/src/collector/collectors/traefik/` — the Traefik access-log rollup (SATL-21); `docs/collectors/traefik.md` is its contract.
-- `Dockerfile`, `.dockerignore` — the server image (multi-stage, Bun).
+- `server/src/routes/static.ts` — serves the built `client/dist` from the one process (SATL-55, SATL-16 ruling 1): the file, else `index.html` for an extensionless client route, JSON 404 for an unknown `/api` path; `createApp({ staticRoot })` injects the root.
+- `Dockerfile`, `.dockerignore` — the server image (multi-stage, Bun). The image builds the client in its own stage and copies `client/dist` to `/app/client/dist`.
 - `client/` — `@satlink/client`. Vue 3 + Vite, Composition API. `src/styles/tokens.css`
   holds the light and dark tokens (`data-theme` override, else the OS preference);
   tests are vitest + happy-dom (`bun run test:unit` runs them from the root).

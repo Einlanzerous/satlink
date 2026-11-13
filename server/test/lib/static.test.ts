@@ -1,0 +1,133 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createApp } from "../../src/app";
+import { noCollectors, noOverview, noPractices, noServices } from "../support";
+
+// client/dist is gitignored, so the test builds its own root and injects it.
+let root: string;
+let outside: string;
+const SHELL = "<!doctype html><title>shell</title>";
+
+beforeAll(() => {
+  const base = mkdtempSync(join(tmpdir(), "satlink-static-"));
+  root = join(base, "dist");
+  outside = join(base, "secret.txt");
+  mkdirSync(join(root, "assets"), { recursive: true });
+  writeFileSync(join(root, "index.html"), SHELL);
+  writeFileSync(join(root, "assets", "index-abc123.js"), "console.log(1)");
+  writeFileSync(outside, "outside the root");
+});
+afterAll(() => rmSync(join(root, ".."), { recursive: true, force: true }));
+
+const app = (staticRoot: string | undefined = root, up = true) =>
+  createApp({
+    identity: { version: "dev", sha: null },
+    probeDatabase: async () => up,
+    collectors: noCollectors,
+    overview: noOverview,
+    services: noServices,
+    practices: noPractices,
+    apiToken: "tok",
+    staticRoot,
+  });
+
+describe("serving the built client", () => {
+  test("GET / serves index.html, revalidated", async () => {
+    const res = await app().request("/");
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe(SHELL);
+    expect(res.headers.get("content-type")).toContain("text/html");
+    expect(res.headers.get("cache-control")).toBe("no-cache");
+  });
+
+  test("an unknown client route falls back to index.html", async () => {
+    for (const path of ["/services/alpha", "/practices", "/a/b/c"]) {
+      const res = await app().request(path);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe(SHELL);
+    }
+  });
+
+  test("a hashed bundle is served as itself and cached immutably", async () => {
+    const res = await app().request("/assets/index-abc123.js");
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("console.log(1)");
+    expect(res.headers.get("cache-control")).toContain("immutable");
+  });
+
+  test("a missing file is a 404, never the shell", async () => {
+    const res = await app().request("/assets/index-old.js");
+    expect(res.status).toBe(404);
+    expect(await res.text()).not.toContain("shell");
+  });
+
+  test("HEAD answers with headers and no body", async () => {
+    const res = await app().request("/", { method: "HEAD" });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("");
+  });
+
+  test("GET /api/<unknown> is a JSON 404 and not the SPA (behind the gate)", async () => {
+    const a = app();
+    const authed = { headers: { authorization: "Bearer tok" } };
+    for (const path of ["/api/nope", "/api/nope/deeper", "/api", "/api/"]) {
+      const res = await a.request(path, authed);
+      expect(res.status).toBe(404);
+      expect(res.headers.get("content-type")).toContain("application/json");
+      expect(await res.json()).toEqual({ error: "not_found" });
+    }
+    expect((await a.request("/api/nope")).status).toBe(401);
+  });
+
+  test("GET /healthz keeps its section 4 shape on 200 and 503", async () => {
+    for (const [up, status] of [
+      [true, 200],
+      [false, 503],
+    ] as const) {
+      const res = await app(root, up).request("/healthz");
+      expect(res.status).toBe(status);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(body.status).toBe(up ? "ok" : "degraded");
+      expect(Object.keys(body).sort()).toEqual(["collectors", "sha", "status", "version"]);
+    }
+  });
+
+  test("a path that climbs out of the root never reads outside it", async () => {
+    for (const path of [
+      "/../secret.txt",
+      "/%2e%2e/secret.txt",
+      "/assets/../../secret.txt",
+      "/%2e%2e%2fsecret.txt",
+      "/..%5csecret.txt",
+      "/%00.js",
+    ]) {
+      const res = await app().request(path);
+      expect(await res.text()).not.toContain("outside the root");
+    }
+  });
+
+  test("a root with no index.html is unavailable, not an empty page", async () => {
+    const empty = mkdtempSync(join(tmpdir(), "satlink-empty-"));
+    try {
+      const res = await app(empty).request("/services/alpha");
+      expect(res.status).toBe(503);
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+  });
+
+  test("with no static root the app serves the API only", async () => {
+    const a = createApp({
+      identity: { version: "dev", sha: null },
+      probeDatabase: async () => true,
+      collectors: noCollectors,
+      overview: noOverview,
+      services: noServices,
+      practices: noPractices,
+      apiToken: "tok",
+    });
+    expect((await a.request("/")).status).toBe(404);
+  });
+});

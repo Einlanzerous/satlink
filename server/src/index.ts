@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { SERVICE_NAME } from "@satlink/shared";
 import { createApp } from "./app.js";
 import { collectorTask } from "./collector/run.js";
@@ -25,6 +28,8 @@ const WATCHDOG_INTERVAL_MS = 10_000;
 const WATCHDOG_FAILURE_THRESHOLD = 6;
 // How long shutdown waits for in-flight runs; under Docker's default 10s stop grace.
 const SCHEDULER_STOP_DEADLINE_MS = 5_000;
+// The built client sits beside server/ in the image (Dockerfile) and in a checkout.
+const CLIENT_DIST = fileURLToPath(new URL("../../client/dist", import.meta.url));
 
 async function main(): Promise<void> {
   // Nothing parses the environment at import, so a bad one fails here, loudly.
@@ -70,6 +75,9 @@ async function main(): Promise<void> {
     now: clock.now,
     startedAt: new Date(),
   });
+  if (!existsSync(join(CLIENT_DIST, "index.html"))) {
+    log("client build not found: serving the API only (run `bun run build`)");
+  }
   const app = createApp({
     identity,
     probeDatabase: database.ping,
@@ -83,6 +91,7 @@ async function main(): Promise<void> {
     services: createServices({ db, collectors: status, targets: probeTargetNames(env) }),
     practices: createPractices({ db, collectors: status }),
     apiToken: env.API_TOKEN,
+    staticRoot: CLIENT_DIST,
   });
 
   const stopWatchdog = startDbWatchdog({
