@@ -9,5 +9,5 @@
 docs
 *.md
 **/test
-client
-!client/package.json
+client/dev
+.mcp.json

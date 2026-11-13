@@ -17,6 +17,25 @@ COPY client/package.json ./client/
 
 RUN bun install --frozen-lockfile --production --filter @satlink/server
 
+# --- client -----------------------------------------------------------------
+# The server serves the built client from the same process (SATL-16 ruling 1), so the
+# bundle is built here and only client/dist crosses into the runtime stage.
+FROM oven/bun:1.4-alpine AS client
+WORKDIR /app
+
+COPY package.json bun.lock tsconfig.base.json ./
+COPY shared/package.json ./shared/
+COPY server/package.json ./server/
+COPY client/package.json ./client/
+RUN bun install --frozen-lockfile --filter @satlink/client --filter @satlink/shared
+
+COPY shared ./shared
+COPY client/index.html client/vite.config.ts client/tsconfig.json ./client/
+COPY client/src ./client/src
+# `vite build` directly: the package's `build` script also typechecks, which CI's `check`
+# and `client-build` jobs already do and which would need the dev-only tsconfig here.
+RUN cd client && bunx vite build
+
 # --- runtime ----------------------------------------------------------------
 FROM oven/bun:1.4-alpine AS runtime
 WORKDIR /app
@@ -29,6 +48,8 @@ COPY shared ./shared
 COPY server/package.json ./server/package.json
 COPY server/src ./server/src
 COPY server/drizzle ./server/drizzle
+# server/src/index.ts resolves ../../client/dist from itself, i.e. /app/client/dist.
+COPY --from=client /app/client/dist ./client/dist
 
 # Build identity (PRINCIPLES.md section 4). The release workflow passes both; a
 # plain `docker build` passes neither. A declared-but-unpassed ARG expands to the
