@@ -44,6 +44,8 @@ const cell = (id: string, r: RepoEntry, reader: GithubReader) =>
   );
 
 const PR_PATH = ".github/workflows/pr-review.yml";
+// A caller's `with:` as the estate writes it, so a test of something else is not stale on S4.
+const WITH = "    with:\n      sensitive_paths: '\\.github/workflows/|REVIEW\\.md'\n";
 
 describe("pr reviewer", () => {
   const files = (content: FileRead) => fake({ [`demo:${PR_PATH}`]: content });
@@ -54,8 +56,7 @@ describe("pr reviewer", () => {
   });
 
   test("the caller may be any job, and the owner is case-insensitive", async () => {
-    const yml =
-      "jobs:\n  audit:\n    runs-on: x\n  review:\n    uses: einlanzerous/Construct-Server/.github/workflows/pr-review-reusable.yml@main\n";
+    const yml = `jobs:\n  audit:\n    runs-on: x\n  review:\n    uses: einlanzerous/Construct-Server/.github/workflows/pr-review-reusable.yml@main\n${WITH}`;
     expect((await cell("pr", repo("demo"), files(present(yml)))).state).toBe("present");
   });
 
@@ -65,6 +66,12 @@ describe("pr reviewer", () => {
     const r = await cell("pr", repo("demo"), files(present(yml)));
     expect(r.state).toBe("stale");
     expect(r.evidence).toContain("local copy");
+  });
+
+  test("the registry's pr fix no longer tells a drifted caller to add a file", () => {
+    const fix = PRACTICES.find((p) => p.id === "pr")!.fix!;
+    expect(fix.path).toBe(".github/workflows/pr-review.yml");
+    expect(fix.wording).toStartWith("Add or repair");
   });
 
   test("a different reusable workflow is stale", async () => {
@@ -82,7 +89,7 @@ describe("pr reviewer", () => {
   });
 
   test("construct-server may call its own workflow by path; no other repo may", async () => {
-    const yml = "jobs:\n  pr-review:\n    uses: ./.github/workflows/pr-review-reusable.yml\n";
+    const yml = `jobs:\n  pr-review:\n    uses: ./.github/workflows/pr-review-reusable.yml\n${WITH}`;
     const own = fake({ [`construct-server:${PR_PATH}`]: present(yml) });
     expect((await cell("pr", repo("construct-server", "host"), own)).state).toBe("present");
     expect((await cell("pr", repo("demo"), files(present(yml)))).state).toBe("stale");

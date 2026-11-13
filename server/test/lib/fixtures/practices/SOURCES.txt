@@ -20,3 +20,8 @@ Plan doctrine (SATL-53), recorded 2026-11-12:
   found nor missing); the port reads it as inline. The `..` pointer case is outside the corpus
   (the contents API has no `..`); it is a unit fixture.
   The GET /repos/{owner}/{repo} bodies in the readRepo tests are synthetic, built inline.
+
+Stale-config callers (SATL-54), recorded 2026-11-12:
+  callers/<repo>.pr-review.yml  the default-branch .github/workflows/pr-review.yml of each public
+                                Einlanzerous repo that has one (`gh api`, raw). Private repos' callers
+                                are not recorded; callers/syn-*.pr-review.yml are synthetic stand-ins.

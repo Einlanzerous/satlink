@@ -1,0 +1,12 @@
+name: PR review
+on:
+  pull_request:
+jobs:
+  review:
+    uses: einlanzerous/construct-server/.github/workflows/pr-review-reusable.yml@main
+    with:
+      sensitive_paths: '^(src/(auth|billing)/|scripts/|\.github/workflows/|REVIEW\.md)'
+  redaction-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo audit

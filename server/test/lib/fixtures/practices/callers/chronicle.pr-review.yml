@@ -1,0 +1,318 @@
+name: PR Review
+
+# Fresh-context review of every pull request (CHRN-72), via the shared
+# definition in construct-server (SERV-92). Chronicle was the last active repo
+# in the estate merging on a human read alone.
+#
+# This matters more here than the file count suggests. `CLAUDE.md` puts most
+# tickets in Mode A — the reviewer sees the `Done when` claim and green CI, NOT
+# the diff. That is only a sound trade if something read the diff. Until this
+# lands nothing does, so Mode A is not "review by evidence", it is "no review",
+# and the distinction is invisible from the board.
+#
+# Nothing is copied here. `review-prompt.md` is fetched from construct-server at
+# run time (`prompt_repo`/`prompt_ref`, defaulting to `@main`), so a local copy
+# could only ever drift out of use. It is NOT fetched at the workflow's own
+# commit — `job_workflow_sha` would have given that and is empty on this Actions
+# version, which 404'd the fetch on argosy#211 and signet#37 — so pinning
+# `uses: ...@<tag>` means pinning `prompt_ref` to match.
+#
+# Judgement lives in this repo's `REVIEW.md`; generated artifacts in
+# `.github/review-ignore`. See construct-server's `docs/pr-reviewer.md`.
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+  issue_comment:
+    types: [created]
+
+# A called workflow cannot be granted more than its caller holds, so the ceiling
+# is set here even though the shared workflow declares the same three.
+permissions:
+  contents: read
+  pull-requests: write
+  issues: read
+
+# No `concurrency:` — the shared workflow owns it, and that key is the
+# accumulated result of three separate silent-pass incidents.
+
+jobs:
+  pr-review:
+    uses: Einlanzerous/construct-server/.github/workflows/pr-review-reusable.yml@main
+    with:
+      # Paths where a mistake widens access, loses data, leaks a secret, or
+      # compromises the runner.
+      #
+      # ---------------------------------------------------------------------
+      # THE REPLAY DID NOT DISCRIMINATE. Recording that plainly rather than
+      # dressing it up, because a regex that matches everything carries the same
+      # information as one that matches nothing (SGNT-36).
+      #
+      # Measured 2026-08-23 over both available windows, applying the shared
+      # workflow's own triage order (review-ignore, then the docs-only test,
+      # then this regex):
+      #
+      #   merged PRs (#1, #2)          2 high, 0 low
+      #   commits on main (8, proxy)   8 high, 0 low
+      #
+      # Ten for ten. Leave-one-out says only `\.github/workflows/` and
+      # `CLAUDE\.md` change any single verdict, and that is a measurement
+      # artefact too — the elements are individually redundant because the
+      # window is saturated, not because they are wrong.
+      #
+      # WHY it cannot discriminate yet, which is the part worth knowing: the
+      # repo is eight commits old and all eight are foundation. Seven touch the
+      # store, the migrations, the deploy path or the auth surface, because
+      # that is *all there is*. The cheap side of this line is scheduled and
+      # unbuilt — E8 (web client), E9 (Android capture), and the rendering and
+      # routing halves of E4/E5/E6/E7. There is nothing yet for a low tier to
+      # select.
+      #
+      # A second caveat on the commit window specifically: it classifies past
+      # commits by TODAY's file contents. 3930641 (the service skeleton) scores
+      # high on `internal/config/` and `internal/api/router`, but at that commit
+      # neither carried anything sensitive — `SecureCookies`, `TrustedProxies`
+      # and the sign-in wrappers all arrived in CHRN-71, three commits later. A
+      # path-based replay over a young repo flatters itself; treat the PR window
+      # as the real one and it is two data points.
+      #
+      # So this regex is picked on the MERITS and the measurement is recorded as
+      # a null result. RE-RUN IT at ~20 merged PRs, which by the plan means
+      # after E2 and E4 land. The falsifiable prediction: PRs confined to the
+      # web client, the Android client, note rendering, and the Switchyard/Amber
+      # reference cards should classify low. If they do not, the line is wrong
+      # and it is this comment that was wrong first.
+      # ---------------------------------------------------------------------
+      #
+      # What each element is doing here:
+      #
+      #   internal/store/       Whole directory, deliberately. The tier-1/tier-2
+      #                         split is a store fact — which schema a query
+      #                         names and which role can reach it — and
+      #                         CLAUDE.md's first invariant is enforced by a
+      #                         Postgres grant that one migration can loosen in
+      #                         silence. CHRN-52's isolation test lives here.
+      #                         Tier-1 derived tables (Scribe proposals,
+      #                         entities, indexes) land here too, and a query
+      #                         that crosses the boundary is THE defect class.
+      #   migrations/           Hand-written SQL, applied at boot, fatal on
+      #                         failure — a bad migration does not fail a test,
+      #                         it stops the server booting. The GRANT/REVOKE
+      #                         pair that enforces the tier split is here.
+      #   internal/api/session  The credential surface: cookie flags, the
+      #                         text/plain CSRF refusal, body limits, SSO
+      #                         completion.
+      #   internal/cfaccess/    Access JWT verification. SERV-131 exists because
+      #                         three hand-rolled copies of this diverged into a
+      #                         panic (LYCM-122); until that shared module
+      #                         lands, this file is the estate's third copy.
+      #   internal/mcp/         The MCP server (CHRN-65, Mode C): both transports,
+      #                         and the ONE place a tool is attached to a
+      #                         session. A tool that writes and declares
+      #                         `Mutates: false` is offered to hosted sessions,
+      #                         which act as a person. The hosted transport's
+      #                         per-request Access check and its revoke-on-
+      #                         every-ending are here too.
+      #   internal/apiclient/   Only `oapi-codegen.yaml` is read -- the flags
+      #                         that generate the client. The generated file
+      #                         is in `.github/review-ignore`.
+      #   internal/api/ratelimit The throttle on both credential endpoints, and
+      #                         `clientIP` — which trusts `X-Forwarded-For` only
+      #                         when the request carries the secret Traefik
+      #                         stamps (CHRN-75). Get that wrong and every
+      #                         caller picks its own bucket; the previous
+      #                         version keyed on a CIDR that contained the whole
+      #                         shared network, which is how that happened.
+      #   internal/api/router   The route table. Sign-in is wrapped here
+      #                         (`a.limitSignIn(...)`) and the `Accounts`
+      #                         interface is declared here; a dropped wrapper
+      #                         unauthenticates an endpoint with no test
+      #                         failing. Lyceum's `api.go` argument, and
+      #                         stronger here because the wrappers are applied
+      #                         at the call site rather than in the handler.
+      #   internal/api/policy   WHERE THAT FACT NOW LIVES (CHRN-97). The
+      #                         wrappers are no longer typed at the call site:
+      #                         route registration is generated, and
+      #                         `routePolicy` is what decides which credential
+      #                         each generated route gets. Flipping one entry
+      #                         from `policyOwner` to `policyMember` is a
+      #                         privilege widening in a two-word diff, and
+      #                         `TestPolicyTableMatchesTheDocument` cannot
+      #                         catch it -- it asserts the map and the document
+      #                         AGREE, not what they say, so a widening applied
+      #                         to both stays green.
+      #   internal/api/contract The test that holds that line: the written-out
+      #                         anonymous/member/owner matrix over every route.
+      #                         Derived from nothing on purpose, so weakening it
+      #                         is an edit rather than a consequence -- and an
+      #                         edit nobody reads is how the matrix stops
+      #                         covering the route somebody just widened.
+      #   openapi.yaml          The contract, and the other half of the same
+      #                         decision: `x-chronicle-policy` per operation is
+      #                         what the map is checked against, and three
+      #                         clients in three languages generate from this
+      #                         file. Root only -- `asr/openapi.yaml` is already
+      #                         covered by `asr/`.
+      #   internal/invite/      Builds the sign-in URL that CARRIES A LIVE
+      #                         TOKEN. `NormalizeBase` rejects query and
+      #                         fragment precisely so a credential cannot be
+      #                         parked somewhere it outlives its redemption.
+      #   internal/config/      `SecureCookies` defaults true, `TrustedProxies`
+      #                         is parsed here, `ValidateForServe` decides what
+      #                         refuses to boot. A flipped default here ships a
+      #                         session cookie without `Secure` and nothing else
+      #                         notices.
+      #   cmd/chronicle/        `runMintInvite` prints a live credential to
+      #                         stdout; `bootstrapOwner` writes the owner row;
+      #                         the boot guards warn when the proxy list or the
+      #                         cookie flag is not what production needs.
+      #   deploy/               provision-db.sh creates the roles and grants the
+      #                         tier split rests on, and the Dockerfile is what
+      #                         ships. CHRN-89 removed the compose and Traefik
+      #                         copies that used to be the reason for this
+      #                         entry — the entrypoint choice and the env
+      #                         `internal/config` reads now live in
+      #                         construct-server, so a change to them is not a
+      #                         diff here at all. The path stays sensitive for
+      #                         what remains: a bad grant in provision-db.sh is
+      #                         the tier doctrine undone.
+      #   scripts/              One file: `gen-schema.sh`. It renders the tier
+      #                         grants into `schema.sql` on purpose (see its own
+      #                         comment on --no-owner vs privileges), so the
+      #                         staleness guard shows a loosened grant as a
+      #                         schema diff. Adding `--no-acl` there would
+      #                         remove that visibility and break no test.
+      #   verify.sh             The pre-handover gate. Under this repo's working
+      #                         agreement Mode A review rests on it entirely, so
+      #                         a PR that quietly weakens it weakens every
+      #                         subsequent review — the same class as touching
+      #                         the workflows, not a style concern.
+      #   .github/workflows/    Decides what runs on a self-hosted runner, and
+      #                         this file lives here.
+      #   REVIEW.md, CLAUDE.md, .github/review-ignore
+      #                         The reviewer's own standards and its own scope.
+      #                         A PR loosening them is a governance change, not
+      #                         documentation.
+      #
+      # Deliberately on the cheap side today: `internal/api/server.go` and its
+      # test (server lifecycle, `/healthz`, `/readyz`, graceful shutdown — a
+      # mistake there drops a connection loudly, it does not widen access),
+      # `.golangci.yml`, and `go.mod`/`go.sum`. The last is a real judgement
+      # call, not an omission: a dependency bump is ordinary work, and go.sum is
+      # also NOT in `review-ignore` for the opposite reason — a line moving
+      # there without a matching go.mod change is supply-chain shaped and is
+      # worth reading at the cheap tier.
+      #
+      # File stems are unanchored (`internal/api/session`, not `session\.go$`)
+      # so `_test.go` comes along, on switchyard's authz-guard lesson: deleting
+      # a guard's invocation was caught, gutting its logic was not.
+      # `internal/api/session_test.go` is the guard for the surface above it.
+      #
+      # KNOWN GAP, stated so it is not discovered later. Two of the six Mode C
+      # tickets in CLAUDE.md have no path in this repo yet — CHRN-65 (the MCP
+      # transport) and CHRN-67 (MCP write scopes). CHRN-22 (the retention
+      # pruner) and CHRN-39 (revisions) have one and are listed below, and
+      # CHRN-120 (the phone's own prune) is named by the `mobile/` alternatives at
+      # the end of the pattern. They are the tickets that can destroy authored
+      # data or hand an agent write access to it, and a package that does not
+      # exist cannot be listed. The ticket implementing each one must add its
+      # package here in the same PR; `REVIEW.md` carries that as an always-check
+      # so the reviewer catches it rather than relying on someone remembering.
+      # (This comment used to say three of five and name CHRN-22 and CHRN-39,
+      # which contradicted REVIEW.md section 7; corrected with CHRN-120.)
+      #   internal/watch/       CHRN-19's Copyparty seam. It is the write path
+      #                         that CREATES tier-2 memos from files nobody
+      #                         authenticated, and the place a half-written
+      #                         upload turns into a second memo if the
+      #                         re-stat guard is ever weakened. Reads the
+      #                         inbox, writes tier 2.
+      #   internal/audio/       CHRN-23's layout. Every audio path in the
+      #                         system is derived here, and CHRN-22 unlinks
+      #                         what this function names — so a bug here is
+      #                         either "the pruner cannot find the file" or
+      #                         "the pruner deletes a different one". It is
+      #                         listed ahead of the pruner existing for the
+      #                         same reason the note below gives: the package
+      #                         that computes the path is as load-bearing as
+      #                         the code that acts on it.
+      #   internal/upload/      CHRN-20's app ingest path, and internal/watch's
+      #                         sibling: the other write path that creates
+      #                         tier-2 memos, and the one that is reachable
+      #                         from the WAN. It also DELETES files under the
+      #                         audio root — abandoned partials only, never a
+      #                         recording — which is a distinction a reviewer
+      #                         has to get right, so REVIEW.md 3 carries it.
+      #                         internal/api/upload is listed beside it for the
+      #                         auth wiring, on the same rule as the other api
+      #                         stems.
+      #                         NOTE this is not CHRN-20 claiming Mode C. It is
+      #                         the same judgement that put watch/ and audio/
+      #                         here: an ingest or deletion path earns the
+      #                         expensive tier whatever mode its ticket ran in.
+      # asr/ is the ASR service (CHRN-25), whole: a job queue, a lease, an auth
+      # surface, a second database, the pinned image, and the contract two
+      # services generate from (asr/openapi.yaml). The entire subtree, because
+      # every part of it is on the path between a memo and its transcript, and
+      # CHRN-82 made it one directory precisely so that it reads as one thing.
+      #
+      # internal/transcribe/ is CHRN-27, and it is here because it WRITES TIER 2:
+      # it is the only thing that creates a transcript, and a transcript is what
+      # CHRN-22 gates audio deletion on. A bug that writes the wrong `partial`
+      # here becomes deleted audio there.
+      # internal/scribe/ is CHRN-32, and it is here because of what it GATES:
+      # PreAcceptable decides what ACCEPT ALL may pre-select, and it carries the
+      # rule that DISCARD is never pre-accepted at any confidence. `discarded`
+      # is terminal in the memo state machine, so a change that loosened that
+      # gate would make a confident wrong DISCARD sweepable in a batch, and the
+      # memo could never be re-routed. Added with the PR that creates the path
+      # rather than with CHRN-67, which exposes routing as an MCP tool: waiting
+      # would mean every diff in between was reviewed at the cheap tier.
+      # internal/triage/ is CHRN-33, and it is here for BOTH reasons the two
+      # entries above give. It WRITES the authored decision — the first row
+      # Chronicle holds that no re-run can reconstruct — and it GATES the one
+      # transition that cannot be walked back: it is the only code that advances
+      # a memo to `discarded`, which tier2.memos_guard lists solely as a target.
+      # The PR that created the package reached internal/store/ and migrations/
+      # and so was reviewed at the expensive tier anyway; a follow-up touching
+      # only this package would not have been, which is the gap.
+      # The two `mobile/chronicle/` alternatives are CHRN-120, the phone's own
+      # prune of its local audio, and they are narrow on purpose. It deletes a
+      # recording that may be the only copy, so the file that does the deleting
+      # (`lib/capture/capture_record.dart`: the tombstone and the unlink, in
+      # `CaptureDir`, not in `lib/queue/`), the gate that permits it
+      # (`lib/queue/prune_gate.dart`), the pass and the switch that turns it on
+      # (`prune.dart`), the ack it is gated behind (`ack.dart`), the transport
+      # (`audio_gate_transport.dart`) and their tests are named -- and so are
+      # `queue_controller.dart` and `background.dart`, the two places that decide
+      # WHEN the pass runs and whether it is handed an override. Without them a
+      # one-line `pruneEnabled: true` there would turn deletion on in every build,
+      # reversing the backup ruling, and be reviewed at the cheap tier (the PR
+      # reviewer's own finding on the PR that added this). Stems are unanchored
+      # for the same reason as
+      # `internal/api/session` above: `_test.dart` comes along, since gutting a
+      # test of a deletion path is the same weakening as gutting the path. A
+      # blanket `mobile/` alternative would route every hand-written Dart PR in
+      # E9 to the expensive tier; `.github/review-ignore` excludes only the
+      # generated client, so that is a sizeable side effect on unrelated tickets
+      # and is not taken.
+      #
+      # `mobile/chronicle/tool/`, `android/signing/` and `android/app/
+      # build.gradle.kts` are the release path (CHRN-125): the build command the
+      # dart-define guard reads, the guard itself, the signing and its
+      # assertions, the lineage, and the application id and build types. A
+      # weakened guard or a dropped `--lineage` passes every other check and
+      # surfaces only on the phone, so they read at the expensive tier.
+      sensitive_paths: '^(internal/store/|internal/scribe/|internal/triage/|asr/|internal/transcribe/|internal/api/(session|ratelimit|router|policy|contract|storage|upload|transcription)|internal/(invite|config|audio|watch|upload|retention|cfaccess|mcp|apiclient)/|cmd/chronicle/|migrations/|deploy/|scripts/|verify\.sh|openapi\.yaml|\.github/workflows/|REVIEW\.md|CLAUDE\.md|\.github/review-ignore|mobile/chronicle/(lib|test)/capture/capture_record|mobile/chronicle/(lib|test)/queue/(prune|ack|audio_gate|engine_prune|background|queue_controller)|mobile/chronicle/tool/|mobile/chronicle/android/(signing/|app/build\.gradle\.kts))'
+
+      # No `docs_skip_extra`: this repo commits no knowledge-graph cache, and
+      # the one generated artifact it does carry is excluded outright in
+      # `.github/review-ignore` rather than misfiled as documentation.
+      #
+      # Worth knowing about the docs-only rule as it applies here: it tests
+      # `^docs/` OR `\.md$`, so `docs/salvage/vox-dictate/source/*.js` counts as
+      # documentation despite being JavaScript. That is the right answer — it is
+      # recovered reference material that CLAUDE.md points at, not code this
+      # binary runs — but it means a PR editing only those files is skipped.
+    secrets:
+      claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      switchyard_token: ${{ secrets.SWITCHYARD_REVIEWER_TOKEN }}

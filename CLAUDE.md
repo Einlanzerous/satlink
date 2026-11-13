@@ -39,7 +39,7 @@ is SATL-14, secrets fan-out SATL-15).
   board columns; Plan is "Plan doctrine" (SATL-53), Dispatch is cut: `docs/design.md` _Practice definitions_), `repo-scope.ts`
   and `derive-repos.ts` (the repo list, regenerated with `bun server/src/practices/derive-repos.ts`
   into the checked-in `repos.json`), `github.ts` (the fail-closed reader: `readFile`, `readApi` and `readRepo`),
-  `scan.ts` (one cell), `checks/` (the seven checks, SATL-34 and SATL-53, wired by `checks/index.ts`) and
+  `scan.ts` (one cell), `checks/` (the seven checks, SATL-34 and SATL-53, wired by `checks/index.ts`; `checks/pr-config.ts` is the stale-config rules the PR check calls, SATL-54) and
   `scan-all.ts` (one scan of `repos.json`, prints counts only; `GITHUB_TOKEN=... bun server/src/practices/scan-all.ts`).
   Persistence is SATL-35 (below). Recorded GitHub responses for the reader tests are in
   `server/test/lib/fixtures/github/`, for the checks in `server/test/lib/fixtures/practices/` (`SOURCES.txt` says what is recorded and what is synthetic).
