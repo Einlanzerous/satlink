@@ -37,7 +37,8 @@ export function projectInspect(bodies: unknown, now: Date): DockerStateFile {
 }
 
 export type StateRead =
-  { ok: true; containers: ContainerState[]; generatedAt: Date } | { ok: false; reason: string };
+  | { ok: true; containers: ContainerState[]; generatedAt: Date; listed: number }
+  | { ok: false; reason: string };
 
 /**
  * Parse and judge a state file's text. The reasons are fixed strings: they are stored as the run's
@@ -63,9 +64,14 @@ export function readState(text: string, now: Date): StateRead {
   if (age < -STATE_FUTURE_SLACK_MS) {
     return { ok: false, reason: "docker state file is dated in the future" };
   }
+  const seen = new Set<string>();
   const containers = doc.containers.flatMap((c) => {
     const parsed = parseContainerState(c);
-    return parsed === null ? [] : [parsed];
+    // One entry per id: the exporter never writes a duplicate, and two samples for one series at
+    // one instant would only be noise.
+    if (parsed === null || seen.has(parsed.id)) return [];
+    seen.add(parsed.id);
+    return [parsed];
   });
-  return { ok: true, containers, generatedAt };
+  return { ok: true, containers, generatedAt, listed: doc.containers.length };
 }

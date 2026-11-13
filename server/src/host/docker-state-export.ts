@@ -11,12 +11,12 @@
 // after 90 s, where a file rewritten empty on error would read as "no containers".
 //
 // install.sh in host/docker-state bundles this file and its imports into one file.
-import { chmod, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, basename, join } from "node:path";
 import { projectInspect } from "../collector/collectors/probe-docker/state-file.js";
 import { CONTAINER_ID } from "../collector/collectors/probe-docker/container-state.js";
 
-/** Under the unit's TimeoutStartSec (25 s) so a hung docker is ended here with a clear exit. */
+/** One call; the unit's TimeoutStartSec (25 s) is the bound on the whole run. */
 const DOCKER_TIMEOUT_MS = 20_000;
 const MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
 
@@ -35,7 +35,7 @@ async function docker(args: string[]): Promise<string> {
   return out;
 }
 
-export async function exportState(outFile: string, now = new Date()): Promise<number> {
+export async function exportState(outFile: string): Promise<number> {
   const ids = (await docker(["ps", "-aq", "--no-trunc"]))
     .split("\n")
     .map((l) => l.trim())
@@ -43,10 +43,32 @@ export async function exportState(outFile: string, now = new Date()): Promise<nu
   if (!ids.every((id) => CONTAINER_ID.test(id))) throw new Error("docker ps gave a non-id line");
   // `docker inspect` with no ids is an error, and no containers is not something to claim.
   if (ids.length === 0) throw new Error("docker lists no containers");
-  const inspected = JSON.parse(await docker(["inspect", ...ids])) as unknown;
-  const state = projectInspect(inspected, now);
+  // A container removed between ps and inspect (a `run --rm`, a build) makes inspect exit 1; one
+  // retry with a fresh list is cheap and keeps a busy host from failing every other tick.
+  let raw: string;
+  try {
+    raw = await docker(["inspect", ...ids]);
+  } catch {
+    const again = (await docker(["ps", "-aq", "--no-trunc"]))
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l !== "");
+    if (again.length === 0 || !again.every((id) => CONTAINER_ID.test(id))) {
+      throw new Error("docker ps gave no usable ids");
+    }
+    raw = await docker(["inspect", ...again]);
+  }
+  const inspected = JSON.parse(raw) as unknown;
+  // Taken after the docker calls: generatedAt is the age of the data, not of the run's start.
+  const state = projectInspect(inspected, new Date());
   if (state.containers.length === 0) throw new Error("no container could be projected");
 
+  // A run killed between write and rename (the unit's TimeoutStartSec) leaves its tmp file.
+  for (const f of await readdir(dirname(outFile))) {
+    if (f.startsWith(`.${basename(outFile)}.`) && f.endsWith(".tmp")) {
+      await rm(join(dirname(outFile), f), { force: true });
+    }
+  }
   // Same directory, so the rename is atomic; a reader sees the old file or the new one, whole.
   const tmp = join(dirname(outFile), `.${basename(outFile)}.${process.pid}.tmp`);
   try {

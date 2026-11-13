@@ -1,7 +1,7 @@
 # Satlink Docker state exporter: systemd USER unit TEMPLATE (SATL-57, SATL-16 ruling 6, option 0).
 #
-# Do not install this file directly: install.sh renders it (substituting @BUN@, @EXPORT@, @OUT@
-# and @PATH@) into ~/.config/systemd/user/satlink-docker-state.service.
+# Do not install this file directly: install.sh renders it (filling in the bun path, the bundled
+# exporter, the output file and PATH) into ~/.config/systemd/user/satlink-docker-state.service.
 #
 # It projects `docker inspect` to the six fields Satlink stores and writes one file that the
 # satlink container mounts read-only. No sudo: the user is in the docker group.

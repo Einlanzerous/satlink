@@ -38,7 +38,9 @@ git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || die "not a git checkout: $
 if [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   want="v$tag"
 elif [[ "$tag" =~ ^[0-9]+\.[0-9]+$ ]]; then
-  want="$(git -C "$repo" tag -l "v$tag.*" --sort=-v:refname | head -n 1)"
+  # Release tags only: a prerelease (v0.2.2-rc1) is never what the image's :X.Y points at. No
+  # `| head`: under pipefail a closed pipe would end the script silently.
+  want="$(git -C "$repo" tag -l "v$tag.*" | grep -E "^v${tag//./\\.}\\.[0-9]+\$" | sort -V | tail -n 1 || true)"
   [ -n "$want" ] || die "no tag v$tag.* in this checkout (git fetch --tags)"
 else
   die "SATLINK_TAG must look like X.Y or X.Y.Z, got: $tag"
@@ -66,8 +68,10 @@ unit_path="/usr/bin:/bin:/usr/local/bin:$(dirname "$bun")"
 
 # --- bundle (one file: the projection and the collector's own extractContainer) ----
 [ -e "$repo/node_modules/@satlink/shared" ] || (cd "$repo" && "$bun" install --frozen-lockfile)
-mkdir -p "$data_dir" "$out_dir" "$unit_dir"
-chmod 0755 "$data_dir" "$out_dir"
+# chmod only what this script made: an overridden data dir may be an existing directory.
+[ -d "$data_dir" ] || { mkdir -p "$data_dir"; chmod 0755 "$data_dir"; }
+[ -d "$out_dir" ] || { mkdir -p "$out_dir"; chmod 0755 "$out_dir"; }
+mkdir -p "$unit_dir"
 (cd "$repo" && "$bun" build server/src/host/docker-state-export.ts --target bun --outfile "$export_file") >/dev/null
 chmod 0644 "$export_file"
 

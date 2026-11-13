@@ -136,7 +136,7 @@ async function collectFromFile(
   if (!state.ok) return { unavailable: state.reason };
   const samples = state.containers.flatMap((c) => containerSamples(c, t));
   if (samples.length === 0) {
-    return { unavailable: `no container could be read (${state.containers.length} listed)` };
+    return { unavailable: `no container could be read (${state.listed} listed)` };
   }
   return { samples };
 }

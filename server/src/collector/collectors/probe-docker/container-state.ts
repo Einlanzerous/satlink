@@ -81,7 +81,7 @@ export const CONTAINER_ID = /^[0-9a-f]{12,64}$/;
  * Validate one container as read back from a state file, and rebuild it from its six fields. The
  * file is written by a host process and read by this one, so nothing in it is trusted: an id or
  * name that fails the same rules `extractContainer` applies, or a field of the wrong type, drops
- * the container (a field that is merely absent is null, never a default). Extra keys are never
+ * the container (a field the exporter could not read is an explicit null; a key that is missing altogether is not that file, so the container is dropped). Extra keys are never
  * copied, so a file that carried more than six fields could not widen what is stored.
  */
 export function parseContainerState(v: unknown): ContainerState | null {

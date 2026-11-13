@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   chmodSync,
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -185,6 +187,15 @@ describe("reading the state file", () => {
     expect(readState(file({ containers: hostile }), NOW)).toMatchObject({ ok: true });
   });
 
+  test("a duplicated id is one container, and the listed count is the file's", async () => {
+    const good = projectInspect([inspectFixture], NOW).containers[0]!;
+    const r = readState(file({ containers: [good, good, { id: "zz" }] }), NOW);
+    expect(r).toMatchObject({ ok: true, listed: 3 });
+    if (r.ok) expect(r.containers).toHaveLength(1);
+    const none = await collect(file({ containers: [{ id: "zz" }, 5, null, "x", []] }));
+    expect(none).toEqual({ unavailable: "no container could be read (5 listed)" });
+  });
+
   test("reasons carry no path and no content", async () => {
     const r = await collect("garbage with /state/docker-state.json inside");
     expect(JSON.stringify(r)).not.toContain("/state/");
@@ -307,6 +318,28 @@ describe("the host command", () => {
     expect(res.exitCode).toBe(1);
     expect(readFileSync(out, "utf8")).toBe("previous");
     expect(res.stderr.toString()).not.toContain("FAKE-SECRET");
+    expect(readdirSync(dir).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+  });
+
+  test("a container that vanishes between ps and inspect is retried once, then fails", () => {
+    const flag = join(dir, "first-inspect-done");
+    rmSync(flag, { force: true });
+    fakeDocker(
+      `case "$1" in ps) echo ${ID};; inspect) if [ -e ${flag} ]; then printf '['; cat ${fixturePath}; printf ']'; else touch ${flag}; exit 1; fi;; esac`,
+    );
+    expect(run(join(dir, "retry.json")).exitCode).toBe(0);
+    fakeDocker(`case "$1" in ps) echo ${ID};; inspect) exit 1;; esac`);
+    expect(run(join(dir, "retry2.json")).exitCode).toBe(1);
+  });
+
+  test("a stale tmp file from a killed run is cleaned on the next run", () => {
+    const stale = join(dir, ".docker-state.json.99999.tmp");
+    writeFileSync(stale, "x");
+    fakeDocker(
+      `case "$1" in ps) echo ${ID};; inspect) printf '['; cat ${fixturePath}; printf ']';; esac`,
+    );
+    expect(run(join(dir, "docker-state.json")).exitCode).toBe(0);
+    expect(() => readFileSync(stale)).toThrow();
   });
 
   test("no containers, or inspect output that is not JSON, is a failure, not an empty claim", () => {
@@ -337,7 +370,7 @@ describe("the host command", () => {
       "utf8",
     );
     const verbs = [...src.matchAll(/docker\(\[\s*"(\w+)"/g)].map((m) => m[1]);
-    expect(verbs.sort()).toEqual(["inspect", "ps"]);
+    expect([...new Set(verbs)].sort()).toEqual(["inspect", "ps"]);
   });
 });
 
@@ -374,5 +407,80 @@ describe("the unit files", () => {
     expect(code).toContain('[ "$(id -u)" -ne 0 ]');
     expect(code).toContain("SATLINK_TAG");
     expect(code).toContain("--user");
+  });
+});
+
+describe("install.sh tag logic (refusals happen before any bun or systemd step)", () => {
+  const src = join(import.meta.dir, "../../../host/docker-state");
+  let repo: string;
+  const git = (...a: string[]) =>
+    Bun.spawnSync([
+      "git",
+      "-C",
+      repo,
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.test",
+      ...a,
+    ]);
+  const install = (tag: string | undefined, ...args: string[]) =>
+    Bun.spawnSync(["bash", join(repo, "host/docker-state/install.sh"), "--no-enable", ...args], {
+      env: {
+        PATH: process.env.PATH ?? "/usr/bin:/bin",
+        HOME: repo,
+        ...(tag === undefined ? {} : { SATLINK_TAG: tag }),
+        BUN: "/nonexistent/bun", // every case below must be refused before bun is looked at, or fail there
+      },
+    });
+  const msg = (r: ReturnType<typeof install>) => r.stderr.toString();
+
+  beforeAll(() => {
+    repo = mkdtempSync(join(tmpdir(), "satlink-install-"));
+    mkdirSync(join(repo, "host/docker-state"), { recursive: true });
+    for (const f of ["install.sh"]) copyFileSync(join(src, f), join(repo, "host/docker-state", f));
+    git("init", "-q");
+    git("add", "-A");
+    git("commit", "-q", "-m", "one");
+    git("tag", "v0.2.0");
+    writeFileSync(join(repo, "host/docker-state/note"), "x");
+    git("add", "-A");
+    git("commit", "-q", "-m", "two");
+    git("tag", "v0.2.1");
+    git("commit", "-q", "--allow-empty", "-m", "three");
+    git("tag", "v0.2.2-rc1");
+  });
+  afterAll(() => rmSync(repo, { recursive: true, force: true }));
+
+  test("no SATLINK_TAG, a malformed one, an absent one: refused", () => {
+    expect(msg(install(undefined))).toContain("SATLINK_TAG is required");
+    for (const bad of ["v0.2", "0.2.x", "latest", "0"]) {
+      const r = install(bad);
+      expect(r.exitCode).toBe(1);
+      expect(msg(r)).toContain("must look like");
+    }
+    expect(msg(install("0.9"))).toContain("no tag v0.9");
+    expect(msg(install("0.2.9"))).toContain("not in this checkout");
+  });
+
+  test("HEAD must be exactly at the tag: X.Y.Z and X.Y, and a prerelease is never 'the highest'", () => {
+    git("checkout", "-q", "v0.2.0");
+    expect(msg(install("0.2.0"))).not.toContain("checkout is not at");
+    expect(msg(install("0.2.1"))).toContain("checkout is not at v0.2.1");
+    // 0.2 means v0.2.1 (the highest release tag), not v0.2.2-rc1, and HEAD is at v0.2.0
+    expect(msg(install("0.2"))).toContain("checkout is not at v0.2.1");
+    git("checkout", "-q", "v0.2.1");
+    expect(msg(install("0.2"))).not.toContain("checkout is not at");
+    git("checkout", "-q", "v0.2.2-rc1");
+    expect(msg(install("0.2"))).toContain("checkout is not at v0.2.1");
+  });
+
+  test("a dirty checkout and an unknown argument are refused; the next stop is bun", () => {
+    git("checkout", "-q", "v0.2.1");
+    writeFileSync(join(repo, "host/docker-state/note"), "changed");
+    expect(msg(install("0.2.1"))).toContain("local changes");
+    git("checkout", "-q", "--", ".");
+    expect(msg(install("0.2.1", "--bogus"))).toContain("unknown argument");
+    expect(msg(install("0.2.1"))).toContain("bun not found");
   });
 });
