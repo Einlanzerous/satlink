@@ -10,6 +10,7 @@ import { rollupHour } from "../../src/store/rollup";
 import { insertSamples, type SampleInput } from "../../src/store/samples";
 import { clock, DAY_MS, HOUR_MS } from "../../src/store/types";
 import { collectorStatus, EMPTY_SUMMARY, noCollectors, noServices, noPractices } from "../support";
+import { passingAccess } from "../access-fixture";
 
 const url = process.env.DATABASE_URL_TEST!;
 const sql = postgres(url, { max: 1 });
@@ -35,7 +36,7 @@ afterAll(async () => {
 
 const ago = (ms: number) => new Date(NOW.getTime() - ms);
 const MIN = 60_000;
-const TOKEN = "overview-test-token";
+const { access: ACCESS, headers: ASSERTION } = await passingAccess();
 const TARGETS = ["alpha", "alpha-dev", "beta", "gamma", "delta", "epsilon"];
 const MOUNTS = ["/data", "/"];
 
@@ -142,11 +143,7 @@ const allOk: CollectorStatus[] = [
   collectorStatus("host-backup", { intervalMs: 300_000 }),
 ];
 
-function appFor(
-  statuses: CollectorStatus[],
-  token: string | null = TOKEN,
-  targets: readonly string[] = TARGETS,
-) {
+function appFor(statuses: CollectorStatus[], targets: readonly string[] = TARGETS) {
   const collectors = { ...noCollectors, list: async () => statuses };
   return createApp({
     identity: { version: "dev", sha: null },
@@ -155,7 +152,7 @@ function appFor(
     overview: createOverview({ db, collectors, targets, mounts: MOUNTS }),
     services: noServices,
     practices: noPractices,
-    apiToken: token ?? undefined,
+    access: ACCESS,
   });
 }
 const get = async (
@@ -163,8 +160,8 @@ const get = async (
   query = "",
   targets: readonly string[] = TARGETS,
 ) => {
-  const res = await appFor(statuses, TOKEN, targets).request(`/api/overview${query}`, {
-    headers: { authorization: `Bearer ${TOKEN}` },
+  const res = await appFor(statuses, targets).request(`/api/overview${query}`, {
+    headers: ASSERTION,
   });
   expect(res.status).toBe(200);
   return (await res.json()) as OverviewResponse;
@@ -470,30 +467,26 @@ describe("the env toggle", () => {
 
   test("anything else is a 400", async () => {
     const res = await appFor(allOk).request("/api/overview?env=staging", {
-      headers: { authorization: `Bearer ${TOKEN}` },
+      headers: ASSERTION,
     });
     expect(res.status).toBe(400);
   });
 });
 
 describe("the route sits behind the fail-closed gate", () => {
-  test("401 with no token configured, with a wrong token, and with none sent", async () => {
+  test("403 with no assertion, with only a bearer, and with a junk one; 200 with a valid assertion", async () => {
     await seed();
-    const none = appFor(allOk, null);
-    expect((await none.request("/api/overview")).status).toBe(401);
+    const app = appFor(allOk);
+    expect((await app.request("/api/overview")).status).toBe(403);
     expect(
-      (await none.request("/api/overview", { headers: { authorization: `Bearer ${TOKEN}` } }))
+      (await app.request("/api/overview", { headers: { authorization: "Bearer x" } })).status,
+    ).toBe(403);
+    expect(
+      (await app.request("/api/overview", { headers: { "Cf-Access-Jwt-Assertion": "junk" } }))
         .status,
-    ).toBe(401);
-    const set = appFor(allOk);
-    expect(
-      (await set.request("/api/overview", { headers: { authorization: "Bearer wrong" } })).status,
-    ).toBe(401);
-    expect((await set.request("/api/overview")).status).toBe(401);
-    expect(
-      (await set.request("/api/overview", { headers: { authorization: `Bearer ${TOKEN}` } }))
-        .status,
-    ).toBe(200);
+    ).toBe(403);
+    // No Authorization header: the assertion alone admits.
+    expect((await app.request("/api/overview", { headers: ASSERTION })).status).toBe(200);
   });
 
   test("a store failure is a 503 that says nothing about the cause", async () => {
@@ -506,10 +499,10 @@ describe("the route sits behind the fail-closed gate", () => {
       overview: async () => {
         throw new Error("password authentication failed for user");
       },
-      apiToken: TOKEN,
+      access: ACCESS,
     });
     const res = await app.request("/api/overview", {
-      headers: { authorization: `Bearer ${TOKEN}` },
+      headers: ASSERTION,
     });
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "overview unavailable" });
@@ -644,8 +637,7 @@ describe("a failing collector says how old its last good sample is", () => {
 describe("one env, spelled once", () => {
   test("a repeated or bracketed env is a 400, a single one is not", async () => {
     const app = appFor(allOk);
-    const call = (q: string) =>
-      app.request(`/api/overview${q}`, { headers: { authorization: `Bearer ${TOKEN}` } });
+    const call = (q: string) => app.request(`/api/overview${q}`, { headers: ASSERTION });
     expect((await call("?env=prod&env=dev")).status).toBe(400);
     expect((await call("?env=prod&env=prod")).status).toBe(400);
     expect((await call("?env[]=prod")).status).toBe(400);

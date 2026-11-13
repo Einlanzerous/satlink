@@ -50,7 +50,6 @@ async function boardAt(path: string) {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
   vi.stubGlobal("fetch", fetchMock);
-  sessionStorage.clear();
 });
 afterEach(() => {
   mounted.splice(0).forEach((w) => w.unmount());
@@ -388,10 +387,10 @@ describe("the board", () => {
     expect(w.get("h2").text()).toBe("svc-alpha");
   });
 
-  test("a 401 asks for the token instead of drawing anything", async () => {
-    fetchMock.mockResolvedValue(json(401, {}));
+  test("a 403 shows the Access required state instead of drawing anything", async () => {
+    fetchMock.mockResolvedValue(json(403, {}));
     const { w } = await boardAt("/services/svc-alpha");
-    expect(w.find("form").exists()).toBe(true);
+    expect(w.text()).toContain("Access required");
     expect(w.find(".head").exists()).toBe(false);
   });
 

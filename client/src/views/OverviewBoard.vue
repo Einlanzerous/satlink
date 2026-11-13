@@ -4,7 +4,7 @@ import { getOverview } from "../api/client";
 import type { OverviewEnv } from "@satlink/shared";
 import BoxCard from "../components/BoxCard.vue";
 import Card from "../components/Card.vue";
-import ConnectForm from "../components/ConnectForm.vue";
+import AccessDenied from "../components/AccessDenied.vue";
 import EnvToggle from "../components/EnvToggle.vue";
 import OverviewKpis from "../components/OverviewKpis.vue";
 import ServicesTable from "../components/ServicesTable.vue";
@@ -35,7 +35,7 @@ const { renderFailed, failure, recovered } = useBoardFeedback(data, error, env);
       <p v-else-if="recovered" class="recovered">Updates have resumed; the data is current.</p>
     </div>
 
-    <ConnectForm v-if="error === 'unauthorized'" @connected="refresh" />
+    <AccessDenied v-if="error === 'unauthorized'" @retry="refresh" />
     <Card v-else-if="loading && data === null" class="state" aria-busy="true">
       <p>Loading the overview…</p>
     </Card>

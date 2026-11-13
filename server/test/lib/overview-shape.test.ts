@@ -130,8 +130,9 @@ describe("the Traefik contract", () => {
   test("the gate names the collector the registry registers, and reads its metric names", async () => {
     const { buildCollectors } = await import("../../src/collector/registry");
     const { parseEnv } = await import("../../src/env");
+    const { ACCESS_ENV } = await import("../access-fixture");
     const { COLLECTOR } = await import("../../src/overview/gate");
-    const env = parseEnv({ DATABASE_URL: "postgres://localhost/x" });
+    const env = parseEnv({ ...ACCESS_ENV, DATABASE_URL: "postgres://localhost/x" });
     const names = buildCollectors({ env, db: {} as never }).map((c) => c.name);
     expect(names).toContain(COLLECTOR.traefik);
     expect(names).toContain(COLLECTOR.probe);

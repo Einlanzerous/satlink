@@ -1,6 +1,5 @@
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import type { CollectorStatusSource } from "./collector/status.js";
-import { bearerAuth } from "./routes/auth.js";
 import { mountCollectors } from "./routes/collectors.js";
 import type { OverviewSource } from "./overview/index.js";
 import { mountOverview } from "./routes/overview.js";
@@ -16,8 +15,8 @@ export type AppDeps = Omit<HealthDeps, "collectors"> & {
   overview: OverviewSource;
   services: ServiceSource;
   practices: PracticesSource;
-  /** Blank is already unset here. Unset refuses every /api request. */
-  apiToken: string | undefined;
+  /** The Access origin check (lib/access.ts): every request except `GET /healthz` passes it. */
+  access: MiddlewareHandler;
   /** The built client. Unset serves the API only (a dev run with no client build). */
   staticRoot?: string;
 };
@@ -29,9 +28,10 @@ export type AppDeps = Omit<HealthDeps, "collectors"> & {
  */
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
+  // One gate for the whole surface (the client too), registered before any route. It lets
+  // `GET /healthz` through and nothing else, so a route added later inherits it.
+  app.use("*", deps.access);
   mountHealth(app, { ...deps, collectors: deps.collectors.summary });
-  // One gate for the whole surface, registered before any /api route.
-  app.use("/api/*", bearerAuth(deps.apiToken));
   mountCollectors(app, deps.collectors);
   mountOverview(app, deps.overview);
   mountServices(app, deps.services);

@@ -17,6 +17,7 @@ import { createHostCollectors } from "../../src/collector/collectors/host/index"
 import { createMemoryCollector, parseMeminfo } from "../../src/collector/collectors/host/memory";
 import { buildCollectors } from "../../src/collector/registry";
 import { parseEnv } from "../../src/env";
+import { ACCESS_ENV } from "../access-fixture";
 
 const fx = (n: string) => readFileSync(new URL(`./fixtures/host/${n}`, import.meta.url), "utf8");
 const NOW = new Date("2026-01-10T04:00:00Z");
@@ -266,7 +267,7 @@ describe("backup", () => {
 });
 
 describe("registration", () => {
-  const env = parseEnv({ DATABASE_URL: "postgres://localhost/x" });
+  const env = parseEnv({ ...ACCESS_ENV, DATABASE_URL: "postgres://localhost/x" });
   test("defaults register disk per mount, memory, gpu and backup with their cadences", () => {
     const cs = createHostCollectors(env);
     expect(cs.map((c) => [c.name, c.intervalMs])).toEqual([
@@ -283,10 +284,15 @@ describe("registration", () => {
   });
   test("env: blank mounts use the default, bad ones fail boot", () => {
     expect(
-      parseEnv({ DATABASE_URL: "postgres://l/x", HOST_DISK_MOUNTS: " " }).HOST_DISK_MOUNTS,
+      parseEnv({ ...ACCESS_ENV, DATABASE_URL: "postgres://l/x", HOST_DISK_MOUNTS: " " })
+        .HOST_DISK_MOUNTS,
     ).toHaveLength(3);
-    expect(() => parseEnv({ DATABASE_URL: "postgres://l/x", HOST_DISK_MOUNTS: "data" })).toThrow();
-    expect(() => parseEnv({ DATABASE_URL: "postgres://l/x", HOST_DISK_MOUNTS: "/a,/a" })).toThrow();
+    expect(() =>
+      parseEnv({ ...ACCESS_ENV, DATABASE_URL: "postgres://l/x", HOST_DISK_MOUNTS: "data" }),
+    ).toThrow();
+    expect(() =>
+      parseEnv({ ...ACCESS_ENV, DATABASE_URL: "postgres://l/x", HOST_DISK_MOUNTS: "/a,/a" }),
+    ).toThrow();
   });
   test("a missing backup file is registered and unavailable, not absent", async () => {
     const c = createHostCollectors({

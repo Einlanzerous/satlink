@@ -2,10 +2,13 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { MiddlewareHandler } from "hono";
 import { createApp } from "../../src/app";
+import { passingAccess } from "../access-fixture";
 import { noCollectors, noOverview, noPractices, noServices } from "../support";
 
 // client/dist is gitignored, so the test builds its own root and injects it.
+const { access: ACCESS, headers: ASSERTION } = await passingAccess();
 let root: string;
 let outside: string;
 const SHELL = "<!doctype html><title>shell</title>";
@@ -25,7 +28,10 @@ beforeAll(() => {
 });
 afterAll(() => rmSync(join(root, ".."), { recursive: true, force: true }));
 
-const app = (staticRoot: string | undefined = root, up = true) =>
+// The static behaviour is under test, not the gate (access.test.ts): pass everything through,
+// except where a test names the real gate.
+const OPEN: MiddlewareHandler = async (_c, next) => next();
+const app = (staticRoot: string | undefined = root, up = true, access = OPEN) =>
   createApp({
     identity: { version: "dev", sha: null },
     probeDatabase: async () => up,
@@ -33,7 +39,7 @@ const app = (staticRoot: string | undefined = root, up = true) =>
     overview: noOverview,
     services: noServices,
     practices: noPractices,
-    apiToken: "tok",
+    access,
     staticRoot,
   });
 
@@ -74,15 +80,15 @@ describe("serving the built client", () => {
   });
 
   test("GET /api/<unknown> is a JSON 404 and not the SPA (behind the gate)", async () => {
-    const a = app();
-    const authed = { headers: { authorization: "Bearer tok" } };
+    const a = app(root, true, ACCESS);
+    const authed = { headers: ASSERTION };
     for (const path of ["/api/nope", "/api/nope/deeper", "/api", "/api/"]) {
       const res = await a.request(path, authed);
       expect(res.status).toBe(404);
       expect(res.headers.get("content-type")).toContain("application/json");
       expect(await res.json()).toEqual({ error: "not found" });
     }
-    expect((await a.request("/api/nope")).status).toBe(401);
+    expect((await a.request("/api/nope")).status).toBe(403);
   });
 
   test("GET /healthz keeps its section 4 shape on 200 and 503", async () => {
@@ -145,7 +151,7 @@ describe("serving the built client", () => {
       overview: noOverview,
       services: noServices,
       practices: noPractices,
-      apiToken: "tok",
+      access: OPEN,
     });
     expect((await a.request("/")).status).toBe(404);
   });

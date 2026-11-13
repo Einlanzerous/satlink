@@ -9,6 +9,7 @@ import { createServices, SERVICE_CACHE_TTL_MS } from "../../src/services/index";
 import { insertSamples, type SampleInput } from "../../src/store/samples";
 import { clock, HOUR_MS } from "../../src/store/types";
 import { collectorStatus, noCollectors, noOverview, noPractices } from "../support";
+import { passingAccess } from "../access-fixture";
 
 const url = process.env.DATABASE_URL_TEST!;
 const sql = postgres(url, { max: 1 });
@@ -34,7 +35,7 @@ afterAll(async () => {
 
 const ago = (ms: number) => new Date(NOW.getTime() - ms);
 const MIN = 60_000;
-const TOKEN = "services-test-token";
+const { access: ACCESS, headers: ASSERTION } = await passingAccess();
 const TARGETS = [
   "alpha",
   "alpha-dev",
@@ -249,7 +250,7 @@ function sourceFor(statuses: CollectorStatus[], targets: readonly string[] = TAR
   };
   return { lists: () => lists, services: createServices({ db, collectors, targets }) };
 }
-function appFor(statuses: CollectorStatus[], token: string | null = TOKEN) {
+function appFor(statuses: CollectorStatus[]) {
   const { services, lists } = sourceFor(statuses);
   const app = createApp({
     identity: { version: "dev", sha: null },
@@ -258,11 +259,11 @@ function appFor(statuses: CollectorStatus[], token: string | null = TOKEN) {
     overview: noOverview,
     practices: noPractices,
     services,
-    apiToken: token ?? undefined,
+    access: ACCESS,
   });
   return { app, lists };
 }
-const auth = { headers: { authorization: `Bearer ${TOKEN}` } };
+const auth = { headers: ASSERTION };
 const get = async (statuses: CollectorStatus[], name: string, query = "") => {
   const res = await appFor(statuses).app.request(`/api/services/${name}${query}`, auth);
   expect(res.status).toBe(200);
@@ -750,19 +751,15 @@ describe("the route", () => {
     expect(lists()).toBe(0);
   });
 
-  test("the route inherits the fail-closed gate: no token configured, wrong, or none sent", async () => {
+  test("the route inherits the fail-closed gate: 403 without a valid assertion", async () => {
     await seed();
-    const none = appFor(allOk, null).app;
-    expect((await none.request("/api/services/alpha")).status).toBe(401);
-    expect((await none.request("/api/services/alpha", auth)).status).toBe(401);
-    // an unknown name is not distinguishable from outside without the token
-    expect((await none.request("/api/services/nope", auth)).status).toBe(401);
     const set = appFor(allOk).app;
-    expect((await set.request("/api/services/alpha")).status).toBe(401);
+    expect((await set.request("/api/services/alpha")).status).toBe(403);
+    // an unknown name is not distinguishable from outside without the assertion
+    expect((await set.request("/api/services/nope")).status).toBe(403);
     expect(
-      (await set.request("/api/services/alpha", { headers: { authorization: "Bearer wrong" } }))
-        .status,
-    ).toBe(401);
+      (await set.request("/api/services/alpha", { headers: { authorization: "Bearer x" } })).status,
+    ).toBe(403);
     expect((await set.request("/api/services/alpha", auth)).status).toBe(200);
   });
 
@@ -799,7 +796,7 @@ describe("the route", () => {
           throw new Error("connection to the database host was refused");
         },
       },
-      apiToken: TOKEN,
+      access: ACCESS,
     });
     const res = await app.request("/api/services/alpha", auth);
     expect(res.status).toBe(503);

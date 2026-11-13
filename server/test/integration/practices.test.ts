@@ -31,6 +31,9 @@ import {
 } from "../../src/practices/store";
 import { clock } from "../../src/store/types";
 import { collectorStatus, noOverview, noServices } from "../support";
+import { passingAccess } from "../access-fixture";
+
+const { access: ACCESS, headers: ASSERTION } = await passingAccess();
 
 const url = process.env.DATABASE_URL_TEST!;
 const sql = postgres(url, { max: 2 });
@@ -414,7 +417,6 @@ describe("the scan task", () => {
 });
 
 describe("GET /api/practices", () => {
-  const TOKEN = "practices-test-token";
   const listing = (run: "ok" | "unavailable" | "error" | "never" | "absent") => ({
     list: async () =>
       run === "absent"
@@ -437,29 +439,16 @@ describe("GET /api/practices", () => {
         repos: repos.map((name) => ({ name, kind: "service" as const })),
         cacheTtlMs: 0,
       }),
-      apiToken: TOKEN,
+      access: ACCESS,
     });
-  const get = async (app = appFor(), token: string | null = TOKEN) =>
-    app.request("/api/practices", token ? { headers: { authorization: `Bearer ${token}` } } : {});
+  const get = async (app = appFor(), headers: Record<string, string> | null = ASSERTION) =>
+    app.request("/api/practices", headers ? { headers } : {});
 
-  test("is behind the gate: 401 with no token, a wrong one, or none configured", async () => {
-    expect((await get(appFor(), null)).status).toBe(401);
-    expect((await get(appFor(), "wrong")).status).toBe(401);
-    const unconfigured = createApp({
-      identity: { version: "dev", sha: null },
-      probeDatabase: async () => true,
-      collectors: {
-        ...listing("ok"),
-        summary: async () => ({ total: 0, ok: 0, unavailable: 0, error: 0, stale: 0 }),
-      },
-      overview: noOverview,
-      services: noServices,
-      practices: createPractices({ db, collectors: listing("ok"), cacheTtlMs: 0 }),
-      apiToken: undefined,
-    });
-    expect((await get(unconfigured, TOKEN)).status).toBe(401);
+  test("is behind the gate: 403 with no assertion or a bearer instead", async () => {
+    expect((await get(appFor(), null)).status).toBe(403);
+    expect((await get(appFor(), { authorization: "Bearer wrong" })).status).toBe(403);
     await scanAt(at(0));
-    expect(await (await get(appFor(), "wrong")).text()).not.toContain("alpha");
+    expect(await (await get(appFor(), null)).text()).not.toContain("alpha");
   });
 
   test("no scan yet: unavailable with a fixed class, no matrix, no KPI, no number", async () => {
@@ -641,7 +630,7 @@ describe("GET /api/practices", () => {
       practices: async () => {
         throw new Error("password authentication failed for user x");
       },
-      apiToken: TOKEN,
+      access: ACCESS,
     });
     const res = await get(broken);
     expect(res.status).toBe(503);

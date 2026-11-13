@@ -1,7 +1,6 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { PracticeState, PracticesResponse } from "@satlink/shared";
-import { getToken } from "../src/api/token";
 import { PRACTICES_POLL_MS } from "../src/lib/practices";
 import PracticesBoard from "../src/views/PracticesBoard.vue";
 import { syntheticPractices, type PracticesScenario } from "../dev/seed";
@@ -46,7 +45,6 @@ async function board(body: unknown = seed()) {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("fetch", fetchMock);
-  sessionStorage.clear();
 });
 afterEach(() => {
   mounted.splice(0).forEach((w) => w.unmount());
@@ -409,18 +407,18 @@ describe("whole-board states", () => {
     expect(w.get("[role='alert']").text()).toContain("The Satlink server reported an error.");
   });
 
-  test("a 401 shows the Connect form and a token is then sent as a bearer", async () => {
-    fetchMock.mockResolvedValueOnce(json(401, { error: "unauthorized" }));
+  test("a 403 shows the Access required state and Try again reads the API again", async () => {
+    fetchMock.mockResolvedValueOnce(json(403, { error: "forbidden" }));
     const w = mount(PracticesBoard);
     mounted.push(w);
     await flushPromises();
-    expect(w.find("input[type='password']").exists()).toBe(true);
+    expect(w.text()).toContain("Access required");
     fetchMock.mockImplementation(() => Promise.resolve(json(200, seed())));
-    await w.get("input").setValue("tok-9");
-    await w.get("form").trigger("submit");
+    await w
+      .findAll("button")
+      .find((b) => b.text() === "Try again")!
+      .trigger("click");
     await flushPromises();
-    expect(fetchMock.mock.calls.at(-1)?.[1].headers.Authorization).toBe("Bearer tok-9");
-    expect(getToken()).toBe("tok-9");
     expect(w.find("table").exists()).toBe(true);
   });
 

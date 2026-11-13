@@ -7,7 +7,7 @@ other kind (`unprobed`, `not_wired`, `unavailable`) is drawn as itself.
 ## Pieces to reuse (the Service board, SATL-47, imports these)
 
 - `src/api/client.ts`: `apiGet(path, parse, query)` returns `{ ok, data } | { ok: false, error }` where
-  `error` is `unauthorized` (401), `server` (5xx), `network` or `invalid` (any other status, bad JSON,
+  `error` is `unauthorized` (403 or 401), `server` (5xx), `network` or `invalid` (any other status, bad JSON,
   or a body `parse` refuses). `getOverview(env)` is one use of it. Base URL: `VITE_API_BASE`, default `/api`.
 - `src/composables/usePolled.ts`: polling (30 s), pause while the tab is hidden, last good data kept
   when a refresh fails; a key change drops the old data and aborts the old request, and an answer for
@@ -67,29 +67,18 @@ SATLINK_API_URL=http://127.0.0.1:4590 bun run --cwd client dev
 `client/dev/seed.ts` is invented (`svc-alpha`, `repo-alpha`, ...); `GET /__scenario/<name>` on the mock (`partial`, `short_history`, `no_baseline`, `stale`, `future`, `unavailable`, `not_wired`) switches the practices answer: screenshots for PRs come from it and from nothing
 else, because Trestle is public and permanent. `client/dev/` is not part of the production bundle.
 
-## Run it against a real server
+## Against a real server
 
-```sh
-SATLINK_API_URL=http://localhost:4015 SATLINK_DEV_API_TOKEN=<API_TOKEN> bun run --cwd client dev
-```
-
-The Vite dev proxy forwards `/api` and adds `Authorization: Bearer` from `SATLINK_DEV_API_TOKEN`. That
-variable is read by the dev server process only (no `VITE_` prefix), so it is not in client code or
-the bundle. Without it, the board shows the Connect form.
+A real server refuses any request without a Cloudflare Access assertion (`403`), which only the edge
+mints, so the dev server is run against the mock above. The board shows the "Access required" state
+(`components/AccessDenied.vue`) on a `403` or `401`: nothing is typed there, the browser holds no
+credential of its own, and "Sign in again" reloads the page through the Access login.
 
 ## `VITE_API_BASE`
 
 Default `/api` (same origin; in dev the Vite proxy forwards it). An absolute base must be `https://` or
-loopback (`localhost`, `127.0.0.1`, `[::1]`): the bearer token goes there, so any other `http://` base is
-refused with a visible "API address is not allowed" state and nothing is sent.
-
-## Interim auth (SATL-16 is undecided)
-
-`/api` is a fail-closed bearer gate. Until the real access design (Cloudflare Access) lands, a
-"Connect" form asks for the API token and keeps it in `sessionStorage`: this tab only, never
-`localStorage`, never in a URL, never logged, and cleared the moment the server answers 401. It is a
-stand-in: delete `src/api/token.ts` and `ConnectForm.vue` when SATL-16 is decided. Anyone who can run
-script in the page can read it, which is why it must not outlive the tab.
+loopback (`localhost`, `127.0.0.1`, `[::1]`): any other `http://` base is refused with a visible "API
+address is not allowed" state and nothing is sent.
 
 # UI: the Service board (SATL-47)
 

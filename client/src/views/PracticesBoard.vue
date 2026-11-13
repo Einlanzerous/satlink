@@ -2,7 +2,7 @@
 import { computed, ref } from "vue";
 import { getPractices } from "../api/client";
 import Card from "../components/Card.vue";
-import ConnectForm from "../components/ConnectForm.vue";
+import AccessDenied from "../components/AccessDenied.vue";
 import GapDetail from "../components/GapDetail.vue";
 import PracticesKpis from "../components/PracticesKpis.vue";
 import PracticesMatrix from "../components/PracticesMatrix.vue";
@@ -88,7 +88,7 @@ const LATEST_RUN_TEXT = {
       </p>
     </div>
 
-    <ConnectForm v-if="error === 'unauthorized'" @connected="refresh" />
+    <AccessDenied v-if="error === 'unauthorized'" @retry="refresh" />
     <Card v-else-if="loading && data === null" class="state" aria-busy="true">
       <p>Loading the practices…</p>
     </Card>

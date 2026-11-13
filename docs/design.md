@@ -163,10 +163,8 @@ Collectors keep their own read position in `collector_state` (SATL-21); the Trae
 (`latestRuns`) and `stale` (no run finished within 2x the interval; a never-run task counts from
 scheduler start). `/healthz` carries only counts (`total, ok, unavailable, error, stale`; `stale`
 overlaps the status counts) and never changes its status for them. The whole `/api` surface sits
-behind one bearer-token middleware that fails closed: no `API_TOKEN` configured means 401 for
-every request. This shared token is a placeholder: how the dashboard is actually reached is
-SATL-16, and that decision replaces the middleware. `API_TOKEN` must not be the literal `undefined` or `null` (a JS interpolation accident), which
-fails boot. Timers are monotonic but `startedAt`, `finishedAt` and staleness use the wall clock,
+behind one middleware that verifies the Cloudflare Access assertion and fails closed (see
+_Access and credentials_); a request without a valid one is `403`. Timers are monotonic but `startedAt`, `finishedAt` and staleness use the wall clock,
 so a forward clock jump marks everything stale until each collector's next run. Scheduler
 intervals and timeouts are capped at 2^31-1 ms, because Bun clamps a larger timer to 1 ms.
 Error runs are logged by name and status (never the reason) so a collector failing every tick
@@ -199,6 +197,55 @@ age, so stale reads as stale.
 
 A collector whose source can be partially visible has a second case: the Postgres sampler
 (`docs/collectors/postgres.md`) returns `unavailable` rather than store an undercount.
+
+## Access and credentials
+
+Decision of record: the approved plan on SATL-16 (revision 6). This section states what it decided;
+the plan holds the reasoning, the full credentials table and the alternatives.
+
+**One host, one process, one gate.** The Satlink server serves the built client and the API (under
+`/api`) from the same process, so there is one hostname and one origin check. Cloudflare Access
+(the edge) admits the purser members group; Satlink then verifies the assertion itself and applies
+an origin allowlist, so the owner-only rule is enforced in Satlink and a container on `construct_net`
+that reaches `satlink:4018` directly is refused (`server/src/lib/access.ts`).
+
+- **What is checked, on every request except `GET /healthz`:** the bare JWT in `Cf-Access-Jwt-Assertion`
+  (a `Bearer` prefix is refused). RS256 only, through Hono's `verifyWithJwks` with the key set passed
+  as `keys`; issuer `https://<CF_ACCESS_TEAM_DOMAIN>`; `aud` must contain `CF_ACCESS_AUD`. Hono's own
+  time checks are off (no leeway, and an absent `exp` passes), so Satlink checks `exp` (required, no
+  leeway), `nbf` and `iat` (60 s leeway) against an injectable clock. The `email` claim must be a string
+  on `ACCESS_ALLOWED_EMAILS` (ASCII case-insensitive, entries trimmed, no wildcard or domain match). An
+  assertion with no email (a service token) is refused: there are no service tokens in v1. A failure is
+  a bare `403`; refusal counts per class are logged once a minute, never the assertion.
+- **Keys.** Fetched from the team domain's certs endpoint with a 3 s deadline, `redirect: "error"` and a
+  capped body, by one coalesced request. Cached keys are refreshed after `REFRESH_AFTER_MS` (1 h) and
+  stop verifying `HARD_EXPIRE_MS` (24 h) after the last successful fetch, so a certs blip does not take
+  the dashboard down. At most one fetch attempt a minute, an unknown `kid` included, and a cold cache
+  whose first fetch fails refuses until the minute passes (fail closed).
+- **`/healthz`** is the one open route and only as `GET /healthz` exactly (PRINCIPLES.md section 4).
+- **The bearer gate is replaced.** `API_TOKEN` and the client's sessionStorage token are gone, and
+  `SATLINK_API_TOKEN` is retired: Signet cannot delete a value, so the key stays in the vault,
+  unreferenced. There is no other path to the API.
+- **Required variables** (a blank fails boot): `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`,
+  `ACCESS_ALLOWED_EMAILS`. The allowlist comes from Signet (`SATLINK_ACCESS_ALLOWED_EMAILS`), not the
+  public compose file.
+- **Docker state** reaches the collector as a file written by a host timer (`DOCKER_STATE_FILE`),
+  never a socket mount, so Satlink never sees a container's environment.
+
+**Credentials.** Eight are held or planned (database role, Postgres monitor role, Switchyard dashboard
+token, GitHub PAT, the retired bearer, and three future readers); the plan's table gives each its
+principal, scope and Signet key. Satlink writes to exactly two places: its own database and, later, one
+Catenary conversation.
+
+**Expiry.** Exactly one credential expires: the GitHub fine-grained PAT (`SATLINK_PRACTICES_GH_TOKEN`,
+expiry 2027-02-10 per `signet status`, unverified from this checkout). The owner renews it at least 14
+days before that date and repeats the repository-list step. `SIGNET_PAT`, which Signet uses when a
+repository is added to the PAT's list (not a Satlink credential), expires earlier, on 2027-01-14, so
+the owner's renewal starts by checking it. Every other credential has no expiry because it is minted
+by Signet or by a service the owner runs and revoked at its source, with no expiry mechanism chosen:
+each is rotated when a leak is suspected or its holder changes (the database roles by `ALTER ROLE`,
+a new Signet value and a restart; the Switchyard token and the Catenary bot token by revoke and
+re-mint).
 
 ## Per-actor tokens
 

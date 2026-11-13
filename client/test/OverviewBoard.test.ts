@@ -7,7 +7,6 @@ import type {
   OverviewResponse,
   Reading,
 } from "@satlink/shared";
-import { getToken } from "../src/api/token";
 import { POLL_INTERVAL_MS } from "../src/composables/usePolled";
 import OverviewBoard from "../src/views/OverviewBoard.vue";
 import boardSource from "../src/views/OverviewBoard.vue?raw";
@@ -32,7 +31,6 @@ async function board() {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("fetch", fetchMock);
-  sessionStorage.clear();
 });
 afterEach(() => {
   mounted.splice(0).forEach((w) => w.unmount());
@@ -311,16 +309,18 @@ describe("OverviewBoard", () => {
     expect(w.find("table").exists()).toBe(false);
   });
 
-  test("a 401 shows the Connect form and a submitted token is sent as a bearer", async () => {
-    fetchMock.mockResolvedValueOnce(json(401, { error: "unauthorized" }));
+  test("a 403 shows the Access required state and Try again reads the API again", async () => {
+    fetchMock.mockResolvedValueOnce(json(403, { error: "forbidden" }));
     const w = await board();
-    expect(w.find("input[type='password']").exists()).toBe(true);
+    expect(w.text()).toContain("Access required");
+    expect(w.find("input").exists()).toBe(false);
     fetchMock.mockResolvedValue(json(200, syntheticOverview("prod")));
-    await w.get("input").setValue("tok-123");
-    await w.get("form").trigger("submit");
+    await w
+      .findAll("button")
+      .find((b) => b.text() === "Try again")!
+      .trigger("click");
     await flushPromises();
-    expect(fetchMock.mock.calls.at(-1)?.[1].headers.Authorization).toBe("Bearer tok-123");
-    expect(getToken()).toBe("tok-123");
+    expect(fetchMock.mock.calls.at(-1)?.[1].headers.Authorization).toBeUndefined();
     expect(w.find("table").exists()).toBe(true);
   });
 

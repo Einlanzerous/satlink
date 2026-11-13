@@ -4,7 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import { OVERVIEW_ENVS, type OverviewEnv, type ServiceEnvBlock } from "@satlink/shared";
 import { getService, type ApiResult } from "../api/client";
 import Card from "../components/Card.vue";
-import ConnectForm from "../components/ConnectForm.vue";
+import AccessDenied from "../components/AccessDenied.vue";
 import EnvToggle from "../components/EnvToggle.vue";
 import ReadingView from "../components/ReadingView.vue";
 import StatusChip from "../components/StatusChip.vue";
@@ -76,7 +76,7 @@ const unknown = computed(() => error.value === "not_found" && data.value === nul
       <p v-else-if="recovered" class="recovered">Updates have resumed; the data is current.</p>
     </div>
 
-    <ConnectForm v-if="error === 'unauthorized'" @connected="refresh" />
+    <AccessDenied v-if="error === 'unauthorized'" @retry="refresh" />
     <Card v-else-if="unknown" class="state" title="Unknown service">
       <p role="alert">
         {{

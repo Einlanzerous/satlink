@@ -21,6 +21,9 @@ import { insertSamples, type SampleInput } from "../../src/store/samples";
 import { clock } from "../../src/store/types";
 import { noOverview, noServices, noPractices } from "../support";
 import { fakeTimers } from "../fake-timers";
+import { passingAccess } from "../access-fixture";
+
+const { access: ACCESS, headers: ASSERTION } = await passingAccess();
 
 const url = process.env.DATABASE_URL_TEST!;
 const sql = postgres(url, { max: 1 });
@@ -158,7 +161,7 @@ describe("a slow write is not cut off by the collect deadline (review B4)", () =
 });
 
 describe("the /api surface and /healthz over real run history", () => {
-  async function appWith(token: string | undefined, now = NOW) {
+  async function appWith(now = NOW) {
     const timers = fakeTimers(now.toISOString());
     const scheduler = createScheduler({
       tasks: [
@@ -186,7 +189,7 @@ describe("the /api surface and /healthz over real run history", () => {
       overview: noOverview,
       services: noServices,
       practices: noPractices,
-      apiToken: token,
+      access: ACCESS,
     });
   }
   const seedRun = (status: "ok" | "error", finished: Date) =>
@@ -209,27 +212,22 @@ describe("the /api surface and /healthz over real run history", () => {
           },
     );
 
-  test("no token configured: 401 for everything under /api", async () => {
-    const app = await appWith(undefined);
+  test("403 for everything under /api without a valid assertion, a bearer included", async () => {
+    const app = await appWith();
     await seedRun("ok", NOW);
     for (const path of ["/api/collectors", "/api", "/api/other"]) {
-      expect((await app.request(path)).status).toBe(401);
+      expect((await app.request(path)).status).toBe(403);
       expect((await app.request(path, { headers: { authorization: "Bearer x" } })).status).toBe(
-        401,
+        403,
       );
     }
   });
 
-  test("wrong token 401, right token 200 with the latest run and its staleness", async () => {
-    const app = await appWith("tok-123");
+  test("a valid assertion gets 200 with the latest run and its staleness", async () => {
+    const app = await appWith();
     await seedRun("ok", new Date(NOW.getTime() - 200_000)); // older than 2 x 60s
     await seedRun("error", new Date(NOW.getTime() - 10_000));
-    expect(
-      (await app.request("/api/collectors", { headers: { authorization: "Bearer nope" } })).status,
-    ).toBe(401);
-    const res = await app.request("/api/collectors", {
-      headers: { authorization: "Bearer tok-123" },
-    });
+    const res = await app.request("/api/collectors", { headers: ASSERTION });
     expect(res.status).toBe(200);
     const body = (await res.json()) as { collectors: Record<string, unknown>[] };
     expect(body.collectors).toHaveLength(1);
@@ -242,15 +240,15 @@ describe("the /api surface and /healthz over real run history", () => {
   });
 
   test("a stale collector is reported stale", async () => {
-    const app = await appWith("tok");
+    const app = await appWith();
     await seedRun("ok", new Date(NOW.getTime() - 121_000));
-    const res = await app.request("/api/collectors", { headers: { authorization: "Bearer tok" } });
+    const res = await app.request("/api/collectors", { headers: ASSERTION });
     const body = (await res.json()) as { collectors: { stale: boolean }[] };
     expect(body.collectors[0]!.stale).toBe(true);
   });
 
   test("/healthz stays 200 with only a summary while a collector is failing and stale", async () => {
-    const app = await appWith(undefined);
+    const app = await appWith();
     await seedRun("error", new Date(NOW.getTime() - 500_000));
     const res = await app.request("/healthz");
     expect(res.status).toBe(200);

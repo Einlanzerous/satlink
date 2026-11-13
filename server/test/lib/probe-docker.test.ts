@@ -25,6 +25,7 @@ import {
 } from "../../src/collector/collectors/probe-docker/targets";
 import targetsJson from "../../src/collector/collectors/probe-docker/targets.json";
 import inspectFixture from "./fixtures/docker/inspect.json";
+import { ACCESS_ENV } from "../access-fixture";
 
 const ctx = () => ({ signal: new AbortController().signal });
 const JSON_CT = "application/json; charset=utf-8";
@@ -486,7 +487,7 @@ describe("docker collector", () => {
 describe("registry", () => {
   test("registers probe and docker, with no config at all", async () => {
     const collectors = buildCollectors({
-      env: parseEnv({ DATABASE_URL: "postgres://x/y_test" }),
+      env: parseEnv({ ...ACCESS_ENV, DATABASE_URL: "postgres://x/y_test" }),
       db: {} as never,
     });
     const byName = Object.fromEntries(collectors.map((c) => [c.name, c]));
