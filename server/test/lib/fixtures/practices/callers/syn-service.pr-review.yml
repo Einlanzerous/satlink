@@ -1,0 +1,10 @@
+name: PR review
+on:
+  pull_request:
+jobs:
+  review:
+    uses: Einlanzerous/construct-server/.github/workflows/pr-review-reusable.yml@main
+    with:
+      sensitive_paths: '^(api/|db/migrations/|deploy/|\.github/workflows/|REVIEW\.md|CLAUDE\.md)'
+    secrets:
+      claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

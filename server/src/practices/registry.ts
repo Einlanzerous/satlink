@@ -42,7 +42,8 @@ export const PRACTICES: readonly Practice[] = [
     check: { defined: true, id: "pr-reviewer" },
     fix: {
       path: ".github/workflows/pr-review.yml",
-      wording: "Add a pr-review.yml caller for the reusable PR reviewer workflow.",
+      wording:
+        "Add or repair the pr-review.yml caller of the reusable PR reviewer workflow (docs/pr-reviewer.md in construct-server).",
     },
   },
   {
