@@ -45,7 +45,7 @@ WHERE d.datallowconn
 GROUP BY d.datname
 ORDER BY d.datname`;
 
-export const NOT_MONITOR_REASON = "role lacks pg_monitor; counts would be incomplete";
+export const NOT_MONITOR_REASON = "role lacks pg_read_all_stats; counts would be incomplete";
 export const HIDDEN_ROWS_REASON = "pg_stat_activity shows hidden rows; counts would be incomplete";
 
 /**
@@ -130,7 +130,7 @@ export async function readActivity(url: string, deadlineMs: number): Promise<Act
 }
 
 export interface PostgresCollectorOpts {
-  /** PG_MONITOR_URL; the owner creates the pg_monitor-only role in SATL-15. */
+  /** PG_MONITOR_URL; the owner creates the pg_read_all_stats-only role (SATL-16). */
   url: string | undefined;
   /** Injectable so unit tests need no server. */
   read?: typeof readActivity;

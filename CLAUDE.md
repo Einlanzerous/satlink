@@ -128,7 +128,7 @@ docker build -t satlink .              # add --build-arg VERSION=x.y.z GIT_SHA=<
    A rollup is never overwritten by a smaller recomputation.
 5. **No self-hosted runner jobs yet.** CI runs on `ubuntu-latest`. Do not add
    `pr-review.yml` or any `self-hosted` job until the runner is onboarded.
-6. **/healthz is the PRINCIPLES.md section 4 contract** and is unauthenticated:
+6. **/healthz is the PRINCIPLES.md section 4 contract** and is unauthenticated for `GET /healthz` only (HEAD, a trailing slash or a subpath are refused by the Access gate, invariant 11):
    `{status, version, sha}` plus a `collectors` summary (null on 503), the same shape on 200 and 503. `version` is
    bare semver or `dev`; `sha` is 40 hex or `null`, and only ever reported alongside a real release version (a `dev` build reports `null`). Resolution is the pure
    `lib/build-identity.ts`: blank, `latest`, a `v` prefix or anything non-semver

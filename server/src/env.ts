@@ -70,7 +70,8 @@ const Env = z
     HOST_BACKUP_STATE_PATH: blankAsDefault(
       z.string().default("/var/lib/construct-backup/state.json"),
     ),
-    // Optional: a pg_monitor-only role (SATL-23, created in SATL-15). Unset means the Postgres
+    // Optional: a pg_read_all_stats-only role (SATL-23; SATL-16 picks the narrowest role the collector's
+    // own check accepts; pg_monitor adds settings and table-scan reads and needs a recorded reason). Unset means the Postgres
     // collector reports unavailable. Never the app's own DATABASE_URL credential.
     PG_MONITOR_URL: blankAsUnset(z.url()),
     // The delivery-ledger reader (SATL-22). Optional, no default: a collector with either unset
