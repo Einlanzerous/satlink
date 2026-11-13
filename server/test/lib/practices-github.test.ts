@@ -214,3 +214,52 @@ describe("github reader: rate limits, 5xx, network", () => {
     expect(urls[0]).toEndWith(`/repos/Einlanzerous/satlink${FILE}`);
   });
 });
+
+describe("github reader: the repository record (readRepo)", () => {
+  const repoBody = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+
+  test("a 200 with private true or false is present and passes the field through", async () => {
+    for (const isPrivate of [true, false]) {
+      const { reader, urls } = harness(() => repoBody({ private: isPrivate }));
+      const r = await reader.readRepo("satlink");
+      expect(r).toMatchObject({ state: "present", private: isPrivate });
+      expect(urls).toEqual(["https://api.github.com/repos/Einlanzerous/satlink"]);
+    }
+  });
+
+  test("a 200 whose private is absent or not a boolean reads unknown (null), still present", async () => {
+    for (const body of [{}, { private: "true" }, { private: 1 }, { private: null }, [], null]) {
+      const { reader } = harness(() => repoBody(body));
+      expect(await reader.readRepo("satlink")).toMatchObject({ state: "present", private: null });
+    }
+    const { reader } = harness(() => new Response("not json", { status: 200 }));
+    expect(await reader.readRepo("satlink")).toMatchObject({ state: "present", private: null });
+  });
+
+  test("403, 404 and 5xx are unreadable, never missing", async () => {
+    for (const status of [403, 404, 500]) {
+      const { reader } = harness(() => new Response("{}", { status }));
+      const r = await reader.readRepo("satlink");
+      expect(r.state).toBe("unreadable");
+      expect("private" in r).toBe(false);
+    }
+  });
+
+  test("one GET answers both the visibility check and readRepo", async () => {
+    const { reader, urls } = harness((url) =>
+      url.includes("/contents/") ? respond(rec("file_not_found")) : repoBody({ private: true }),
+    );
+    expect((await reader.readFile("satlink", "REVIEW.md")).state).toBe("missing");
+    expect(await reader.readRepo("satlink")).toMatchObject({ private: true });
+    expect(urls.filter((u) => u.endsWith("/repos/Einlanzerous/satlink"))).toHaveLength(1);
+  });
+
+  test("a failed answer is not cached, so the next call asks again", async () => {
+    let n = 0;
+    const { reader } = harness(() =>
+      ++n === 1 ? new Response("{}", { status: 403 }) : repoBody({ private: false }),
+    );
+    expect((await reader.readRepo("satlink")).state).toBe("unreadable");
+    expect(await reader.readRepo("satlink")).toMatchObject({ state: "present", private: false });
+  });
+});

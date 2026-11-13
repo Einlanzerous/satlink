@@ -13,6 +13,7 @@ import { countsByState, scanCell, type CheckFn } from "../../src/practices/scan"
 const reader: GithubReader = {
   readFile: async () => ({ state: "unreadable", evidence: "stub" }),
   readApi: async () => ({ state: "unreadable", evidence: "stub" }),
+  readRepo: async () => ({ state: "unreadable", evidence: "stub" }),
 };
 const service: RepoEntry = { name: "demo", kind: "service", derivation: [] };
 const site: RepoEntry = { name: "demo-site", kind: "site", derivation: [] };
@@ -22,7 +23,7 @@ describe("registry", () => {
   test("has the seven design columns, once each, in board order", () => {
     expect(PRACTICES.map((p) => p.column)).toEqual([
       "PR",
-      "Plan",
+      "Plan doctrine",
       "Runner",
       "Wiki",
       "Portfolio",

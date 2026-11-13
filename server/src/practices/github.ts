@@ -17,6 +17,15 @@ export type ApiRead =
   | { state: Extract<PracticeCellState, "present">; body: unknown; evidence: string }
   | { state: Extract<PracticeCellState, "missing" | "unreadable">; evidence: string };
 
+/**
+ * `GET /repos/{owner}/{repo}`. `private` is passed through as read: a body that lacks it, or holds
+ * a non-boolean, is `null` (unknown), never a guess. There is no `missing`: the repo itself not
+ * being found (or not visible to this token) is `unreadable`.
+ */
+export type RepoRead =
+  | { state: Extract<PracticeCellState, "present">; private: boolean | null; evidence: string }
+  | { state: Extract<PracticeCellState, "unreadable">; evidence: string };
+
 export interface GithubReader {
   readFile(repo: string, path: string): Promise<FileRead>;
   /**
@@ -25,6 +34,8 @@ export interface GithubReader {
    * permission it wants (the runners API) must be mapped to `unreadable` by its caller.
    */
   readApi(repo: string, apiPath: string): Promise<ApiRead>;
+  /** The repository's own record (`readApi` is rooted under `/repos/{owner}/{repo}/`, so it cannot). */
+  readRepo(repo: string): Promise<RepoRead>;
 }
 
 export interface GithubReaderOptions {
@@ -130,23 +141,34 @@ export function createGithubReader(options: GithubReaderOptions): GithubReader {
     return { ok: false, why: `${why}; gave up after ${maxAttempts} attempts` };
   }
 
-  const visibility = new Map<string, Promise<string>>();
+  // One GET per repo per scan answers both "is it visible" and, through readRepo, "is it private".
+  type Visibility = { seen: string; isPrivate: boolean | null };
+  const visibility = new Map<string, Promise<Visibility>>();
   function repoVisible(repo: string, deadline: number) {
     let known = visibility.get(repo);
     if (!known) {
       known = get(`/repos/${GITHUB_OWNER}/${repo}`, "application/vnd.github+json", deadline).then(
-        (r) => {
-          if (!r.ok) return `unknown: ${r.why}`;
-          if (r.res.status === 200) return "visible";
-          if (r.res.status === 404) return "not_visible";
-          return `unknown: status ${r.res.status}`;
+        (r): Visibility => {
+          if (!r.ok) return { seen: `unknown: ${r.why}`, isPrivate: null };
+          if (r.res.status === 200) {
+            let isPrivate: boolean | null = null;
+            try {
+              const body = JSON.parse(r.text) as { private?: unknown } | null;
+              if (typeof body?.private === "boolean") isPrivate = body.private;
+            } catch {
+              // visible, privacy unknown
+            }
+            return { seen: "visible", isPrivate };
+          }
+          if (r.res.status === 404) return { seen: "not_visible", isPrivate: null };
+          return { seen: `unknown: status ${r.res.status}`, isPrivate: null };
         },
       );
       visibility.set(repo, known);
       // An unknown answer is a failed question, not a fact: do not let one bad
       // first call decide every later cell of this repo.
       void known.then((v) => {
-        if (v.startsWith("unknown")) visibility.delete(repo);
+        if (v.seen.startsWith("unknown")) visibility.delete(repo);
       });
     }
     return known;
@@ -170,7 +192,7 @@ export function createGithubReader(options: GithubReaderOptions): GithubReader {
     const { status } = r.res;
     if (status === 200) return { ok: true, text: r.text };
     if (status === 404) {
-      const seen = await repoVisible(repo, deadline);
+      const { seen } = await repoVisible(repo, deadline);
       if (seen === "visible") {
         return {
           ok: false,
@@ -219,6 +241,20 @@ export function createGithubReader(options: GithubReaderOptions): GithubReader {
       );
       if (!r.ok) return { state: r.state, evidence: r.evidence };
       return readEntry(where, r.text);
+    },
+    async readRepo(repo) {
+      const where = `${repo}:repo`;
+      const v = await repoVisible(repo, now() + deadlineMs);
+      if (v.seen === "visible") {
+        return { state: "present", private: v.isPrivate, evidence: `${where}: 200` };
+      }
+      return {
+        state: "unreadable",
+        evidence:
+          v.seen === "not_visible"
+            ? `${where}: 404, not visible to this token (deleted, or no read scope)`
+            : `${where}: ${v.seen}`,
+      };
     },
     async readApi(repo, apiPath) {
       const where = `${repo}:api/${apiPath}`;
