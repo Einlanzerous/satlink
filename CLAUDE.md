@@ -59,7 +59,7 @@ is SATL-14, secrets fan-out SATL-15).
 - `client/src/` also holds the Service board (SATL-47, `docs/ui.md`): `views/ServiceBoard.vue` (route `/services/:name`), `components/service/`, `api/service-shape.ts`, `lib/service.ts` and `lib/chart.ts`; `client/dev/seed-service.ts` is its synthetic seed and the mock serves it.
 - `shared/` — `@satlink/shared`. Types and constants used by both sides; a
   change here is a two-consumer change.
-- `docs/collectors/probe-docker.md` — the probe and Docker-state collectors (SATL-19).
+- `docs/collectors/probe-docker.md` — the probe and Docker-state collectors (SATL-19) and the host exporter's state-file mode (SATL-57: `container-state.ts`, `state-file.ts`, `server/src/host/docker-state-export.ts`, `host/docker-state/` units and `install.sh`).
 - `docs/collectors/ledger.md` — the delivery-ledger collector (SATL-22): samples, unavailable cases.
 - `docs/design.md` — architecture decisions so far. `docs/size-budget.md` — store size arithmetic and measurement.
 - `.github/workflows/` — `ci.yml` (`check`, `unit`, `integration`,

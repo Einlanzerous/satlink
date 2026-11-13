@@ -1,0 +1,20 @@
+# Drives satlink-docker-state.service every 30 seconds (SATL-57).
+#
+# Installed by install.sh next to the service. The collector reads the file as unavailable once its
+# generatedAt is older than 90 s, so a stopped timer shows on the Docker panel, never as stale data.
+#
+# To survive logout and reboot the user needs lingering (`sudo loginctl enable-linger $USER`, which
+# this script never runs); install.sh checks it and says so.
+
+[Unit]
+Description=Satlink Docker state file, every 30 seconds
+
+[Timer]
+Unit=satlink-docker-state.service
+OnCalendar=*:*:0/30
+# systemd's default accuracy is one minute: left alone, a tick could slip by up to a minute and
+# stretch the gap between runs toward the 90 s stale bound.
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,24 @@
+# Satlink Docker state exporter: systemd USER unit TEMPLATE (SATL-57, SATL-16 ruling 6, option 0).
+#
+# Do not install this file directly: install.sh renders it (substituting @BUN@, @EXPORT@, @OUT@
+# and @PATH@) into ~/.config/systemd/user/satlink-docker-state.service.
+#
+# It projects `docker inspect` to the six fields Satlink stores and writes one file that the
+# satlink container mounts read-only. No sudo: the user is in the docker group.
+
+[Unit]
+Description=Satlink: project docker inspect to the Docker state file
+
+[Service]
+Type=oneshot
+
+# Under 30 s, the timer's interval: a hung `docker inspect` is killed here and the next tick runs on
+# schedule, so runs cannot pile up behind it. (Type=oneshot has no start timeout by default.)
+TimeoutStartSec=25s
+
+Environment=PATH=@PATH@
+ExecStart=@BUN@ @EXPORT@ @OUT@
+
+# It shares the host with the stack it describes; reading is all it does.
+Nice=10
+SyslogIdentifier=satlink-docker-state

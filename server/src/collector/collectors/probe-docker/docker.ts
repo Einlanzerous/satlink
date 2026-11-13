@@ -1,25 +1,22 @@
-import { DOCKER_HEALTH_CODES, DOCKER_METRIC, type DockerHealthState } from "@satlink/shared";
+import { readFile, stat } from "node:fs/promises";
+
+import { DOCKER_HEALTH_CODES, DOCKER_METRIC } from "@satlink/shared";
 
 import { clock } from "../../../store/types.js";
 import type { SampleInput } from "../../../store/samples.js";
 import type { CollectContext, CollectResult, Collector } from "../../types.js";
+import { extractContainer, type ContainerState } from "./container-state.js";
 import { readCapped } from "./read-capped.js";
+import { readState, STATE_MAX_BYTES } from "./state-file.js";
+
+export { extractContainer, type ContainerState };
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
 
 const PER_REQUEST_TIMEOUT_MS = 5_000;
 // An inspect body is a few KiB; the cap bounds a misbehaving proxy, not a real container.
 const MAX_BODY_BYTES = 1024 * 1024;
-const REVISION_LABEL = "org.opencontainers.image.revision";
-
-/** Docker's zero time, reported for a container that was created and never started. */
-// Docker's own container-name rule; anything else is not a name Docker would have given.
-const CONTAINER_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$/;
-// An OCI revision label is a commit sha. Anything else is not stored: the label is free text
-// set by whoever built the image, and a label is the one place a long value would persist.
-const COMMIT_SHA = /^[0-9a-f]{40}$/;
-const MAX_COUNT = 1e15;
-
-const NEVER_STARTED = /^0001-01-01/;
-
 export type DockerBase = { kind: "unix"; path: string } | { kind: "http"; origin: string };
 
 /** `/var/run/docker.sock`, `unix:///var/run/docker.sock` or an http(s) URL of a GET-only proxy. */
@@ -67,65 +64,6 @@ async function dockerGet(
   }
 }
 
-export interface ContainerState {
-  name: string;
-  id: string;
-  imageRevision: string | null;
-  startedAtS: number | null;
-  restartCount: number | null;
-  health: DockerHealthState | null;
-}
-
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-
-/**
- * Pick the six fields this collector stores out of a `docker inspect` body, and nothing
- * else. The body also carries `Config.Env` (every secret the container was started with)
- * so the caller keeps only this return value: no field of the body is copied, logged or
- * spread, and an unreadable field is null (absent), never a default.
- * Returns null (the container is dropped) when the body's Id is not the id the request was
- * validated with, or its name is not one Docker could have assigned: both end up as stored
- * strings, so neither is taken on trust from the body.
- */
-export function extractContainer(body: unknown, requestedId: string): ContainerState | null {
-  if (!isRecord(body)) return null;
-  const { Name, Id, RestartCount, State, Config } = body;
-  if (typeof Name !== "string" || Id !== requestedId) return null;
-  const name = Name.replace(/^\//, "");
-  if (!CONTAINER_NAME.test(name)) return null;
-
-  const startedAt = isRecord(State) && typeof State.StartedAt === "string" ? State.StartedAt : null;
-  const startedMs = startedAt && !NEVER_STARTED.test(startedAt) ? Date.parse(startedAt) : NaN;
-
-  // `State.Health` is absent for a container with no healthcheck: that is `none`.
-  let health: DockerHealthState | null = null;
-  if (isRecord(State)) {
-    const status = isRecord(State.Health) ? State.Health.Status : "none";
-    if (typeof status === "string" && Object.hasOwn(DOCKER_HEALTH_CODES, status)) {
-      health = status as DockerHealthState;
-    }
-  }
-
-  const labels = isRecord(Config) && isRecord(Config.Labels) ? Config.Labels : null;
-  const revision = labels?.[REVISION_LABEL];
-
-  return {
-    name,
-    id: requestedId,
-    imageRevision: typeof revision === "string" && COMMIT_SHA.test(revision) ? revision : null,
-    startedAtS: Number.isFinite(startedMs) ? Math.floor(startedMs / 1000) : null,
-    restartCount:
-      typeof RestartCount === "number" &&
-      Number.isSafeInteger(RestartCount) &&
-      RestartCount >= 0 &&
-      RestartCount <= MAX_COUNT
-        ? RestartCount
-        : null,
-    health,
-  };
-}
-
 /** Samples for one container; a field that could not be read gets no sample. */
 export function containerSamples(c: ContainerState, ts: Date): SampleInput[] {
   // The id rides on every sample: compose recreating a container resets its restart
@@ -165,16 +103,66 @@ export function containerSamples(c: ContainerState, ts: Date): SampleInput[] {
   return out;
 }
 
+/** The file's text, null when it is missing; anything else unreadable throws. A size cap first. */
+async function readStateText(path: string): Promise<string | null> {
+  try {
+    if ((await stat(path)).size > STATE_MAX_BYTES) throw new Error("too large");
+    return await readFile(path, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
+  }
+}
+
+/**
+ * The exporter option: read the host timer's projection instead of a Docker API (SATL-16 ruling 6).
+ * A missing, unreadable, truncated, malformed, stale or future-dated file is `unavailable` with a
+ * fixed reason, never the last containers it held; the reasons carry no content and no path.
+ */
+async function collectFromFile(
+  path: string,
+  read: (path: string) => Promise<string | null>,
+  now: () => Date,
+): Promise<CollectResult> {
+  let text: string | null;
+  try {
+    text = await read(path);
+  } catch {
+    return { unavailable: "docker state file is unreadable" };
+  }
+  if (text === null) return { unavailable: "docker state file is missing" };
+  const t = now();
+  const state = readState(text, t);
+  if (!state.ok) return { unavailable: state.reason };
+  const samples = state.containers.flatMap((c) => containerSamples(c, t));
+  if (samples.length === 0) {
+    return { unavailable: `no container could be read (${state.containers.length} listed)` };
+  }
+  return { samples };
+}
+
 export function createDockerCollector(
-  env: { DOCKER_API_BASE?: string | undefined },
-  opts: { fetch?: Fetch } = {},
+  env: { DOCKER_API_BASE?: string | undefined; DOCKER_STATE_FILE?: string | undefined },
+  opts: {
+    fetch?: Fetch;
+    /** The state file's text, or null when it does not exist. Injectable for tests. */
+    readFile?: (path: string) => Promise<string | null>;
+    now?: () => Date;
+  } = {},
 ): Collector {
   const fetchImpl = opts.fetch ?? ((url, init) => fetch(url, init));
+  const readFile = opts.readFile ?? readStateText;
+  const now = opts.now ?? (() => clock.now());
   return {
     name: "docker",
     intervalMs: 60_000,
     timeoutMs: 15_000,
     async collect(ctx: CollectContext): Promise<CollectResult> {
+      // Boot refuses both being set (env.ts); a caller that gets here with both is not trusted.
+      if (env.DOCKER_STATE_FILE && env.DOCKER_API_BASE) {
+        return { unavailable: "DOCKER_API_BASE and DOCKER_STATE_FILE are both set" };
+      }
+      if (env.DOCKER_STATE_FILE) return collectFromFile(env.DOCKER_STATE_FILE, readFile, now);
       if (!env.DOCKER_API_BASE) return { unavailable: "DOCKER_API_BASE is not set" };
       let base: DockerBase;
       try {
