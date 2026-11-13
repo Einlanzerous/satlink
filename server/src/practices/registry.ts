@@ -5,7 +5,6 @@ import type { RepoKind } from "./repo-scope.js";
 export const PRACTICE_IDS = [
   "pr",
   "plan",
-  "dispatch",
   "runner",
   "wiki",
   "portfolio",
@@ -49,13 +48,6 @@ export const PRACTICES: readonly Practice[] = [
   {
     id: "plan",
     column: "Plan",
-    appliesTo: ALL_KINDS,
-    check: { defined: false, decidedBy: "SATL-33" },
-    fix: null,
-  },
-  {
-    id: "dispatch",
-    column: "Dispatch",
     appliesTo: ALL_KINDS,
     check: { defined: false, decidedBy: "SATL-33" },
     fix: null,

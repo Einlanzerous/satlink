@@ -47,7 +47,7 @@ glyph, label and tone table for every state (`StatusChip` and `PracticeMark` bot
   "Unreadable" is a fourth filter (a repo with an unreadable defined cell, also marked "? unreadable" in the grid): such a repo
   is neither covered nor a gap, so it has its own way to be found. The panel count says what is not known
   ("7 of 8 present, 1 not known", "Nothing could be read for this repo"), never a smaller denominator.
-- A `not_defined`/`not_implemented` column is drawn as that for every row (header note names `decidedBy`, SATL-33).
+- A `not_defined`/`not_implemented` column is drawn as that for every row (header note names `decidedBy`).
 - KPIs: no trend number without a trend: `short_history` reads "N of 30 days of history", `no_baseline_in_window` reads
   "history has a hole where the 30-day baseline should be". Biggest gap names its column's unreadable cells.
 - The gap panel lists every defined cell that is not present, with the scan's evidence and the registry's fix and a

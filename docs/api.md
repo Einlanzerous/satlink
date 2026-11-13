@@ -30,11 +30,11 @@ future; it is still shown, with its date), `datedInFuture` (the scan's date is a
 clock: a skewed clock wrote it, so say that on the board and not "scanned just now") and `latestRun` (the task's newest run: `ok`, `unavailable`, `error`, `never`, so a
 board can say the newest attempt failed while an older scan is shown).
 
-**`columns`**: the registry's eight, in board order: `id`, `column`, `state` (`defined` | `not_defined` |
+**`columns`**: the registry's seven, in board order: `id`, `column`, `state` (`defined` | `not_defined` |
 `not_implemented`, read from the scan's cells), `missingCells` and `unreadableCells` (counts in that
 column: `biggestGap` ranks by known `missing` cells alone, so a mostly-unreadable column can lose it;
 show the unreadable count beside it), the registry's `fix` ({`path`, `wording`}, null while
-undefined) and `decidedBy`. Plan and Dispatch are `not_defined` until SATL-33.
+undefined) and `decidedBy`. Plan is `not_defined` until SATL-53. A scan stored before the Dispatch column was cut (SATL-52) still carries a `dispatch` cell in each row; no `columns` entry matches it and clients draw nothing for it.
 
 **`rows`**: one per repo, in the repo list's order: `repo`, `kind` (null once the repo has left the
 list), and `cells` keyed by practice id: `state` (`present`, `stale`, `missing`, `not_applicable`,

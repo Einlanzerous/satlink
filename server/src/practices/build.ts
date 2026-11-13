@@ -9,7 +9,7 @@ import type {
 } from "@satlink/shared";
 
 import { columnState, computeKpis, coverageTrend, type DailySnapshot } from "./kpi.js";
-import { PRACTICES } from "./registry.js";
+import { PRACTICES, type Practice } from "./registry.js";
 import { SCAN_INTERVAL_MS, type LatestScan } from "./store.js";
 
 /** The scan task's latest run as the status source reports it. */
@@ -24,6 +24,8 @@ export interface PracticesInput {
   task: TaskRun;
   /** The repo list now in force, in board order: gives each row its kind. */
   repos: readonly { name: string; kind: PracticeRepoKind }[];
+  /** The columns, in board order. Defaults to the registry; a test passes its own to hold a made-up undecided practice. */
+  practices?: readonly Practice[];
 }
 
 const UNAVAILABLE: Record<Exclude<TaskRun, "unregistered">, PracticesUnavailableReason> = {
@@ -42,7 +44,7 @@ export function buildPractices(input: PracticesInput): PracticesResponse {
 
   const countIn = (practice: string, state: string) =>
     scan.cells.filter((c) => c.practice === practice && c.state === state).length;
-  const columns: PracticesColumn[] = PRACTICES.map((p) => ({
+  const columns: PracticesColumn[] = (input.practices ?? PRACTICES).map((p) => ({
     id: p.id,
     column: p.column,
     state: columnState(p.id, scan.cells, p.check.defined),

@@ -344,7 +344,6 @@ const COLUMNS: PracticesColumn[] = [
     "Add a pr-review.yml caller for the reusable PR reviewer workflow.",
   ],
   ["plan", "Plan", null, null],
-  ["dispatch", "Dispatch", null, null],
   [
     "runner",
     "Runner",
@@ -382,19 +381,19 @@ const COLUMNS: PracticesColumn[] = [
 
 // One letter per column: y present, p stale, n missing, x not applicable, u unreadable, - undefined.
 const REPOS: Array<[string, PracticesRow["kind"], string]> = [
-  ["repo-alpha", "service", "y--yyyyy"],
-  ["repo-bravo", "service", "y--ynyyp"],
-  ["repo-charlie", "service", "n--nnyyy"],
-  ["repo-delta", "service", "y--yyyyy"],
-  ["repo-echo", "host", "y--yyyyy"],
-  ["repo-foxtrot", "service", "p--yyuyy"],
-  ["repo-golf", "service", "y--nnnyy"],
-  ["repo-hotel", "library", "y--yyxyy"],
-  ["repo-india", "service", "y--uuuuu"],
-  ["repo-juliet", "site", "y--yyxyx"],
-  ["repo-kilo", "service", "n--ynyyp"],
-  ["repo-lima", "service", "y--yyyyy"],
-  ["repo-mike", "service", "y--pyyyp"],
+  ["repo-alpha", "service", "y-yyyyy"],
+  ["repo-bravo", "service", "y-ynyyp"],
+  ["repo-charlie", "service", "n-nnyyy"],
+  ["repo-delta", "service", "y-yyyyy"],
+  ["repo-echo", "host", "y-yyyyy"],
+  ["repo-foxtrot", "service", "p-yyuyy"],
+  ["repo-golf", "service", "y-nnnyy"],
+  ["repo-hotel", "library", "y-yyxyy"],
+  ["repo-india", "service", "y-uuuuu"],
+  ["repo-juliet", "site", "y-yyxyx"],
+  ["repo-kilo", "service", "n-ynyyp"],
+  ["repo-lima", "service", "y-yyyyy"],
+  ["repo-mike", "service", "y-pyyyp"],
 ];
 
 const LETTER = {

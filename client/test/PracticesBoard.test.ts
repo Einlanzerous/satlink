@@ -13,6 +13,28 @@ type Ok = Extract<PracticesResponse, { kind: "ok" }>;
 
 const seed = (s: PracticesScenario = "ok") => syntheticPractices(s) as Ok;
 
+// The Undefined rendering is tested on a made-up column, not on a real practice: which
+// practices are undecided changes as tickets land, the not_defined branch does not.
+const UNDEFINED = "Pilot";
+function withUndefinedColumn(s: Ok): Ok {
+  s.columns.push({
+    id: "pilot",
+    column: UNDEFINED,
+    state: "not_defined",
+    fix: null,
+    decidedBy: "SATL-0",
+    missingCells: 0,
+    unreadableCells: 0,
+  });
+  for (const r of s.rows) {
+    r.cells.pilot = { state: "not_defined", evidence: "undecided", observedAt: "x" };
+  }
+  s.kpis.fullyCovered.excludedColumns = s.columns
+    .filter((c) => c.state !== "defined")
+    .map((c) => c.column);
+  return s;
+}
+
 async function board(body: unknown = seed()) {
   fetchMock.mockImplementation(() => Promise.resolve(json(200, body)));
   const w = mount(PracticesBoard);
@@ -75,18 +97,16 @@ describe("cell states", () => {
     });
   }
 
-  test("an undefined column is Undefined for every row and names SATL-33", async () => {
-    const w = await board();
+  test("an undefined column is Undefined for every row and names its ticket", async () => {
+    const w = await board(withUndefinedColumn(seed()));
     const heads = w.findAll("thead th").map((h) => h.text());
-    expect(heads.filter((h) => h.includes("undefined (SATL-33)"))).toHaveLength(2);
+    expect(heads.filter((h) => h.includes("undefined (SATL-0)"))).toHaveLength(1);
     for (const r of w.findAll("tbody tr")) {
-      for (const col of ["Plan", "Dispatch"]) {
-        const m = r.find(`.mark[aria-label*=', ${col}:']`);
-        expect(m.attributes("data-state")).toBe("not_defined");
-        expect(m.text()).toBe("○");
-        expect(m.attributes("title")).toContain("Undefined");
-        expect(m.classes()).toContain("tone-neutral");
-      }
+      const m = r.find(`.mark[aria-label*=', ${UNDEFINED}:']`);
+      expect(m.attributes("data-state")).toBe("not_defined");
+      expect(m.text()).toBe("○");
+      expect(m.attributes("title")).toContain("Undefined");
+      expect(m.classes()).toContain("tone-neutral");
     }
   });
 
@@ -196,11 +216,11 @@ describe("KPIs", () => {
     w.get(`section[aria-label='${label}']`);
 
   test("fully covered says what was left out and what is undetermined", async () => {
-    const w = await board();
+    const w = await board(withUndefinedColumn(seed()));
     const t = tile(w, "Fully covered").text();
     expect(t).toContain("of 13 repos");
     expect(t).toContain("1 undetermined");
-    expect(t).toContain("Plan, Dispatch left out");
+    expect(t).toContain(`${UNDEFINED} left out`);
   });
 
   test("biggest gap is the computed count and says what is unreadable in that column", async () => {
@@ -255,18 +275,18 @@ describe("selection and the detail panel", () => {
   });
 
   test("a click selects a row and lists each non-present cell with evidence and the fix path", async () => {
-    const w = await board();
+    const w = await board(withUndefinedColumn(seed()));
     await w.get("tr[data-repo='repo-charlie']").trigger("click");
     const p = panel(w);
     expect(p.text()).toContain("repo-charlie");
     const items = p.findAll("article");
-    // charlie: PR, Runner, Wiki missing (Plan/Dispatch undefined are not listed).
+    // charlie: PR, Runner, Wiki missing (an undefined column is not listed).
     expect(items.map((i) => i.attributes("data-state"))).toEqual(["missing", "missing", "missing"]);
     expect(items[0]!.text()).toContain("PR");
     expect(items[0]!.text()).toContain("no file at the expected path");
     expect(items[0]!.text()).toContain("Add a pr-review.yml caller");
     expect(items[0]!.get("code").text()).toBe(".github/workflows/pr-review.yml");
-    expect(p.text()).not.toContain("Plan");
+    expect(p.text()).not.toContain(UNDEFINED);
     expect(w.get("tr[data-repo='repo-charlie']").classes()).toContain("selected");
   });
 
@@ -499,10 +519,10 @@ describe("review fixes", () => {
   });
 
   test("a stored missing cell in a not_defined column is never a gap", async () => {
-    const s = seed();
-    s.rows[0]!.cells.plan!.state = "missing";
+    const s = withUndefinedColumn(seed());
+    s.rows[0]!.cells.pilot!.state = "missing";
     const w = await board(s);
-    expect(mark(w, "repo-alpha", "Plan").attributes("data-state")).toBe("not_defined");
+    expect(mark(w, "repo-alpha", UNDEFINED).attributes("data-state")).toBe("not_defined");
     expect(
       w
         .findAll(".pill")
@@ -511,6 +531,21 @@ describe("review fixes", () => {
     ).toBe("Has a gap · 6");
     await select(w, "repo-alpha");
     expect(panel(w).findAll("article")).toHaveLength(0);
+  });
+
+  test("a stored scan with a cell for a column the registry no longer has still draws (Dispatch cut, SATL-33)", async () => {
+    const s = seed();
+    for (const r of s.rows) {
+      r.cells.dispatch = {
+        state: "not_defined",
+        evidence: "Dispatch is undecided",
+        observedAt: "x",
+      };
+    }
+    const w = await board(s);
+    expect(w.findAll("thead th").map((h) => h.text())).not.toContain("Dispatch");
+    expect(w.findAll(".mark[aria-label*=', Dispatch:']")).toHaveLength(0);
+    expect(mark(w, "repo-alpha", "PR").attributes("data-state")).toBe("present");
   });
 
   test("a denied clipboard says Copy failed", async () => {

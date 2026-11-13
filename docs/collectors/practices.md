@@ -6,8 +6,8 @@ is a matrix with its own store (`practice_scans`, `practice_cells`, migration 00
 by `practicesTasks` in `server/src/collector/collectors/practices/` and added to the task list in
 `index.ts`; it appears in `GET /api/collectors` and `/healthz` like any other task.
 
-What it does: scans every repo of `server/src/practices/repos.json` against the eight practices
-(six checks; Plan and Dispatch are `not_defined` until SATL-33) with `scanRepos`, and stores the
+What it does: scans every repo of `server/src/practices/repos.json` against the seven practices
+(six checks; Plan is `not_defined` until SATL-53) with `scanRepos`, and stores the
 result as one scan.
 
 ## Token
