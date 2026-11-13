@@ -82,6 +82,22 @@ const SYNTHETIC: Record<string, Record<string, string>> = {
     "REVIEW.md": "## Reviewing a plan\n\nSee [it](docs/plan-review.MD).\n",
     "docs/plan-review.MD": "x\n",
   },
+  "syn-pointer-nested-parens": {
+    "REVIEW.md": "## Reviewing a plan\n\nSee [it](docs/a_(b).md).\n",
+    "docs/a_(b.md": "x\n",
+  },
+  "syn-code-span-link": {
+    "REVIEW.md": "## Reviewing a plan\n\nUse `[x](y)` and [it](docs/plan-review.md).\n",
+    "docs/plan-review.md": "x\n",
+  },
+  "syn-tab-indent": {
+    "REVIEW.md": "## Reviewing a plan\n\n\tSee [it](docs/plan-review.md).\n",
+    "docs/plan-review.md": "x\n",
+  },
+  "syn-nbsp-body": { "REVIEW.md": "## Reviewing a plan\n\u00a0\n## Next\n" },
+  "syn-fenced-heading": {
+    "REVIEW.md": "## Reviewing a plan\n\n```\n## Not a heading\n```\nmore\n",
+  },
   "syn-second-heading": {
     "REVIEW.md": "## Reviewing a plan\n\nFirst.\n\n## Reviewing a plan\n\nSecond.\n",
   },

@@ -280,7 +280,7 @@ describe("selection and the detail panel", () => {
     const p = panel(w);
     expect(p.text()).toContain("repo-charlie");
     const items = p.findAll("article");
-    // charlie: PR, Plan doctrine, Runner, Wiki missing (an undefined column is not listed).
+    // charlie: PR, Plan doctrine, Runner, Wiki missing (an undefined column would not be listed).
     expect(items.map((i) => i.attributes("data-state"))).toEqual([
       "missing",
       "missing",

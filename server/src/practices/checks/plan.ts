@@ -7,10 +7,10 @@
 //
 // `foundIn` is a TypeScript port of switchyard's `.github/scripts/plan-review/doctrine.sh`
 // (found or missing, and which pointer it follows). A second copy of a rule switchyard owns: a
-// later change there is not noticed here, and `practices-doctrine.test.ts` replays recordings
+// later change there is not noticed here, and `practices-plan.test.ts` replays recordings
 // of the real script (`test/record-doctrine.ts`) to keep the two honest. Known gap: the script
-// itself aborts (exit 1, neither found nor missing) on a lone `](` with no `)` after it; the port
-// reads that as inline, which is what the script was written to mean.
+// itself aborts (exit 1, neither found nor missing) on a `](` with no `)` after it on the same
+// line (`grep -o` finds nothing under pipefail); the port reads that as inline, which is what the script was written to mean.
 import type { GithubReader } from "../github.js";
 import type { CheckFn } from "../scan.js";
 

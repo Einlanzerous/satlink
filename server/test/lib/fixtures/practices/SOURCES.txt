@@ -16,7 +16,7 @@ Plan doctrine (SATL-53), recorded 2026-11-12:
   doctrine-corpus/syn-*/ are synthetic edge cases written by test/record-doctrine.ts.
   Every directory's expected.json is RECORDED: the output of the real doctrine.sh at switchyard
   47c594c (`bun test/record-doctrine.ts <switchyard checkout>`), not hand-written. One input is
-  left out on purpose: a lone `](` with no `)` after it makes the real script exit 1 (neither
+  left out on purpose: a `](` with no `)` after it on the same line makes the real script exit 1 (neither
   found nor missing); the port reads it as inline. The `..` pointer case is outside the corpus
   (the contents API has no `..`); it is a unit fixture.
   The GET /repos/{owner}/{repo} bodies in the readRepo tests are synthetic, built inline.

@@ -160,6 +160,14 @@ describe("Plan doctrine fixtures", () => {
     }
   });
 
+  test("an unreadable REVIEW.md after a failed repo read carries no reach phrase", async () => {
+    const r = await run(
+      { "REVIEW.md": { state: "unreadable", evidence: "demo:REVIEW.md: 500" } },
+      { state: "unreadable", evidence: "x" },
+    );
+    expect(r).toEqual({ state: "unreadable", evidence: "demo:REVIEW.md: 500" });
+  });
+
   test("an unreadable REVIEW.md is unreadable and leads with the failing call", async () => {
     const r = await run({ "REVIEW.md": { state: "unreadable", evidence: "demo:REVIEW.md: 403" } });
     expect(r).toEqual({
