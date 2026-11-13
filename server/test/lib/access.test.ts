@@ -379,6 +379,25 @@ describe("the JWKS cache", () => {
     expect(await ask(g, token)).toBe(ADMITTED);
   });
 
+  test("a clock that moves backwards never makes old keys fresh, and never storms the certs endpoint", async () => {
+    const g = appWith();
+    const token = await longLived();
+    await ask(g, token);
+    failing(g);
+    // hours back: the age is negative, so the keys are not trusted and one attempt is made
+    g.clock.t = T0 - 3 * 3_600_000;
+    expect(await ask(g, token)).toBe(403);
+    const calls = g.certs.calls.length;
+    for (let i = 0; i < 20; i++) expect(await ask(g, token)).toBe(403);
+    expect(g.certs.calls.length).toBeLessThanOrEqual(calls + 1);
+    // back after a failed attempt (t < lastAttempt): the limiter still holds on the new timeline
+    g.clock.t -= 3_600_000;
+    await ask(g, token);
+    const after = g.certs.calls.length;
+    for (let i = 0; i < 20; i++) await ask(g, token);
+    expect(g.certs.calls.length).toBeLessThanOrEqual(after + 1);
+  });
+
   test("an unknown kid forces at most one refresh a minute, however many requests, then 403", async () => {
     const g = appWith();
     await ask(g, await longLived());
