@@ -176,16 +176,16 @@ describe("buildPractices", () => {
   });
 
   test("columns count their missing and unreadable cells apart, for the board", () => {
-    const s = scan();
+    const s = scan({}, undefined, WITH_PILOT);
     // alpha is all present and beta all missing; make one of beta's runner cells unreadable
     const i = s.cells.findIndex((c) => c.repo === "beta" && c.practice === "runner");
     s.cells[i] = { ...s.cells[i]!, state: "unreadable" };
-    const r = buildPractices(input({ scan: s }));
+    const r = buildPractices(input({ scan: s, practices: WITH_PILOT }));
     if (r.kind !== "ok") throw new Error("expected ok");
     const col = (id: string) => r.columns.find((c) => c.id === id)!;
     expect(col("pr")).toMatchObject({ missingCells: 1, unreadableCells: 0 });
     expect(col("runner")).toMatchObject({ missingCells: 0, unreadableCells: 1 });
-    expect(col("wiki")).toMatchObject({ missingCells: 0, unreadableCells: 0 });
+    expect(col("pilot")).toMatchObject({ missingCells: 0, unreadableCells: 0 });
   });
 
   test("the latest run is reported beside a stored scan", () => {
