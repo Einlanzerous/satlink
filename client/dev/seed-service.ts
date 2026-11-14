@@ -14,7 +14,7 @@ import {
   type Unavailable,
 } from "@satlink/shared";
 
-type Profile = "rich" | "degraded" | "empty" | "unprobed";
+type Profile = "rich" | "degraded" | "empty" | "unprobed" | "spiky";
 
 const SERVICES: Record<string, { profile: Profile; hasDev: boolean }> = {
   "svc-alpha": { profile: "rich", hasDev: true },
@@ -23,6 +23,7 @@ const SERVICES: Record<string, { profile: Profile; hasDev: boolean }> = {
   "svc-delta": { profile: "rich", hasDev: true },
   "svc-echo": { profile: "empty", hasDev: false },
   "svc-foxtrot": { profile: "rich", hasDev: false },
+  "svc-golf": { profile: "spiky", hasDev: true },
 };
 
 const HOUR = 3_600_000;
@@ -48,7 +49,42 @@ const gap = (source: string, reason: Unavailable["reason"] = "no_samples"): Unav
   stale: false,
 });
 
+// A realistic day for the combined chart (SATL-64), invented: bursty traffic, five quiet hours that
+// were measured (requests sampled, all zero, so no p95 and no 5xx row, as the collector writes
+// them), one hour with no sample at all, a deploy 7.5 h ago and one 5xx spike after it.
+const SPIKY_RATE = [
+  14.2, 0, 0, 0, 0, 0, 3.4, 18.6, 42.1, 65.8, 38.2, 120.5, 48.7, 55.3, 61.9, 88.4, 52.6, 47.1, 70.3,
+  96.7, 58.2, 41.5, 33.8, 24.6,
+];
+const SPIKY_5XX = [1, 0, 0, 0, 0, 0, 0, 0, 2, 1, 0, 3, 0, 0, 1, 14, 6, 2, 1, 0, 0, 2, 0, 0];
+const SPIKY_GAP = 12;
+
+function spikySeries(env: "prod" | "dev", now: Date): TrafficPoint[] {
+  const scale = env === "dev" ? 0.3 : 1;
+  const none = { kind: "unavailable", reason: "no_samples" } as const;
+  return SPIKY_RATE.map((rate, i): TrafficPoint => {
+    const hour = hourStart(now, 23 - i);
+    if (i === SPIKY_GAP) return { hour, p95: none, requestRate: none, errors5xx: none };
+    const perMinute = Math.round(rate * scale * 10) / 10;
+    if (perMinute === 0) {
+      return {
+        hour,
+        p95: none,
+        requestRate: { kind: "value", perMinute, minutes: 60 },
+        errors5xx: none,
+      };
+    }
+    return {
+      hour,
+      p95: { kind: "value", ms: 60 + ((i * 37) % 90), minutes: 60 },
+      requestRate: { kind: "value", perMinute, minutes: 60 },
+      errors5xx: { kind: "value", count: Math.round((SPIKY_5XX[i] ?? 0) * scale) },
+    };
+  });
+}
+
 function series(profile: Profile, env: "prod" | "dev", now: Date): TrafficPoint[] {
+  if (profile === "spiky") return spikySeries(env, now);
   const scale = env === "dev" ? 0.3 : 1;
   return Array.from({ length: 24 }, (_, i): TrafficPoint => {
     const hour = hourStart(now, 23 - i);
@@ -97,6 +133,7 @@ function availability(
   };
   switch (profile) {
     case "rich":
+    case "spiky":
       return {
         h24: v({
           result: "percent",
@@ -145,6 +182,7 @@ function availability(
 function status(profile: Profile, now: Date): StatusReading {
   switch (profile) {
     case "rich":
+    case "spiky":
       return value({ state: "healthy", cause: null }, now, "probe");
     case "degraded":
       return value({ state: "unhealthy", cause: "http-503" }, now, "probe");
@@ -161,7 +199,7 @@ function status(profile: Profile, now: Date): StatusReading {
 
 function block(profile: Profile, env: "prod" | "dev", name: string, now: Date): ServiceEnvBlock {
   const dev = env === "dev";
-  const traffic = profile === "rich" || profile === "degraded";
+  const traffic = profile === "rich" || profile === "degraded" || profile === "spiky";
   const points = series(profile, env, now);
   const degraded = profile === "degraded";
   return {
@@ -235,7 +273,7 @@ export function syntheticService(
   const spec = SERVICES[name];
   if (spec === undefined) return null;
   const { profile, hasDev } = spec;
-  const live = profile === "rich" || profile === "degraded";
+  const live = profile === "rich" || profile === "degraded" || profile === "spiky";
   const both = live && hasDev;
   return {
     generatedAt: now.toISOString(),
