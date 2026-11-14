@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import type { TrafficPoint } from "@satlink/shared";
 import { axisScale, formatAmount, polylineRuns, slotX, yOf } from "../../lib/chart";
-import { formatTime } from "../../lib/format";
+import { formatTick, formatTime12 as formatTime } from "../../lib/format";
 import { errorsValue, hourlyTraffic, markerFraction, type HourErrors } from "../../lib/service";
 
 // The 24 h traffic plot (SATL-64), one plot as the design draws it: requests per minute as a line
@@ -151,9 +151,6 @@ const leftTicks = computed(() => tickLabels(reqScale.value.max));
 const rightTicks = computed(() => tickLabels(errScale.value.max));
 const labelTop = (f: number, max: number) => `${yOf(f * max, geom(max)) - 7}px`;
 
-// "02:00" is "02h": five characters collide at 360 px, three do not.
-const tickLabel = (t: string) => (t.endsWith(":00") ? `${t.slice(0, -3)}h` : t);
-
 // Axis labels at the start of every sixth hour, then "now".
 const ticks = computed(() =>
   props.series.flatMap((p, i) =>
@@ -161,7 +158,8 @@ const ticks = computed(() =>
       ? [
           {
             at: (i / n.value) * 100,
-            text: tickLabel(formatTime(p.hour).replace(/^\d+ \w+ /, "")),
+            // 12-hour "2a" / "12p": two characters fit a 360 px plot where "02:00" collided.
+            text: formatTick(p.hour),
           },
         ]
       : [],

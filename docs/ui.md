@@ -104,7 +104,7 @@ what both boards say about a failing read.
   was last recreated") and uptime.
 - **The 24 h plot (SATL-64).** One plot, "Requests and errors", 180 px tall, in plain SVG: requests per minute
   as a line over a light area, 5xx as a red line, light gridlines, a deploy band, x ticks every six hours
-  ending in "now". Requests are per minute and 5xx are per hour, so they do not share a scale: requests read on
+  ending in "now", in 12-hour am/pm form ("2a", "8a", "2p", "8p"; midnight is "12a", noon "12p"; `formatTick` in `lib/format.ts`; the tooltips and the text table read "2:03 pm" via `formatTime12`). This is a deliberate departure from the design's "15:00"-style ticks (SATL-65): the owner reads am/pm, and two characters still fit at 360 px where "02:00" collided (SATL-64). Local time handling is unchanged; other boards keep 24-hour `formatTime`. Requests are per minute and 5xx are per hour, so they do not share a scale: requests read on
   the left axis, 5xx on the right axis in the error colour, each titled with its unit and its own peak. An hour
   with no requests sample is a shaded gap (both lines break; the band has a dashed edge as well as a fill). An
   hour whose requests were measured and were all zero is a measured zero on the baseline: 5xx is a subset of
