@@ -190,6 +190,12 @@ export interface DiskMount {
   totalBytes: number;
   /** used / total: lower than `df` on a disk with a root reserve (docs/collectors/host.md). */
   usedFraction: number;
+  /**
+   * The filesystem's device id (`st_dev`), so the client can count two paths on one filesystem
+   * once. Null is "not known" (an older sample, or the collector could not stat the path), never
+   * a guess: the client then cannot dedupe that drive and says so (SATL-62).
+   */
+  deviceId: number | null;
   forecast: DiskForecastView;
 }
 

@@ -10,6 +10,7 @@ import {
   type EnvBlock,
   type OverviewEnv,
   type OverviewResponse,
+  type DiskForecastView,
   type ProbedState,
   type Reading,
   type ServiceRow,
@@ -208,8 +209,99 @@ function row(spec: Spec, env: OverviewEnv, now: Date): ServiceRow {
   };
 }
 
-export function syntheticOverview(env: OverviewEnv, now: Date = new Date()): OverviewResponse {
-  const GIB = 1024 ** 3;
+// ---- Storage (SATL-62): invented drive names and sizes only. ----
+
+/** `default` is the two-drive box; the others are screenshots of the storage tile's cases. */
+export type StorageScenario = "default" | "levels" | "many";
+export const STORAGE_SCENARIOS: readonly StorageScenario[] = ["default", "levels", "many"];
+
+type Disks = OverviewResponse["box"]["disks"];
+
+const GIB = 1024 ** 3;
+const NO_HISTORY: DiskForecastView = { kind: "not_enough_history", daysOfHistory: 3 };
+
+/** A readable drive: `freePct` of `totalGib` is free. Device ids are invented. */
+function drive(
+  mount: string,
+  totalGib: number,
+  freePct: number,
+  deviceId: number | null,
+  now: Date,
+  forecast: DiskForecastView = NO_HISTORY,
+): Disks[number] {
+  const totalBytes = totalGib * GIB;
+  const usedBytes = Math.round((totalBytes * (100 - freePct)) / 100);
+  return {
+    mount,
+    reading: value(
+      { mount, usedBytes, totalBytes, usedFraction: usedBytes / totalBytes, deviceId, forecast },
+      now,
+      "disk",
+    ),
+  };
+}
+
+const broken = (mount: string): Disks[number] => ({
+  mount,
+  reading: {
+    kind: "unavailable",
+    source: `host-disk:${mount}`,
+    reason: "collector_unavailable",
+    asOf: null,
+    stale: false,
+  },
+});
+
+const unwired = (mount: string): Disks[number] => ({
+  mount,
+  reading: { kind: "not_wired", ticket: "SATL-61", note: "Nothing measures this yet." },
+});
+
+export function syntheticDisks(scenario: StorageScenario, now: Date): Disks {
+  const filling: DiskForecastView = { kind: "days_to_full", days: 37 };
+  switch (scenario) {
+    case "default":
+      return [
+        drive("/vol-a", 1536, (100 * 699) / 1536, 101, now, filling),
+        drive("/vol-b", 960, (100 * 837) / 960, 102, now),
+      ];
+    case "levels":
+      // ok, exactly yellow, red, an unreadable drive and a second path on /vol-a's filesystem.
+      return [
+        drive("/vol-a", 1536, 46, 101, now, filling),
+        drive("/vol-b", 960, 15, 102, now),
+        drive("/vol-c", 480, 6, 103, now, { kind: "days_to_full", days: 9 }),
+        broken("/vol-d"),
+        drive("/vol-a-bind", 1536, 46, 101, now, filling),
+      ];
+    case "many":
+      // A dozen configured paths: one yellow, one red, one unreadable, one not wired, one duplicate.
+      return [
+        drive("/pool-01", 3724, 62, 201, now, filling),
+        drive("/pool-02", 3724, 58, 202, now),
+        drive("/pool-03", 7452, 41, 203, now, filling),
+        drive("/pool-04", 7452, 14, 204, now, { kind: "days_to_full", days: 52 }),
+        drive("/pool-05", 1862, 33, 205, now),
+        drive("/pool-06", 1862, 5, 206, now, { kind: "days_to_full", days: 11 }),
+        drive("/pool-07", 931, 71, 207, now),
+        drive("/pool-08", 931, 88, 208, now),
+        broken("/pool-09"),
+        unwired("/pool-10"),
+        drive("/pool-11", 465, 52, 209, now),
+        drive("/pool-01-alias", 3724, 62, 201, now, filling),
+      ];
+    default: {
+      const never: never = scenario;
+      throw new Error(`unknown storage scenario: ${String(never)}`);
+    }
+  }
+}
+
+export function syntheticOverview(
+  env: OverviewEnv,
+  now: Date = new Date(),
+  storage: StorageScenario = "default",
+): OverviewResponse {
   const wired = (ticket: string) => ({
     kind: "not_wired" as const,
     ticket,
@@ -268,36 +360,7 @@ export function syntheticOverview(env: OverviewEnv, now: Date = new Date()): Ove
     },
     services: SPECS.map((s) => row(s, env, now)),
     box: {
-      disks: [
-        {
-          mount: "/vol-a",
-          reading: value(
-            {
-              mount: "/vol-a",
-              usedBytes: 837 * GIB,
-              totalBytes: 1536 * GIB,
-              usedFraction: 837 / 1536,
-              forecast: { kind: "days_to_full", days: 37 },
-            },
-            now,
-            "disk",
-          ),
-        },
-        {
-          mount: "/vol-b",
-          reading: value(
-            {
-              mount: "/vol-b",
-              usedBytes: 123 * GIB,
-              totalBytes: 960 * GIB,
-              usedFraction: 123 / 960,
-              forecast: { kind: "not_enough_history", daysOfHistory: 3 },
-            },
-            now,
-            "disk",
-          ),
-        },
-      ],
+      disks: syntheticDisks(storage, now),
       memory: value({ usedBytes: 23.5 * GIB, totalBytes: 48 * GIB }, now, "memory"),
       gpu: value(
         { cards: [{ card: "gpu0", usedBytes: 7.3 * GIB, totalBytes: 24 * GIB }] },

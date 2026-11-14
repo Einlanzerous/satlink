@@ -1,34 +1,18 @@
 <script setup lang="ts">
 import type { BoxCard } from "@satlink/shared";
-import { BACKUP_TEXT, describeForecast } from "../lib/box";
-import { formatBytes, formatDuration, formatPercent, formatTime } from "../lib/format";
+import { BACKUP_TEXT } from "../lib/box";
+import { formatBytes, formatDuration, formatTime } from "../lib/format";
 import Card from "./Card.vue";
 import MeterBar from "./MeterBar.vue";
 import ReadingView from "./ReadingView.vue";
+import StorageTile from "./StorageTile.vue";
 
 defineProps<{ box: BoxCard }>();
 </script>
 
 <template>
   <Card class="box" title="The box">
-    <div v-for="disk in box.disks" :key="disk.mount" class="item">
-      <div class="head">
-        <span class="label">Storage: {{ disk.mount }}</span>
-        <ReadingView :reading="disk.reading">
-          <template #value="{ value }">
-            <span class="mono"
-              >{{ formatBytes(value.usedBytes) }} / {{ formatBytes(value.totalBytes) }} ({{
-                formatPercent(value.usedFraction)
-              }})</span
-            >
-          </template>
-        </ReadingView>
-      </div>
-      <template v-if="disk.reading.kind === 'value'">
-        <MeterBar :fraction="disk.reading.value.usedFraction" :label="`${disk.mount} used`" />
-        <div class="note">{{ describeForecast(disk.reading.value.forecast) }}</div>
-      </template>
-    </div>
+    <StorageTile :disks="box.disks" />
 
     <div class="item">
       <div class="head">

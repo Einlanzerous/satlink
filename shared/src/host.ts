@@ -4,6 +4,8 @@
 export const HOST_METRIC = {
   diskUsedBytes: "disk_used_bytes",
   diskTotalBytes: "disk_total_bytes",
+  /** st_dev of the mount: two paths on one filesystem report the same id (SATL-62). Absent when unreadable. */
+  diskDeviceId: "disk_device_id",
   memUsedBytes: "mem_used_bytes",
   memTotalBytes: "mem_total_bytes",
   gpuMemUsedBytes: "gpu_mem_used_bytes",
@@ -35,3 +37,33 @@ export const BACKUP_RESULT = {
   neverRun: 4,
 } as const;
 export type BackupResult = (typeof BACKUP_RESULT)[keyof typeof BACKUP_RESULT];
+
+/**
+ * Storage thresholds (SATL-62), as the fraction of the disk still free. A drive at or below
+ * the yellow line is yellow, at or below the red line red. The bounds are inclusive: exactly
+ * 15% free is yellow, exactly 7% free is red.
+ */
+export const STORAGE_YELLOW_FREE_FRACTION = 0.15;
+export const STORAGE_RED_FREE_FRACTION = 0.07;
+
+export type StorageTone = "ok" | "yellow" | "red";
+
+/** Worst last, so a larger index is higher on the scale. */
+export const STORAGE_TONE_ORDER: readonly StorageTone[] = ["ok", "yellow", "red"];
+
+/**
+ * The colour of one readable drive. Free is total minus used, the same definition the
+ * collector uses (reserved blocks count as used), so this reads a little redder than `df`.
+ * The division is correctly rounded, so a ratio of exactly 15/100 equals the 0.15 constant.
+ * Throws on a total that is not positive or a used that is outside 0..total: the caller
+ * passes a reading, and a claim about nothing has no colour.
+ */
+export function storageTone(usedBytes: number, totalBytes: number): StorageTone {
+  if (!(totalBytes > 0) || !(usedBytes >= 0) || usedBytes > totalBytes) {
+    throw new RangeError("storageTone needs 0 <= used <= total and total > 0");
+  }
+  const freeFraction = (totalBytes - usedBytes) / totalBytes;
+  if (freeFraction <= STORAGE_RED_FREE_FRACTION) return "red";
+  if (freeFraction <= STORAGE_YELLOW_FREE_FRACTION) return "yellow";
+  return "ok";
+}

@@ -32,6 +32,7 @@ const LATEST_METRICS = [
   DOCKER_METRIC.startedAtS,
   HOST_METRIC.diskUsedBytes,
   HOST_METRIC.diskTotalBytes,
+  HOST_METRIC.diskDeviceId,
   HOST_METRIC.memUsedBytes,
   HOST_METRIC.memTotalBytes,
   HOST_METRIC.gpuMemUsedBytes,

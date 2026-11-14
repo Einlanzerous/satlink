@@ -288,6 +288,12 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
     return used && total ? { used, total } : null;
   };
 
+  // Absent, or not a positive integer, is "not known": the client then cannot dedupe the drive.
+  const deviceIdOf = (mount: string): number | null => {
+    const v = sample(`host:${mount}`, HOST_METRIC.diskDeviceId)?.value;
+    return v !== undefined && Number.isSafeInteger(v) && v > 0 ? v : null;
+  };
+
   const disks: BoxCard["disks"] = s.mounts.map((mount) => {
     const g = gate(COLLECTOR.disk(mount));
     if (!g.open) return { mount, reading: g.reading };
@@ -304,6 +310,7 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
           usedBytes: p.used.value,
           totalBytes: p.total.value,
           usedFraction: p.used.value / p.total.value,
+          deviceId: deviceIdOf(mount),
           forecast: forecastDiskFull(s.diskDaily.get(mount) ?? [], p.total.value, s.now),
         },
       },

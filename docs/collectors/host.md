@@ -26,6 +26,11 @@ detect. A path that does not exist is `unavailable`. `statfs` on a stale NFS mou
 kernel and cannot be killed: the collector timeout bounds the run (it is recorded `error` and the
 slot stays held), an accepted limit.
 
+**Device id (SATL-62).** A third sample, `disk_device_id` (`stat(mount).dev`), lets the Overview count two
+configured paths on one filesystem once. It is left out (never written as 0) when the `stat` fails or reports 0,
+and that never makes the disk reading `unavailable`. A btrfs subvolume has its own `st_dev` while sharing space, so
+subvolumes of one pool are not merged: the total can double-count them.
+
 **Percent for the Overview card.** `df`'s Use% divides used by used + available to non-root
 users, which the series does not carry (it has used and total). The reader should show
 `used / total` and say so; it will read a few points lower than `df` on a disk with a root
