@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/Einlanzerous/satlink/compare/v0.3.0...v0.3.1) (2026-11-14)
+
+
+### Bug Fixes
+
+* **client:** draw service traffic as one plot with its own 5xx scale (SATL-64) ([#34](https://github.com/Einlanzerous/satlink/issues/34)) ([c92d974](https://github.com/Einlanzerous/satlink/commit/c92d97443bc2c043e2f46f54f3e1b0b8c90fda9b))
+
 ## [0.3.0](https://github.com/Einlanzerous/satlink/compare/v0.2.0...v0.3.0) (2026-11-14)
 
 
