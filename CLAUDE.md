@@ -79,7 +79,7 @@ bun run test:unit       # no database, no env
 DATABASE_URL_TEST=postgres://localhost:5432/satlink_test bun run test:integration
 bun run test            # unit, then integration
 bun run build           # client build
-bun run --cwd server start             # needs DATABASE_URL; migrates, then serves
+bun run --cwd server start             # needs DATABASE_URL; migrates, then serves (HOST=127.0.0.1 binds loopback only, default 0.0.0.0; SATL-46)
 bun run --cwd server db:generate       # after editing server/src/schema.ts
 docker build -t satlink .              # add --build-arg VERSION=x.y.z GIT_SHA=<40 hex> on a release build only
 ```

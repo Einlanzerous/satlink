@@ -1,3 +1,4 @@
+import { isIPv4, isIPv6 } from "node:net";
 import { z } from "zod";
 import { parseAllowedEmails } from "./lib/access.js";
 import { blankAsDefault, blankAsUnset } from "./lib/env-blank.js";
@@ -7,6 +8,23 @@ const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 // wildcard, comma or whitespace can match.
 const HOSTNAME =
   /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
+
+/**
+ * A bind address: an IPv4 or IPv6 literal (an IPv6 one may be bracketed, as in a URL) or a hostname.
+ * Returned bare, which is what `Bun.serve({ hostname })` takes. A dotted run of digits that is not
+ * a valid IPv4 ("999.1.1.1", "10.0.1") is refused rather than treated as a hostname: it is a typo
+ * for an address, and resolving it would bind somewhere nobody meant.
+ */
+function parseBindHost(raw: string): string | null {
+  const v = raw.trim();
+  if (v.startsWith("[") && v.endsWith("]")) {
+    const inner = v.slice(1, -1);
+    return isIPv6(inner) ? inner : null;
+  }
+  if (isIPv4(v) || isIPv6(v)) return v;
+  if (/^[\d.]+$/.test(v)) return null;
+  return HOSTNAME.test(v) ? v.toLowerCase() : null;
+}
 
 // Every var is one of the three cases in lib/env-blank.ts; a new one that is none
 // of them is a bug.
@@ -21,6 +39,26 @@ const Env = z
         .transform(Number)
         .pipe(z.number().int().min(1).max(65535))
         .default(4015),
+    ),
+    // Default, so blank falls through to it (SATL-46). 0.0.0.0 keeps a container reachable and is what
+    // Bun binds with no hostname; a local or dev run sets 127.0.0.1. A bad value fails boot: a typo
+    // that fell back to all interfaces would widen exposure silently.
+    HOST: blankAsDefault(
+      z
+        .string()
+        .default("0.0.0.0")
+        .transform((v, ctx) => {
+          const host = parseBindHost(v);
+          if (host === null) {
+            ctx.addIssue({
+              code: "custom",
+              message:
+                "must be an IPv4 or IPv6 address or a bare hostname (no scheme, port or path)",
+            });
+            return z.NEVER;
+          }
+          return host;
+        }),
     ),
     // Required, deliberately bare: a blank DATABASE_URL must fail boot loudly, there
     // is no default that would not be a guess about where the data is.
