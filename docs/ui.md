@@ -112,7 +112,7 @@ what both boards say about a failing read.
   Requests above zero with no 5xx row prove nothing, so the 5xx line breaks there and nothing is hatched. A
   scale is never set by one outlier (`axisScale`: a value over ten times the next-largest is clipped, drawn
   with a chevron and still named in the peak label); axis labels read "1.2k", latencies read ms, s or min
-  (`scaleLatency`). p95 is the KPI tile only. The chart has a sentence (peaks, latest, hours with no data, hours
+  (`scaleLatency`). p95 is the KPI tile only. The legend is five short chips in one wrapping row (requests / min, 5xx / hour, shaded (no data), flat (no requests), deploy), the peaks sit under the axis titles so the plot comes first on a phone, and the full wording (own scales, the gap, measured zero, the deploy claim) is in a "How to read this" `<details>` under the plot at every width. There is no narrow-screen breakpoint: the target is 412 to 448 px with 360 px as the floor. The chart has a sentence (peaks, latest, hours with no data, hours
   with no requests) and a visually hidden hourly table; the hidden style is on a wrapper `div`, not the
   `table`, because a table's caption escaped the clip in Firefox. A deploy mark is for the whole service, so in
   Both it appears on both environments' charts. Deploy marks are the reporter's claim: "reported deploy (the

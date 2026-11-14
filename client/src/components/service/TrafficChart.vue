@@ -151,6 +151,9 @@ const leftTicks = computed(() => tickLabels(reqScale.value.max));
 const rightTicks = computed(() => tickLabels(errScale.value.max));
 const labelTop = (f: number, max: number) => `${yOf(f * max, geom(max)) - 7}px`;
 
+// "02:00" is "02h": five characters collide at 360 px, three do not.
+const tickLabel = (t: string) => (t.endsWith(":00") ? `${t.slice(0, -3)}h` : t);
+
 // Axis labels at the start of every sixth hour, then "now".
 const ticks = computed(() =>
   props.series.flatMap((p, i) =>
@@ -158,8 +161,7 @@ const ticks = computed(() =>
       ? [
           {
             at: (i / n.value) * 100,
-            minor: i % 12 !== 0,
-            text: formatTime(p.hour).replace(/^\d+ \w+ /, ""),
+            text: tickLabel(formatTime(p.hour).replace(/^\d+ \w+ /, "")),
           },
         ]
       : [],
@@ -170,22 +172,21 @@ const ticks = computed(() =>
 <template>
   <div class="chart">
     <div class="legend">
-      <span><i class="sw line" />requests / min (left axis)</span>
-      <span><i class="sw err" />5xx / hour (right axis, its own scale)</span>
-      <span><i class="sw gap" />shaded: no data for the hour</span>
-      <span><i class="sw zero" />flat: no requests (measured 0, so 5xx 0)</span>
-      <span v-if="marks.length > 0"
-        ><i class="sw mark" />reported deploy (the reporter's claim, not observed; whole service,
-        not per environment)</span
-      >
-    </div>
-    <div class="peaks">
-      <span class="req" data-peak="requests">{{ reqPeak }}</span>
-      <span class="err" data-peak="errors">5xx {{ errPeak }}</span>
+      <span><i class="sw line" />requests / min</span>
+      <span><i class="sw err" />5xx / hour</span>
+      <span><i class="sw gap" />shaded (no data)</span>
+      <span><i class="sw zero" />flat (no requests)</span>
+      <span v-if="marks.length > 0"><i class="sw mark" />deploy</span>
     </div>
     <div class="plot">
-      <div class="axis-title left">requests / min</div>
-      <div class="axis-title right">5xx / hour</div>
+      <div class="axis-title left">
+        <span>requests / min</span>
+        <span class="peak" data-peak="requests">{{ reqPeak }}</span>
+      </div>
+      <div class="axis-title right">
+        <span>5xx / hour</span>
+        <span class="peak" data-peak="errors">{{ errPeak }}</span>
+      </div>
       <div class="yaxis left" aria-hidden="true" data-axis="requests">
         <span v-for="t in leftTicks" :key="t.f" :style="{ top: labelTop(t.f, reqScale.max) }">{{
           t.text
@@ -276,12 +277,27 @@ const ticks = computed(() =>
           v-for="t in ticks"
           :key="t.at"
           :style="{ left: `${t.at}%` }"
-          :class="{ first: t.at === 0, minor: t.minor }"
+          :class="{ first: t.at === 0 }"
           >{{ t.text }}</span
         >
         <span class="now">now</span>
       </div>
     </div>
+    <details class="howto">
+      <summary>How to read this</summary>
+      <ul>
+        <li>
+          Requests (left axis, per minute) and 5xx (right axis, per hour) have their own scales:
+          read each line against its own axis, never against the other's numbers.
+        </li>
+        <li>shaded: no data for the hour (no requests sample was taken).</li>
+        <li>flat: no requests (measured 0, so 5xx 0).</li>
+        <li v-if="marks.length > 0">
+          deploy: reported deploy (the reporter's claim, not observed; whole service, not per
+          environment).
+        </li>
+      </ul>
+    </details>
     <!-- The visually-hidden style is on this wrapper, not on the table: a table's caption is laid
          out outside the clipped table box in some engines and leaked onto the page (SATL-64). -->
     <div class="sr-only" data-sr-only>
@@ -310,7 +326,6 @@ const ticks = computed(() =>
 
 <style scoped>
 .chart {
-  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -359,21 +374,6 @@ const ticks = computed(() =>
   outline-offset: -1px;
 }
 
-.peaks {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 2px 12px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-}
-.peaks .req {
-  color: var(--accent);
-}
-.peaks .err {
-  color: var(--chip-bad-fg);
-}
-
 .plot {
   display: grid;
   grid-template-columns: 34px minmax(0, 1fr) 34px;
@@ -384,10 +384,19 @@ const ticks = computed(() =>
 }
 .axis-title {
   grid-row: 1;
+  display: flex;
+  flex-direction: column;
   white-space: nowrap;
   font-family: var(--font-sans);
   font-size: 11px;
   padding-bottom: 4px;
+}
+.axis-title .peak {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.axis-title.right {
+  align-items: flex-end;
 }
 .axis-title.left {
   grid-column: 1 / 3;
@@ -431,6 +440,7 @@ svg {
   grid-column: 2;
   position: relative;
   color: var(--text-faint);
+  font-size: 10px;
 }
 .xaxis span {
   position: absolute;
@@ -524,10 +534,19 @@ svg {
   stroke: var(--state-bad);
 }
 
-/* Under ~300 px the six-hourly labels collide: keep every twelfth hour, then "now". */
-@container (max-width: 300px) {
-  .xaxis span.minor {
-    display: none;
-  }
+.howto {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.howto summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.howto ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 </style>

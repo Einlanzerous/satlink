@@ -51,17 +51,16 @@ describe("the combined plot", () => {
 
   test("5xx has its own labelled scale: a right axis in / hour next to the requests axis in / min", () => {
     const w = mountChart(mixed());
-    const text = w.text();
-    expect(w.get(".axis-title.left").text()).toBe("requests / min");
-    expect(w.get(".axis-title.right").text()).toBe("5xx / hour");
-    expect(text).toContain("(right axis, its own scale)");
+    expect(w.get(".axis-title.left").text()).toContain("requests / min");
+    expect(w.get(".axis-title.right").text()).toContain("5xx / hour");
+    expect(w.get("details").text()).toContain("their own scales");
     // 5xx peaks at 3, requests at 14: each axis is its own round number, not a shared one.
     const left = w.findAll('[data-axis="requests"] span').map((s) => s.text());
     const right = w.findAll('[data-axis="errors"] span').map((s) => s.text());
     expect(left).toEqual(["0", "10", "20"]);
     expect(right).toEqual(["0", "2", "4"]);
     expect(w.get('[data-peak="requests"]').text()).toBe("peak 14 / min");
-    expect(w.get('[data-peak="errors"]').text()).toBe("5xx peak 3 / hour");
+    expect(w.get('[data-peak="errors"]').text()).toBe("peak 3 / hour");
   });
 
   test("a no-data hour is a shaded gap and breaks both lines; it is never a zero", () => {
@@ -119,15 +118,30 @@ describe("the combined plot", () => {
     expect(w.findAll("[data-gap=true]")).toHaveLength(1);
   });
 
-  test("the legend names requests, 5xx, the gap shading, the quiet hours and the deploy", () => {
+  test("the legend is short chips in one row; the full wording is in the disclosure", () => {
     const w = mountChart(mixed(), [new Date(T0 + 3.5 * 3_600_000).toISOString()]);
-    const legend = w.get(".legend").text();
-    expect(legend).toContain("requests / min");
-    expect(legend).toContain("5xx / hour");
-    expect(legend).toContain("shaded: no data for the hour");
-    expect(legend).toContain("no requests (measured 0");
-    expect(legend).toContain("reported deploy (the reporter's claim, not observed;");
-    expect(legend).toContain("whole service, not per environment");
+    expect(w.findAll(".legend span").map((c) => c.text())).toEqual([
+      "requests / min",
+      "5xx / hour",
+      "shaded (no data)",
+      "flat (no requests)",
+      "deploy",
+    ]);
+    const details = w.get("details.howto");
+    expect(details.get("summary").text()).toBe("How to read this");
+    // Closed by default, yet every word is on the page and the summary is keyboard-reachable.
+    expect(details.attributes("open")).toBeUndefined();
+    const text = details.text();
+    expect(text).toContain("shaded: no data for the hour");
+    expect(text).toContain("flat: no requests (measured 0, so 5xx 0)");
+    expect(text).toContain("reported deploy (the reporter's claim, not observed;");
+    expect(text).toContain("whole service, not per environment");
+    expect(text).toContain("read each line against its own axis");
+  });
+
+  test("there is no narrow-screen special case: every sixth hour is always labelled", () => {
+    expect(chartSource).not.toMatch(/@container|@media/);
+    expect(chartSource).not.toContain("minor");
   });
 
   test("a deploy is a band and a line, labelled as a claim, never a deployment", () => {
@@ -144,7 +158,8 @@ describe("the combined plot", () => {
     const w = mountChart(mixed(), [new Date(T0 - 1).toISOString()]);
     expect(w.findAll("line.mark")).toHaveLength(0);
     expect(w.findAll("rect.band")).toHaveLength(0);
-    expect(w.get(".legend").text()).not.toContain("reported deploy");
+    expect(w.get(".legend").text()).not.toContain("deploy");
+    expect(w.get("details").text()).not.toContain("reported deploy");
   });
 
   test("x ticks fall every sixth hour and end in now", () => {
@@ -152,6 +167,8 @@ describe("the combined plot", () => {
     const spans = w.findAll(".xaxis span");
     expect(spans).toHaveLength(5);
     expect(spans.at(-1)?.text()).toBe("now");
+    // Whole hours read as "02h", so the labels fit a 360 px plot without colliding.
+    expect(spans.slice(0, 4).every((s) => /^\d\d(h|:\d\d)$/.test(s.text()))).toBe(true);
     expect(spans.slice(0, 4).map((s) => s.attributes("style"))).toEqual([
       "left: 0%;",
       "left: 25%;",
