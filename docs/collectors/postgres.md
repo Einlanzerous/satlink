@@ -18,8 +18,11 @@ on the database in `PG_MONITOR_URL`; it is real load and is one connection.
 ## Credential
 
 `PG_MONITOR_URL` (blank is unset) is a **separate** credential from `DATABASE_URL`: a role that
-is a member of `pg_monitor` and has nothing else (`pg_monitor` grants stats and settings reads,
-not table data). The owner creates it in SATL-15. Until then the collector is registered and every
+is a member of `pg_read_all_stats` and has nothing else (the narrowest role the collector's own
+check accepts: `pg_monitor` adds `pg_read_all_settings` and `pg_stat_scan_tables`, and is acceptable
+only with a recorded reason; neither grants table data). Note that `pg_read_all_stats` lets the holder read
+every session's query text; the sampler never selects it, but that is a code rule, not a credential
+boundary. The owner creates the role (SATL-16). Until then the collector is registered and every
 run is `unavailable` with the reason "PG_MONITOR_URL is not set".
 
 ## What the numbers are not
@@ -46,7 +49,7 @@ role are too low. Two independent guards, both in the same statement as the coun
 1. `pg_has_role(current_user, 'pg_read_all_stats', 'usage')`. Visibility follows _inherited_
    privileges, so `'member'` is the wrong test: a `NOINHERIT` member of `pg_monitor` passes it and
    sees nothing. `USAGE` respects inheritance. A role holding only `pg_read_all_stats` sees everything
-   and is accepted. False means `unavailable` ("role lacks pg_monitor; counts would be incomplete").
+   and is accepted. False means `unavailable` ("role lacks pg_read_all_stats; counts would be incomplete").
 2. Hidden rows seen by the query itself. A session the role may not inspect comes back with
    `backend_type` NULL and a non-null `datid` (measured on postgres:16). Any such row means
    `unavailable` ("pg_stat_activity shows hidden rows; counts would be incomplete").

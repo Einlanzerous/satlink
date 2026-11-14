@@ -6,6 +6,7 @@ import { buildCollectors } from "../../src/collector/registry";
 import { parseEnv } from "../../src/env";
 import { clock } from "../../src/store/types";
 import type { SampleInput } from "../../src/store/samples";
+import { ACCESS_ENV } from "../access-fixture";
 
 // Fixtures are synthetic: see fixtures/ledger/SOURCES.txt.
 const mixed = await Bun.file(
@@ -190,6 +191,7 @@ describe("ledger collector: unavailable, and it writes nothing", () => {
       expect(calls).toHaveLength(0);
     }
     const parsed = parseEnv({
+      ...ACCESS_ENV,
       DATABASE_URL: "postgres://x/y",
       SWITCHYARD_URL: "  ",
       SWITCHYARD_TOKEN: "",
@@ -241,7 +243,7 @@ describe("ledger collector: unavailable, and it writes nothing", () => {
 
 describe("registration", () => {
   test("registered with no config, and then reports unavailable", async () => {
-    const e = parseEnv({ DATABASE_URL: "postgres://x/y" });
+    const e = parseEnv({ ...ACCESS_ENV, DATABASE_URL: "postgres://x/y" });
     const found = buildCollectors({ env: e, db: undefined as never }).find(
       (c) => c.name === "ledger",
     );
@@ -345,7 +347,8 @@ describe("ledger collector: drift belongs to dev only when dev leads", () => {
 });
 
 describe("SWITCHYARD_URL", () => {
-  const parse = (url: string) => parseEnv({ DATABASE_URL: "postgres://x/y", SWITCHYARD_URL: url });
+  const parse = (url: string) =>
+    parseEnv({ ...ACCESS_ENV, DATABASE_URL: "postgres://x/y", SWITCHYARD_URL: url });
   test("https anywhere; http only to loopback", () => {
     expect(parse("https://switchyard.example.com").SWITCHYARD_URL).toBeDefined();
     for (const ok of ["http://localhost:4002", "http://127.0.0.1:4002", "http://[::1]:4002"]) {

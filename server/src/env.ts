@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseAllowedEmails } from "./lib/access.js";
 import { blankAsDefault, blankAsUnset } from "./lib/env-blank.js";
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -28,14 +29,20 @@ const Env = z
     // honest enough to report, so the rules live in one tested place.
     VERSION: blankAsUnset(z.string()),
     GIT_SHA: blankAsUnset(z.string()),
-    // Optional, no default: unset means every /api request is refused (routes/auth.ts). The
-    // literal "undefined" and "null" are refused at boot: they are what a JS template
-    // interpolation of a missing value produces, and would otherwise be a guessable token.
-    API_TOKEN: blankAsUnset(
-      z.string().refine((v) => !["undefined", "null"].includes(v.trim().toLowerCase()), {
-        message: 'must not be the literal "undefined" or "null"',
-      }),
-    ),
+    // Required, unprefixed (SATL-16, docs/design.md "Access and credentials"): the Cloudflare
+    // Access origin check. A blank one fails boot; there is no default that would not be a guess
+    // about who may read the dashboard. The team domain and AUD are not secrets; the allowlist
+    // comes from Signet and stays out of the public compose file.
+    CF_ACCESS_TEAM_DOMAIN: z
+      .string()
+      .trim()
+      .regex(HOSTNAME, "must be a bare hostname (no scheme, port or path)")
+      .transform((v) => v.toLowerCase()),
+    CF_ACCESS_AUD: z.string().trim().regex(/^\S+$/, "must be one non-blank token"),
+    ACCESS_ALLOWED_EMAILS: z
+      .string()
+      .transform(parseAllowedEmails)
+      .refine((set) => set.size > 0, "must name at least one address"),
     // Optional, no default (SATL-19). A JSON array of {name, url|null} replacing the checked-in probe
     // targets; unparseable means the probe collector reports `unavailable`, not a boot failure.
     PROBE_TARGETS: blankAsUnset(z.string()),
@@ -63,7 +70,8 @@ const Env = z
     HOST_BACKUP_STATE_PATH: blankAsDefault(
       z.string().default("/var/lib/construct-backup/state.json"),
     ),
-    // Optional: a pg_monitor-only role (SATL-23, created in SATL-15). Unset means the Postgres
+    // Optional: a pg_read_all_stats-only role (SATL-23; SATL-16 picks the narrowest role the collector's
+    // own check accepts; pg_monitor adds settings and table-scan reads and needs a recorded reason). Unset means the Postgres
     // collector reports unavailable. Never the app's own DATABASE_URL credential.
     PG_MONITOR_URL: blankAsUnset(z.url()),
     // The delivery-ledger reader (SATL-22). Optional, no default: a collector with either unset

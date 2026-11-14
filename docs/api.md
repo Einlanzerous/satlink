@@ -1,7 +1,8 @@
 # API
 
-Everything under `/api` sits behind the fail-closed bearer gate (`routes/auth.ts`, CLAUDE.md
-invariant 11): no `API_TOKEN` configured, a missing token or a wrong one is `401`. `/healthz` is the
+Everything except `GET /healthz` sits behind the fail-closed Cloudflare Access check
+(`lib/access.ts`, CLAUDE.md invariant 11, `docs/design.md` "Access and credentials"): a missing or
+invalid assertion, or an email off the allowlist, is `403` with no detail. `GET /healthz` is the
 one open route. A new route goes under `/api` and inherits the gate.
 
 ## `GET /api/collectors`
@@ -71,7 +72,7 @@ read past 8 s is `503 {"error":"overview unavailable"}` with no cause. Types:
 
 **Caching.** Concurrent requests for one `env` share one in-flight build, and a finished build is served
 again for 10 s (`OVERVIEW_CACHE_TTL_MS`); `generatedAt` is the build time, so a cached response says how
-old it is. The cache is keyed by `env` alone and sits behind the bearer gate (an unauthenticated request
+old it is. The cache is keyed by `env` alone and sits behind the access gate (an unauthenticated request
 never reaches it). A failed or timed-out build is never cached; the queries cannot be cancelled, so the
 slot stays taken until they settle and a hung database costs one build per `env`, not one per request.
 
@@ -184,7 +185,7 @@ Docker section, which is the join telling the truth.
 The Service board's one read (the board is SATL-47). Types: `shared/src/services.ts`
 (`ServiceResponse`). It uses the Overview's reading union and every rule above ("no data is never a
 number", `stale`, `lastGoodAt`, fixed `reason` classes). `env` is validated as on the Overview (default
-`prod`; junk, repeated or `env[]` is `400`). Errors: `401` from the gate; `404 {"error":"not found"}`
+`prod`; junk, repeated or `env[]` is `400`). Errors: `403` from the gate; `404 {"error":"not found"}`
 for a name that is not a registered service (fixed body, the input is never echoed; a dev face such
 as `alpha-dev` is not a name); `503 {"error":"service unavailable"}` for a store failure or a read
 past 8 s, with no cause. A path under `/api/services/` that names no service (`/api/services/`, a second

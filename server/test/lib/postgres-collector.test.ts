@@ -10,6 +10,7 @@ import {
 } from "../../src/collector/collectors/postgres/index";
 import { buildCollectors } from "../../src/collector/registry";
 import { parseEnv } from "../../src/env";
+import { ACCESS_ENV } from "../access-fixture";
 
 const TS = new Date("2026-06-01T12:00:00Z");
 const row = (
@@ -117,7 +118,11 @@ describe("the collector", () => {
   });
 
   test("is registered at 60 s, and unset config still registers it", () => {
-    const env = parseEnv({ DATABASE_URL: "postgres://u@db:5432/satlink", PG_MONITOR_URL: "" });
+    const env = parseEnv({
+      ...ACCESS_ENV,
+      DATABASE_URL: "postgres://u@db:5432/satlink",
+      PG_MONITOR_URL: "",
+    });
     const list = buildCollectors({ env, db: {} as never });
     expect(list.map((c) => [c.name, c.intervalMs])).toContainEqual(["postgres", 60_000]);
   });
@@ -156,10 +161,15 @@ describe("a malformed URL", () => {
 describe("PG_MONITOR_URL", () => {
   test("blank is unset, a URL is kept, junk fails boot", () => {
     const base = { DATABASE_URL: "postgres://u@db:5432/satlink" };
-    expect(parseEnv({ ...base, PG_MONITOR_URL: " " }).PG_MONITOR_URL).toBeUndefined();
     expect(
-      parseEnv({ ...base, PG_MONITOR_URL: "postgres://m@db:5432/postgres" }).PG_MONITOR_URL,
+      parseEnv({ ...ACCESS_ENV, ...base, PG_MONITOR_URL: " " }).PG_MONITOR_URL,
+    ).toBeUndefined();
+    expect(
+      parseEnv({ ...ACCESS_ENV, ...base, PG_MONITOR_URL: "postgres://m@db:5432/postgres" })
+        .PG_MONITOR_URL,
     ).toBe("postgres://m@db:5432/postgres");
-    expect(() => parseEnv({ ...base, PG_MONITOR_URL: "nope" })).toThrow(/PG_MONITOR_URL/);
+    expect(() => parseEnv({ ...ACCESS_ENV, ...base, PG_MONITOR_URL: "nope" })).toThrow(
+      /PG_MONITOR_URL/,
+    );
   });
 });

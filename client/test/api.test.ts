@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { getOverview } from "../src/api/client";
-import { getToken, saveToken } from "../src/api/token";
 import { syntheticOverview } from "../dev/seed";
 
 const fetchMock = vi.fn();
@@ -11,7 +10,6 @@ function reply(status: number, body: unknown = {}) {
 
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
-  sessionStorage.clear();
   localStorage.clear();
 });
 afterEach(() => {
@@ -27,18 +25,14 @@ describe("getOverview", () => {
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/overview?env=both");
   });
 
-  test("401 is `unauthorized` and clears the stored token", async () => {
-    saveToken("secret-token");
-    reply(401, { error: "unauthorized" });
+  test("403 (no valid Access assertion) is `unauthorized`", async () => {
+    reply(403, { error: "forbidden" });
     expect(await getOverview("prod")).toEqual({ ok: false, error: "unauthorized" });
-    expect(getToken()).toBeNull();
   });
 
-  test("5xx is `server`, and the token is kept", async () => {
-    saveToken("secret-token");
+  test("5xx is `server`", async () => {
     reply(503, { error: "overview unavailable" });
     expect(await getOverview("prod")).toEqual({ ok: false, error: "server" });
-    expect(getToken()).toBe("secret-token");
   });
 
   test("a network failure or timeout is `network`", async () => {
@@ -60,16 +54,10 @@ describe("getOverview", () => {
     expect(await getOverview("prod")).toEqual({ ok: false, error: "invalid" });
   });
 
-  test("sends the stored token as a bearer header, and nothing when there is none", async () => {
+  test("sends no credential of its own: the browser's Access session is the only one", async () => {
     reply(200, syntheticOverview("prod"));
     await getOverview("prod");
     expect(fetchMock.mock.calls[0]?.[1].headers.Authorization).toBeUndefined();
-
-    saveToken("secret-token");
-    reply(200, syntheticOverview("prod"));
-    await getOverview("prod");
-    expect(fetchMock.mock.calls[1]?.[1].headers.Authorization).toBe("Bearer secret-token");
-    expect(String(fetchMock.mock.calls[1]?.[0])).not.toContain("secret-token");
   });
 });
 
@@ -77,7 +65,6 @@ describe("API base", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   test("a non-https, non-loopback absolute base is refused before anything is sent", async () => {
-    saveToken("secret-token");
     for (const base of ["http://api.example.test/api", "//evil.example.test/api"]) {
       vi.stubEnv("VITE_API_BASE", base);
       expect(await getOverview("prod")).toEqual({ ok: false, error: "config" });
@@ -91,14 +78,5 @@ describe("API base", () => {
       reply(200, syntheticOverview("prod"));
       expect((await getOverview("prod")).ok).toBe(true);
     }
-  });
-});
-
-describe("token storage", () => {
-  test("lives in sessionStorage only", () => {
-    saveToken("secret-token");
-    expect(sessionStorage.length).toBe(1);
-    expect(localStorage.length).toBe(0);
-    expect(getToken()).toBe("secret-token");
   });
 });

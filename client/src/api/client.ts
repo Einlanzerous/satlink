@@ -7,13 +7,12 @@ import type {
 import { isOverview } from "./overview-shape";
 import { isPractices } from "./practices-shape";
 import { isService } from "./service-shape";
-import { clearToken, getToken } from "./token";
 
 /**
  * Why a read produced no data. A caller renders the class, never a raw error or a half-parsed
- * body: `unauthorized` (401), `server` (5xx), `network` (no answer, or too slow) and `invalid`
+ * body: `unauthorized` (403, or 401), `server` (5xx), `network` (no answer, or too slow) and `invalid`
  * (an answer that is not the contract: another status, bad JSON, or the wrong shape), `not_found`
- * (404: the server's fixed answer for a name it does not know, never read for its body) and `config` (the API base is one the bearer token must not be sent to).
+ * (404: the server's fixed answer for a name it does not know, never read for its body) and `config` (the API base is not one this page may call).
  */
 export type ApiError = "unauthorized" | "server" | "network" | "invalid" | "not_found" | "config";
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: ApiError };
@@ -23,8 +22,8 @@ const TIMEOUT_MS = 10_000;
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /**
- * The API base, or null when it is one the bearer must not go to: an absolute http:// address
- * that is not loopback would send the token in the clear. A relative base is same-origin, and
+ * The API base, or null when it is one this page must not call: an absolute http:// address
+ * that is not loopback would send the Access session in the clear. A relative base is same-origin, and
  * always allowed; so is https anywhere.
  */
 export function resolveBase(): string | null {
@@ -55,8 +54,6 @@ export async function apiGet<T>(
   if (base === null) return { ok: false, error: "config" };
   const qs = new URLSearchParams(query).toString();
   const headers: Record<string, string> = { Accept: "application/json" };
-  const token = getToken();
-  if (token !== null) headers.Authorization = `Bearer ${token}`;
 
   let response: Response;
   try {
@@ -72,9 +69,9 @@ export async function apiGet<T>(
     return { ok: false, error: "network" };
   }
 
-  if (response.status === 401) {
-    // A rejected token is worse than none: drop it so the form asks again.
-    clearToken();
+  // The origin answers 403 to a request without a valid Access assertion (the edge answers a
+  // 302 to the login, which fetch cannot follow and reports as `network`).
+  if (response.status === 401 || response.status === 403) {
     return { ok: false, error: "unauthorized" };
   }
   if (response.status === 404) return { ok: false, error: "not_found" };

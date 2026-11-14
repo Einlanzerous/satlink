@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { createApp } from "../../src/app";
 import { EMPTY_SUMMARY, noCollectors, noOverview, noServices, noPractices } from "../support";
+import { makeGate } from "../access-fixture";
+
+const GATE = makeGate().gate.middleware;
 
 const SHA = "08679beff57e82e4749793b73bd7337bfeb796e8";
 
@@ -15,7 +18,7 @@ describe("GET /healthz", () => {
       overview: noOverview,
       services: noServices,
       practices: noPractices,
-      apiToken: undefined,
+      access: GATE,
     });
     const res = await app.request("/healthz");
     expect(res.status).toBe(200);
@@ -36,7 +39,7 @@ describe("GET /healthz", () => {
       overview: noOverview,
       services: noServices,
       practices: noPractices,
-      apiToken: undefined,
+      access: GATE,
     });
     const res = await app.request("/healthz");
     expect(res.status).toBe(503);
@@ -59,7 +62,7 @@ describe("GET /healthz", () => {
       overview: noOverview,
       services: noServices,
       practices: noPractices,
-      apiToken: undefined,
+      access: GATE,
     });
     const res = await app.request("/healthz");
     expect(res.status).toBe(503);
@@ -75,7 +78,7 @@ describe("GET /healthz", () => {
       overview: noOverview,
       services: noServices,
       practices: noPractices,
-      apiToken: undefined,
+      access: GATE,
     }).request("/healthz");
     const bad = await createApp({
       identity,
@@ -84,7 +87,7 @@ describe("GET /healthz", () => {
       overview: noOverview,
       services: noServices,
       practices: noPractices,
-      apiToken: undefined,
+      access: GATE,
     }).request("/healthz");
     expect(await ok.json()).toEqual({
       status: "ok",
@@ -100,7 +103,7 @@ describe("GET /healthz", () => {
     });
   });
 
-  test("needs no credentials and adds no other route", async () => {
+  test("needs no credentials and opens no other route", async () => {
     const app = createApp({
       identity: release,
       probeDatabase: async () => true,
@@ -108,9 +111,10 @@ describe("GET /healthz", () => {
       overview: noOverview,
       services: noServices,
       practices: noPractices,
-      apiToken: undefined,
+      access: GATE,
     });
     expect((await app.request("/healthz")).status).toBe(200);
-    expect((await app.request("/")).status).toBe(404);
+    // every other path is behind the Access gate: refused, not 404, with no assertion
+    expect((await app.request("/")).status).toBe(403);
   });
 });

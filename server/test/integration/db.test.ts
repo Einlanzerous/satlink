@@ -4,6 +4,9 @@ import { createApp } from "../../src/app";
 import { EMPTY_SUMMARY, noCollectors, noOverview, noServices, noPractices } from "../support";
 import { createDatabase } from "../../src/db";
 import { runMigrations } from "../../src/lib/migrate";
+import { makeGate } from "../access-fixture";
+
+const GATE = makeGate().gate.middleware;
 
 const url = process.env.DATABASE_URL_TEST!;
 const sql = postgres(url, { max: 1 });
@@ -54,7 +57,7 @@ test("/healthz is 200 against the real database", async () => {
     overview: noOverview,
     services: noServices,
     practices: noPractices,
-    apiToken: undefined,
+    access: GATE,
   });
   const res = await app.request("/healthz");
   expect(res.status).toBe(200);
@@ -75,7 +78,7 @@ test("/healthz degrades within the deadline when the database is unreachable", a
     overview: noOverview,
     services: noServices,
     practices: noPractices,
-    apiToken: undefined,
+    access: GATE,
   });
   const started = Date.now();
   const res = await app.request("/healthz");

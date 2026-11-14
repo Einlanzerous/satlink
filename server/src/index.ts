@@ -14,6 +14,7 @@ import { practicesTasks } from "./collector/collectors/practices/index.js";
 import { createPractices } from "./practices/index.js";
 import { createDatabase } from "./db.js";
 import { parseEnv } from "./env.js";
+import { createAccessGate } from "./lib/access.js";
 import { resolveBuildIdentity } from "./lib/build-identity.js";
 import { startDbWatchdog } from "./lib/db-watchdog.js";
 import { runMigrations } from "./lib/migrate.js";
@@ -28,6 +29,8 @@ const WATCHDOG_INTERVAL_MS = 10_000;
 const WATCHDOG_FAILURE_THRESHOLD = 6;
 // How long shutdown waits for in-flight runs; under Docker's default 10s stop grace.
 const SCHEDULER_STOP_DEADLINE_MS = 5_000;
+// Access refusals are counted per request and logged as one line a minute (lib/access.ts).
+const REFUSAL_LOG_INTERVAL_MS = 60_000;
 // The built client sits beside server/ in the image (Dockerfile) and in a checkout.
 const CLIENT_DIST = fileURLToPath(new URL("../../client/dist", import.meta.url));
 
@@ -78,6 +81,11 @@ async function main(): Promise<void> {
   if (!existsSync(join(CLIENT_DIST, "index.html"))) {
     log("client build not found: serving the API only (run `bun run build`)");
   }
+  const access = createAccessGate({
+    teamDomain: env.CF_ACCESS_TEAM_DOMAIN,
+    aud: env.CF_ACCESS_AUD,
+    allowedEmails: env.ACCESS_ALLOWED_EMAILS,
+  });
   const app = createApp({
     identity,
     probeDatabase: database.ping,
@@ -90,7 +98,7 @@ async function main(): Promise<void> {
     }),
     services: createServices({ db, collectors: status, targets: probeTargetNames(env) }),
     practices: createPractices({ db, collectors: status }),
-    apiToken: env.API_TOKEN,
+    access: access.middleware,
     staticRoot: CLIENT_DIST,
   });
 
@@ -107,6 +115,7 @@ async function main(): Promise<void> {
     },
   });
 
+  const refusalLog = setInterval(access.flushRefusals, REFUSAL_LOG_INTERVAL_MS);
   scheduler.start();
   const server = Bun.serve({ port: env.PORT, fetch: app.fetch });
   log(`listening on :${server.port}, version ${identity.version}`);
@@ -115,6 +124,7 @@ async function main(): Promise<void> {
     // Stop the watchdog first: closing the pool makes the next ping fail, and an
     // orderly stop must not read as an outage.
     stopWatchdog();
+    clearInterval(refusalLog);
     // Before the pool closes: a run still writing would fail on a closed pool.
     const { abandoned } = await scheduler.stop(SCHEDULER_STOP_DEADLINE_MS);
     if (abandoned.length > 0) log(`abandoned in-flight runs: ${abandoned.join(", ")}`);
