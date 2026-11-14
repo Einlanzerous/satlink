@@ -18,7 +18,7 @@ export interface ReadDrive {
   usedBytes: number;
   totalBytes: number;
   freeBytes: number;
-  /** Free as a percent, floored to one decimal so "15.0" is never shown for 14.96 or 15.04. */
+  /** Free as a percent, floored to two decimals so a figure beside a threshold is not rounded onto it. */
   freePercent: number;
   usedFraction: number;
   tone: StorageTone;
@@ -62,7 +62,7 @@ export interface StorageSummary {
 }
 
 export function floorPercent(fraction: number): number {
-  return Math.floor(fraction * 1000 + 1e-9) / 10;
+  return Math.floor(fraction * 10000 + 1e-9) / 100;
 }
 
 function readDrive(mount: string, v: DiskMount): ReadDrive | null {

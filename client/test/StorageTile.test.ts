@@ -231,11 +231,11 @@ describe("the expand control", () => {
     await w.get("button").trigger("click");
     const rows = w.findAll("[data-testid=storage-list] li");
     expect(rows[0]?.text()).toContain("/ok");
-    expect(rows[0]?.text()).toMatch(/used of .*free \(50\.0% used, 50\.0% free\)/);
+    expect(rows[0]?.text()).toMatch(/used of .*free \(50\.00% used, 50\.00% free\)/);
     expect(rows[1]?.text()).toContain("Low");
-    expect(rows[1]?.text()).toContain("15.0% free");
+    expect(rows[1]?.text()).toContain("15.00% free");
     expect(rows[2]?.text()).toContain("Critical");
-    expect(rows[2]?.text()).toContain("7.0% free");
+    expect(rows[2]?.text()).toContain("7.00% free");
   });
 });
 

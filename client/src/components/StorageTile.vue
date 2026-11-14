@@ -16,7 +16,7 @@ const readableText = computed(() => drivesReadableText(summary.value));
 // The card takes the worst counted drive's tone; with nothing readable it has none.
 const tone = computed(() => summary.value.worst?.tone ?? "none");
 
-const freeLine = (d: ReadDrive) => `${d.freePercent.toFixed(1)}% free`;
+const freeLine = (d: ReadDrive) => `${d.freePercent.toFixed(2)}% free`;
 </script>
 
 <template>
@@ -67,8 +67,9 @@ const freeLine = (d: ReadDrive) => `${d.freePercent.toFixed(1)}% free`;
       filesystem as another and {{ summary.duplicates === 1 ? "is" : "are" }} counted once.
     </p>
     <p v-if="summary.undeduplicable > 0" class="note" data-testid="storage-nodev">
-      {{ summary.undeduplicable }} drives report no filesystem id, so a shared filesystem among them
-      would be counted twice.
+      {{ summary.undeduplicable }}
+      {{ summary.undeduplicable === 1 ? "drive reports" : "drives report" }} no filesystem id, so
+      one that shares a filesystem with another would be counted twice.
     </p>
 
     <button
@@ -94,7 +95,7 @@ const freeLine = (d: ReadDrive) => `${d.freePercent.toFixed(1)}% free`;
           </div>
           <div class="mono fig">
             {{ formatBytes(d.usedBytes) }} used of {{ formatBytes(d.totalBytes) }},
-            {{ formatBytes(d.freeBytes) }} free ({{ (100 - d.freePercent).toFixed(1) }}% used,
+            {{ formatBytes(d.freeBytes) }} free ({{ (d.usedFraction * 100).toFixed(2) }}% used,
             {{ freeLine(d) }})
           </div>
           <div class="seg wide" :class="`tone-${d.tone}`" aria-hidden="true">
