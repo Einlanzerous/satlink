@@ -428,3 +428,40 @@ The app shell and design tokens
 Collector docs live in `docs/collectors/` (the delivery ledger reader: `docs/collectors/ledger.md`).
 
 Host collectors (disk, memory, GPU, backup status) and the disk fill forecast: `docs/collectors/host.md`.
+
+## Invariant detail moved from CLAUDE.md (SERV-317)
+
+Spec-level detail that used to sit in `CLAUDE.md` invariants 12, 13, 17 and 18.
+The rule stays in `CLAUDE.md`; the points below were not recorded elsewhere in
+this file.
+
+**Collector runtime (invariant 12).** Collector names must not start with
+`maintenance:`; timers are capped at 2^31-1 ms. A collector's `timeoutMs` bounds
+`collect()` only: at the deadline the signal fires and the run is an `error`.
+The store write after it is one transaction and cannot be aborted, so the slot
+stays held until it settles (no overlap at the database); a write stuck past
+`WRITE_DEADLINE_MS` is recorded `error` but still holds the slot (the pool and
+the DB watchdog end a dead one). A collector returns `{ samples }` (non-empty)
+or `{ unavailable: reason }` (non-empty reason) and nothing else; anything else
+is an `error` run that wrote nothing.
+
+**Practices scan (invariant 17).** The scan row and all its cells are written in
+one transaction (`practices/store.ts`) and nothing reads a scan that did not
+commit. The task writes nothing without `PRACTICES_GITHUB_TOKEN` or when no
+cell was readable; a partial scan is stored `partial` with `unreadable` cells,
+never `missing`. The CHECK lists mirror `PRACTICE_STATES` and
+`PRACTICE_SCAN_STATUSES`: an integration test and the CI `check` job
+(`db:generate` must leave no diff) fail a state added without its migration.
+`practices` is a required `createApp` dependency, since a forgotten one would
+404 quietly behind the gate. A scan dated ahead of the clock is refused at
+write, never blocks scanning, and reads as stale.
+
+**Service drill-down (invariant 18).** The name is checked against the probe's
+target list (the service name is the target without `-dev`) before anything
+else: an unknown one is a fixed `404` that never echoes it and never reaches
+the cache or the store; store reads take only registered target names, as bound
+parameters. The cache (`SERVICE_CACHE_TTL_MS`, 15 s, per `(env, name)`) holds at
+most one entry per registered service and env. A future-dated reported deploy is
+no marker and no last deploy; a start after its own sample is no uptime.
+`restarts` always says `since_recreate`. Route, errors, via, migrations, the
+Bindery key and Access AUD are cut and must not be added as numbers.
