@@ -112,10 +112,10 @@ export function hourlyTraffic(series: TrafficPoint[]): HourTraffic[] {
     const requests = pointNumber(p.requestRate, (v) => v.perMinute);
     const count = pointNumber(p.errors5xx, (v) => v.count);
     const errors: HourErrors =
-      count !== null
-        ? { kind: "count", count }
-        : requests === null
-          ? { kind: "no_data" }
+      requests === null
+        ? { kind: "no_data" }
+        : count !== null
+          ? { kind: "count", count }
           : requests === 0
             ? { kind: "none_no_requests" }
             : { kind: "not_recorded" };

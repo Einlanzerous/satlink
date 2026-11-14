@@ -44,7 +44,8 @@ export interface Latency {
 /** A latency in the unit a person reads it in: 61 ms, 2.4 s, 13 min (never 780178.8 ms). */
 export function scaleLatency(ms: number): Latency {
   const one = (v: number) => String(Math.round(v * 10) / 10);
-  if (ms < 1000) return { value: String(Math.round(ms)), unit: "ms" };
-  if (ms < 60_000) return { value: one(ms / 1000), unit: "s" };
+  // Round first, then pick the unit: 999.6 ms is "1 s", never "1000 ms".
+  if (Math.round(ms) < 1000) return { value: String(Math.round(ms)), unit: "ms" };
+  if (Math.round(ms / 100) / 10 < 60) return { value: one(ms / 1000), unit: "s" };
   return { value: one(ms / 60_000), unit: "min" };
 }

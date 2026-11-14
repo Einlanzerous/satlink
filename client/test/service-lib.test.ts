@@ -31,6 +31,11 @@ describe("hourlyTraffic", () => {
     expect(errorsValue(h!.errors)).toBeNull();
   });
 
+  test("a 5xx row without a requests sample is still no data", () => {
+    const [h] = hourlyTraffic([point(none, { kind: "value", count: 4 })]);
+    expect(h?.errors).toEqual({ kind: "no_data" });
+  });
+
   test("a 5xx row is the count, including a measured zero", () => {
     const hs = hourlyTraffic([
       point(rate(3), { kind: "value", count: 0 }),
@@ -45,6 +50,8 @@ describe("scaleLatency", () => {
     expect(scaleLatency(61.4)).toEqual({ value: "61", unit: "ms" });
     expect(scaleLatency(999)).toEqual({ value: "999", unit: "ms" });
     expect(scaleLatency(2400)).toEqual({ value: "2.4", unit: "s" });
+    expect(scaleLatency(999.6)).toEqual({ value: "1", unit: "s" });
+    expect(scaleLatency(59_990)).toEqual({ value: "1", unit: "min" });
     expect(scaleLatency(780_178.8)).toEqual({ value: "13", unit: "min" });
   });
 });

@@ -25,7 +25,7 @@ const hours = computed(() => hourlyTraffic(props.series));
 
 const reqValues = computed(() => hours.value.map((h) => h.requests));
 const errValues = computed(() => hours.value.map((h) => errorsValue(h.errors)));
-const reqScale = computed(() => axisScale(reqValues.value, 4));
+const reqScale = computed(() => axisScale(reqValues.value, 0.4));
 const errScale = computed(() => axisScale(errValues.value, 4));
 
 const geom = (max: number) => ({ w: W, h: H, min: 0, max, centered: true });
@@ -51,6 +51,16 @@ const areas = computed(() =>
     const pts = run.split(" ");
     const x = (p: string | undefined) => (p ?? "0,0").split(",")[0];
     return `${x(pts[0])},${H - 2} ${run} ${x(pts.at(-1))},${H - 2}`;
+  }),
+);
+
+// A requests hour above zero also gets a dot, so a quiet-but-live hour (a fraction of a request a
+// minute) is never mistaken for the flat measured zero.
+const reqDots = computed(() =>
+  reqValues.value.flatMap((v, i) => {
+    if (v === null || v === 0) return [];
+    const p = `${slotX(i, n.value, geom(1)).toFixed(1)},${yOf(Math.min(v, reqScale.value.max), geom(reqScale.value.max)).toFixed(1)}`;
+    return [{ i, points: `${p} ${p}` }];
   }),
 );
 
@@ -98,7 +108,11 @@ const errText = (e: HourErrors): string => {
   }
 };
 const reqText = (r: number | null) =>
-  r === null ? "requests no data" : r === 0 ? "no requests" : `requests ${round1(r)} / min`;
+  r === null
+    ? "requests no data"
+    : r === 0
+      ? "no requests"
+      : `requests ${formatAmount(round1(r))} / min`;
 
 const rows = computed(() =>
   hours.value.map((h) => ({
@@ -108,7 +122,7 @@ const rows = computed(() =>
         ? "no data"
         : h.requests === 0
           ? "no requests"
-          : `${round1(h.requests)} / min`,
+          : `${formatAmount(round1(h.requests))} / min`,
     errors: errText(h.errors).replace(/^5xx /, ""),
     title: `${formatTime(h.hour)}: ${reqText(h.requests)}, ${errText(h.errors)}`,
   })),
@@ -125,8 +139,8 @@ const summary = computed(() => {
   const lastErr = errValues.value.filter((v) => v !== null).at(-1) ?? null;
   const plural = (c: number, w: string) => `${c} ${w}${c === 1 ? "" : "s"}`;
   return (
-    `Requests per minute and 5xx per hour, hourly: ${reqPeak.value}, latest ${lastReq === null ? "no data" : `${round1(lastReq)} / min`}; ` +
-    `5xx ${errPeak.value}, latest ${lastErr === null ? "no data" : `${round1(lastErr)} / hour`}; ` +
+    `Requests per minute and 5xx per hour, hourly: ${reqPeak.value}, latest ${lastReq === null ? "no data" : `${formatAmount(round1(lastReq))} / min`}; ` +
+    `5xx ${errPeak.value}, latest ${lastErr === null ? "no data" : `${formatAmount(round1(lastErr))} / hour`}; ` +
     `${plural(gaps.value.length, "hour")} with no data, ${plural(quiet.value.length, "hour")} with no requests (measured zero).`
   );
 });
@@ -186,7 +200,6 @@ const ticks = computed(() =>
         :height="H"
         fill="none"
       >
-        <desc>{{ summary }}</desc>
         <line
           v-for="f in GRID"
           :key="f"
@@ -208,15 +221,16 @@ const ticks = computed(() =>
           :width="slot"
           :height="H"
         />
-        <template v-for="m in marks" :key="m.at">
-          <rect class="band" :x="m.x - 3" y="0" width="6" :height="H" />
-          <line class="mark" data-basis="reported_claim" :x1="m.x" :x2="m.x" y1="0" :y2="H">
-            <title>reported deploy {{ formatTime(m.at) }} (a claim)</title>
-          </line>
-        </template>
         <polygon v-for="(a, i) in areas" :key="`a${i}`" class="area" :points="a" />
         <polyline v-for="(run, i) in reqRuns" :key="`r${i}`" class="run req" :points="run" />
         <polyline v-for="(run, i) in errRuns" :key="`e${i}`" class="run err" :points="run" />
+        <polyline
+          v-for="d in reqDots"
+          :key="`q${d.i}`"
+          class="dot req"
+          data-dot="req"
+          :points="d.points"
+        />
         <polyline
           v-for="d in errDots"
           :key="`d${d.i}`"
@@ -243,6 +257,14 @@ const ticks = computed(() =>
         >
           <title>{{ r.title }}</title>
         </rect>
+        <template v-for="(m, mi) in marks" :key="`${m.at}-${mi}`">
+          <rect class="band" :x="m.x - 3" y="0" width="6" :height="H">
+            <title>reported deploy {{ formatTime(m.at) }} (a claim)</title>
+          </rect>
+          <line class="mark" data-basis="reported_claim" :x1="m.x" :x2="m.x" y1="0" :y2="H">
+            <title>reported deploy {{ formatTime(m.at) }} (a claim)</title>
+          </line>
+        </template>
       </svg>
       <div class="yaxis right" aria-hidden="true" data-axis="errors">
         <span v-for="t in rightTicks" :key="t.f" :style="{ top: labelTop(t.f, errScale.max) }">{{
@@ -332,7 +354,7 @@ const ticks = computed(() =>
   width: 10px;
   height: 10px;
   border-radius: 0;
-  background: var(--accent-soft);
+  background: color-mix(in srgb, var(--state-info) 18%, transparent);
   outline: 1px solid var(--state-info);
   outline-offset: -1px;
 }
@@ -446,6 +468,9 @@ svg {
   width: 1px;
   height: 1px;
   overflow: hidden;
+  margin: -1px;
+  padding: 0;
+  border: 0;
   clip-path: inset(50%);
   white-space: nowrap;
 }
@@ -477,6 +502,10 @@ svg {
 }
 .run.req {
   stroke: var(--accent);
+}
+.dot.req {
+  stroke: var(--accent);
+  stroke-width: 4;
 }
 .run.err,
 .dot.err {

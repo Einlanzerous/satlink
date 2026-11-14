@@ -101,6 +101,24 @@ describe("the combined plot", () => {
     expect(rows[1]?.text()).toContain("not recorded");
   });
 
+  test("a quiet-but-live hour is drawn above the baseline with a dot, unlike a measured zero", () => {
+    const w = mountChart(hours([{ rate: 0 }, { rate: 0.02, errors: 0 }, { rate: 3, errors: 0 }]));
+    const dots = w.findAll("[data-dot=req]");
+    expect(dots).toHaveLength(2);
+    expect(w.findAll("polyline.run.req")).toHaveLength(1);
+  });
+
+  test("the 5xx stays a gap where the requests sample is missing, even if a 5xx row exists", () => {
+    const series = hours([
+      { rate: 5, errors: 1 },
+      { rate: null, errors: 4 },
+      { rate: 5, errors: 1 },
+    ]);
+    const w = mountChart(series);
+    expect(w.findAll("polyline.run.err")).toHaveLength(2);
+    expect(w.findAll("[data-gap=true]")).toHaveLength(1);
+  });
+
   test("the legend names requests, 5xx, the gap shading, the quiet hours and the deploy", () => {
     const w = mountChart(mixed(), [new Date(T0 + 3.5 * 3_600_000).toISOString()]);
     const legend = w.get(".legend").text();
