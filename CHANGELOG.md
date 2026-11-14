@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0](https://github.com/Einlanzerous/satlink/compare/v0.3.1...v0.4.0) (2026-11-14)
+
+
+### Features
+
+* **server:** configurable bind address via HOST (SATL-46) ([#37](https://github.com/Einlanzerous/satlink/issues/37)) ([1b52cdf](https://github.com/Einlanzerous/satlink/commit/1b52cdf41b376ed0c02bb13f74e9b07c2a9834df))
+
+
+### Bug Fixes
+
+* **client:** show chart ticks in 12-hour am/pm (SATL-65) ([#36](https://github.com/Einlanzerous/satlink/issues/36)) ([5068b7c](https://github.com/Einlanzerous/satlink/commit/5068b7c4ef4356d60139a45e0c6b62e7d1648f12))
+
 ## [0.3.1](https://github.com/Einlanzerous/satlink/compare/v0.3.0...v0.3.1) (2026-11-14)
 
 
