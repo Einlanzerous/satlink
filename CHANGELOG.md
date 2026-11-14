@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0](https://github.com/Einlanzerous/satlink/compare/v0.2.0...v0.3.0) (2026-11-14)
+
+
+### Features
+
+* **client:** one collapsible storage tile with stacked bars and threshold colours (SATL-62) ([#33](https://github.com/Einlanzerous/satlink/issues/33)) ([44b2e42](https://github.com/Einlanzerous/satlink/commit/44b2e42d8f8dec5dcd245618742710e23ed4651e))
+* **client:** sidebar collapse arrow, theme in sidebar, scope and refresh in header (SATL-60) ([#31](https://github.com/Einlanzerous/satlink/issues/31)) ([677dc5c](https://github.com/Einlanzerous/satlink/commit/677dc5c47fe32646b3e79cc9855db372bf79f7f3))
+
 ## [0.2.0](https://github.com/Einlanzerous/satlink/compare/v0.1.0...v0.2.0) (2026-11-14)
 
 
