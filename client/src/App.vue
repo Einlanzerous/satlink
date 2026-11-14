@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from "vue";
+import { onMounted, onUnmounted, provide, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { appTitle } from "./app";
 import SideNav from "./components/SideNav.vue";
-import ThemeSwitch from "./components/ThemeSwitch.vue";
+import { HEADER_SLOT } from "./header-slot";
 import { useTheme } from "./theme";
 
 const PHONE = "(max-width: 900px)";
@@ -13,6 +13,10 @@ const theme = useTheme();
 const phone = window.matchMedia(PHONE);
 // A phone starts on the rail so the page content is what you see first.
 const collapsed = ref(phone.matches);
+
+// Boards teleport their scope and refresh controls into the header through this element.
+const headerSlot = ref<HTMLElement | null>(null);
+provide(HEADER_SLOT, headerSlot);
 
 // Picking a destination from the floating phone nav should reveal it.
 watch(
@@ -45,11 +49,11 @@ onUnmounted(() => {
 
 <template>
   <div class="shell">
-    <SideNav v-model:collapsed="collapsed" :title="appTitle" />
+    <SideNav v-model:collapsed="collapsed" v-model:theme="theme" :title="appTitle" />
     <main>
       <header>
         <h1>{{ route.meta.title }}</h1>
-        <ThemeSwitch v-model="theme" />
+        <div ref="headerSlot" class="header-slot"></div>
       </header>
       <RouterView />
     </main>
@@ -79,6 +83,11 @@ header {
   align-items: center;
   justify-content: space-between;
   gap: 14px;
+}
+
+.header-slot {
+  display: flex;
+  min-width: 0;
 }
 
 h1 {

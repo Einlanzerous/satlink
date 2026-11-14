@@ -1,33 +1,15 @@
 <script setup lang="ts">
 import { NAV_ITEMS } from "../nav";
+import type { ThemeChoice } from "../theme";
+import ThemeSwitch from "./ThemeSwitch.vue";
 
 const collapsed = defineModel<boolean>("collapsed", { required: true });
+const theme = defineModel<ThemeChoice>("theme", { required: true });
 defineProps<{ title: string }>();
 </script>
 
 <template>
   <nav id="primary-nav" class="sidenav" :class="{ collapsed }" aria-label="Primary">
-    <button
-      type="button"
-      class="toggle"
-      :aria-expanded="!collapsed"
-      aria-controls="primary-nav"
-      aria-label="Navigation"
-      @click="collapsed = !collapsed"
-    >
-      <svg
-        aria-hidden="true"
-        width="18"
-        height="18"
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.6"
-        stroke-linecap="round"
-      >
-        <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
-      </svg>
-    </button>
     <div class="brand">
       <div class="mark">
         <svg
@@ -65,6 +47,33 @@ defineProps<{ title: string }>();
         </RouterLink>
       </li>
     </ul>
+    <div class="foot">
+      <ThemeSwitch v-model="theme" />
+      <button
+        type="button"
+        class="toggle"
+        :aria-expanded="!collapsed"
+        aria-controls="primary-nav"
+        :aria-label="collapsed ? 'Expand navigation' : 'Collapse navigation'"
+        :title="collapsed ? 'Expand navigation' : 'Collapse navigation'"
+        :data-direction="collapsed ? 'right' : 'left'"
+        @click="collapsed = !collapsed"
+      >
+        <svg
+          aria-hidden="true"
+          width="18"
+          height="18"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path :d="collapsed ? 'M6 3l5 5-5 5' : 'M10 3L5 8l5 5'" />
+        </svg>
+      </button>
+    </div>
   </nav>
 </template>
 
@@ -72,12 +81,34 @@ defineProps<{ title: string }>();
 .sidenav {
   flex: 0 0 232px;
   width: 232px;
+  /* Pinned to the viewport so the bottom controls stay in reach on a long page. */
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  height: 100dvh;
+  overflow-y: auto;
   padding: 20px 14px;
   background: var(--surface);
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   gap: 22px;
+}
+
+.foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.collapsed .foot {
+  align-items: center;
+}
+
+/* Collapsed rail: the three theme icons stack so all of them stay usable in 64px. */
+.collapsed .foot :deep(.switch) {
+  flex-direction: column;
 }
 
 .toggle {
@@ -189,8 +220,9 @@ defineProps<{ title: string }>();
    instead of pushing the content off-screen. */
 @media (max-width: 900px) {
   .sidenav {
-    position: absolute;
+    position: fixed;
     inset: 0 auto 0 0;
+    height: 100dvh;
     z-index: 20;
   }
 

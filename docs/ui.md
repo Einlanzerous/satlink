@@ -121,3 +121,13 @@ what both boards say about a failing read.
 - **Mock.** `bun run --cwd client mock` also serves `/api/services/svc-alpha` (healthy, one gap hour, one
   reported deploy), `svc-bravo` (degraded, `insufficient_coverage`), `svc-charlie` (unprobed), `svc-echo`
   (everything unavailable) from `client/dev/seed-service.ts`; any other name is a 404.
+
+# App shell layout (SATL-60)
+
+- The sidebar's collapse control is an arrow at the bottom, right-aligned: left when expanded, right when
+  collapsed, named "Collapse navigation" / "Expand navigation" with a matching `aria-expanded`.
+- The system / light / dark switcher (monitor, sun, moon, icons only, each with an accessible name) is in the
+  sidebar above the arrow; on the collapsed rail the three icons stack. Persistence (`theme.ts`) is unchanged.
+- Scope (Prod / Dev / Both) and "updated / Refresh" are drawn by the board through `HeaderControls.vue`, which
+  teleports them into the app header (`header-slot.ts`) where the theme switcher used to be. The theme switcher
+  carried no reading, so nothing the header showed was lost. Without a shell a board draws them in place.

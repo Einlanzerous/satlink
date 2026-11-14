@@ -5,6 +5,7 @@ import { OVERVIEW_ENVS, type OverviewEnv, type ServiceEnvBlock } from "@satlink/
 import { getService, type ApiResult } from "../api/client";
 import Card from "../components/Card.vue";
 import AccessDenied from "../components/AccessDenied.vue";
+import HeaderControls from "../components/HeaderControls.vue";
 import EnvToggle from "../components/EnvToggle.vue";
 import ReadingView from "../components/ReadingView.vue";
 import StatusChip from "../components/StatusChip.vue";
@@ -62,11 +63,11 @@ const unknown = computed(() => error.value === "not_found" && data.value === nul
       <span v-if="data !== null" aria-current="page">{{ data.name }}</span>
     </nav>
 
-    <div class="toolbar">
+    <HeaderControls>
       <EnvToggle v-model="env" />
       <span v-if="updatedAt !== null" class="updated">updated {{ formatClock(updatedAt) }}</span>
       <button type="button" class="refresh" @click="refresh">Refresh</button>
-    </div>
+    </HeaderControls>
 
     <div class="live" role="status">
       <p v-if="data !== null && failure !== null" class="stale-note">
@@ -160,13 +161,6 @@ const unknown = computed(() => error.value === "not_found" && data.value === nul
 .crumbs a,
 .state a {
   color: var(--accent);
-}
-
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 14px;
 }
 
 .updated {
