@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.2.0](https://github.com/Einlanzerous/satlink/compare/v0.1.0...v0.2.0) (2026-11-14)
+
+
+### Features
+
+* **access:** verify the Cloudflare Access assertion at the origin and retire the bearer gate (SATL-56) ([#29](https://github.com/Einlanzerous/satlink/issues/29)) ([9a1ba7e](https://github.com/Einlanzerous/satlink/commit/9a1ba7ec71cdbdecba3c9db4d91a7134ea1b52fc))
+* **docker:** read container state from a host exporter's file (SATL-57) ([#30](https://github.com/Einlanzerous/satlink/issues/30)) ([66ee48f](https://github.com/Einlanzerous/satlink/commit/66ee48fb07899faef5157ef771dde889f5ad33fb))
+* **practices:** cut the Dispatch column (SATL-52) ([#25](https://github.com/Einlanzerous/satlink/issues/25)) ([fcdf9d6](https://github.com/Einlanzerous/satlink/commit/fcdf9d6fdb824e880a819dfdcd81afb1e85bcb23))
+* **practices:** define the Plan doctrine practice (SATL-53) ([#26](https://github.com/Einlanzerous/satlink/issues/26)) ([572955b](https://github.com/Einlanzerous/satlink/commit/572955b01ae662c8d1103ae231195fcfee2b2239))
+* **practices:** stale-config rules for the PR reviewer caller (SATL-54) ([#27](https://github.com/Einlanzerous/satlink/issues/27)) ([7b2f37d](https://github.com/Einlanzerous/satlink/commit/7b2f37d201a34fced521030787b68c8bd763d6e7))
+* **server:** serve the built client from the Satlink process (SATL-55) ([#28](https://github.com/Einlanzerous/satlink/issues/28)) ([8717d62](https://github.com/Einlanzerous/satlink/commit/8717d62be950aa13fb0735f622fc4c7c458a89c5))
+
+
+### Bug Fixes
+
+* **image:** harden the image workflow guards (SATL-50 follow-up) ([#23](https://github.com/Einlanzerous/satlink/issues/23)) ([201e23d](https://github.com/Einlanzerous/satlink/commit/201e23d23f7efb8d71f2432be237988631df844b))
+
 ## 0.1.0 (2026-11-12)
 
 
