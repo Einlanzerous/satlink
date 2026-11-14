@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AvailabilityWindow, ServiceEnvBlock } from "@satlink/shared";
-import { formatDuration } from "../../lib/format";
+import { formatDuration, scaleLatency } from "../../lib/format";
 import { formatErrorPercent, RESTARTS_SCOPE_TEXT } from "../../lib/service";
 import AvailabilityFigure from "./AvailabilityFigure.vue";
 import KpiTile from "../KpiTile.vue";
@@ -34,8 +34,8 @@ const WINDOWS: Array<{ key: AvailabilityWindow; label: string }> = [
       <ReadingView :reading="block.traffic.p95">
         <template #value="{ value }">
           <span class="figure"
-            ><span class="big">{{ Math.round(value.ms) }}</span
-            ><span class="unit">ms</span></span
+            ><span class="big">{{ scaleLatency(value.ms).value }}</span
+            ><span class="unit">{{ scaleLatency(value.ms).unit }}</span></span
           >
           <span class="note">worst of last {{ value.windowMinutes }} min</span>
         </template>

@@ -7,18 +7,15 @@ import type {
   OverviewEnv,
   ServiceEnvBlock,
   ServiceResponse,
-  TrafficPoint,
 } from "@satlink/shared";
 import { syntheticService } from "../dev/seed-service";
 import { isService } from "../src/api/service-shape";
 import ComparisonCard from "../src/components/service/ComparisonCard.vue";
 import PeopleCard from "../src/components/service/PeopleCard.vue";
 import ServiceKpis from "../src/components/service/ServiceKpis.vue";
-import TrafficChart from "../src/components/service/TrafficChart.vue";
 import { describeAvailability, formatAvailability, formatCoverage } from "../src/lib/service";
 import { createAppRouter } from "../src/router";
 import ServiceBoard from "../src/views/ServiceBoard.vue";
-import chartSource from "../src/components/service/TrafficChart.vue?raw";
 
 const NOW = new Date("2026-11-10T12:30:00.000Z");
 const iso = NOW.toISOString();
@@ -184,64 +181,6 @@ describe("the other tiles", () => {
     expect(alpha.text()).toContain("since the container was last recreated");
     expect(alpha.text()).toContain("0.04");
     expect(alpha.text()).toContain("2 of 5120 requests");
-  });
-});
-
-describe("the traffic chart", () => {
-  const T0 = Date.parse("2026-11-10T06:00:00.000Z");
-  const series = (): TrafficPoint[] =>
-    Array.from({ length: 6 }, (_, i): TrafficPoint => {
-      const hour = new Date(T0 + i * 3_600_000).toISOString();
-      const none = { kind: "unavailable", reason: "no_samples" } as const;
-      if (i === 2) return { hour, p95: none, requestRate: none, errors5xx: none };
-      return {
-        hour,
-        p95: { kind: "value", ms: 100 + i, minutes: 60 },
-        requestRate: { kind: "value", perMinute: 10 + i, minutes: 60 },
-        errors5xx: { kind: "value", count: i === 3 ? 0 : i },
-      };
-    });
-
-  test("a gap hour is a shaded gap in every panel: the line breaks, no bar, never a zero", () => {
-    const w = mount(TrafficChart, { props: { series: series(), reportedDeploys: [] } });
-    for (const metric of ["requestRate", "p95", "errors5xx"]) {
-      const panel = w.get(`[data-panel="${metric}"]`);
-      expect(panel.findAll("[data-gap=true]").map((g) => g.attributes("data-hour"))).toEqual([
-        new Date(T0 + 2 * 3_600_000).toISOString(),
-      ]);
-    }
-    const runs = w.get('[data-panel="requestRate"]').findAll("polyline");
-    expect(runs).toHaveLength(2);
-    // Slot 2 is centred at x = 200 of 480: no run has a point there, and none is at the baseline.
-    for (const run of runs) {
-      const points = (run.attributes("points") ?? "")
-        .split(" ")
-        .map((p) => p.split(",").map(Number));
-      expect(points.map(([x]) => x)).not.toContain(200);
-      expect(points.every(([, y]) => (y ?? 0) < 70)).toBe(true);
-    }
-    const bars = w.get('[data-panel="errors5xx"]').findAll("rect.bar");
-    expect(bars).toHaveLength(5);
-    // A measured 0 keeps a hairline: it is different from the gap, which has no bar at all.
-    expect(bars.find((b) => b.attributes("data-count") === "0")?.attributes("height")).toBe("1");
-  });
-
-  test("a deploy marker is labelled as the reporter's claim, never as a deployment", () => {
-    const at = new Date(T0 + 2.5 * 3_600_000).toISOString();
-    const w = mount(TrafficChart, { props: { series: series(), reportedDeploys: [at] } });
-    const marks = w.findAll("line.mark");
-    expect(marks).toHaveLength(3);
-    expect(marks[0]?.attributes("data-basis")).toBe("reported_claim");
-    expect(marks[0]?.attributes("x1")).toBe(String((2.5 / 6) * 480));
-    expect(w.text()).toContain("reported deploy (the reporter's claim, not observed;");
-    expect(w.html()).not.toMatch(/\bdeployed\b/i);
-  });
-
-  test("a deploy outside the 24 h is not drawn", () => {
-    const w = mount(TrafficChart, {
-      props: { series: series(), reportedDeploys: [new Date(T0 - 1).toISOString()] },
-    });
-    expect(w.findAll("line.mark")).toHaveLength(0);
   });
 });
 
@@ -440,54 +379,6 @@ describe("the board", () => {
 });
 
 describe("review fixes", () => {
-  const T0 = Date.parse("2026-11-10T06:00:00.000Z");
-  const hours = (counts: Array<number | null>): TrafficPoint[] =>
-    counts.map((count, i): TrafficPoint => {
-      const hour = new Date(T0 + i * 3_600_000).toISOString();
-      const none = { kind: "unavailable", reason: "no_samples" } as const;
-      return count === null
-        ? { hour, p95: none, requestRate: none, errors5xx: none }
-        : {
-            hour,
-            p95: { kind: "value", ms: 50, minutes: 60 },
-            requestRate: { kind: "value", perMinute: 5, minutes: 60 },
-            errors5xx: { kind: "value", count },
-          };
-    });
-
-  test("a count of 1 beside a peak of 1000 still draws a visible bar", () => {
-    const w = mount(TrafficChart, { props: { series: hours([1, 1000, 0]), reportedDeploys: [] } });
-    const bars = w.get('[data-panel="errors5xx"]').findAll("rect.bar");
-    const h = (c: string) =>
-      Number(bars.find((b) => b.attributes("data-count") === c)?.attributes("height"));
-    expect(h("1")).toBeGreaterThanOrEqual(2);
-    expect(h("0")).toBe(1);
-  });
-
-  test("each chart has a text alternative: peak, latest, gap hours, and a table", () => {
-    const w = mount(TrafficChart, {
-      props: { series: hours([3, null, 9, 4]), reportedDeploys: [] },
-    });
-    const svg = w.get('[data-panel="errors5xx"] svg');
-    expect(svg.attributes("aria-label")).toBe(
-      "5xx responses, hourly: peak 9 / hour, latest 4 / hour, 1 hour with no data.",
-    );
-    expect(svg.find("desc").text()).toContain("peak 9");
-    const rows = w.get('[data-panel="errors5xx"]').findAll("table tr");
-    expect(rows).toHaveLength(4);
-    expect(rows[1]?.text()).toContain("no data");
-  });
-
-  test("gap bands carry a dashed edge in the stylesheet, not only a fill", () => {
-    expect(chartSource).toMatch(/\.gap \{[^}]*stroke: var\(--text-faint\);[^}]*stroke-dasharray/);
-  });
-
-  test("the deploy legend says the mark is for the whole service", () => {
-    const at = new Date(T0 + 1_800_000).toISOString();
-    const w = mount(TrafficChart, { props: { series: hours([1, 2]), reportedDeploys: [at] } });
-    expect(w.text()).toContain("whole service, not per environment");
-  });
-
   test("an invalid name says so; an unknown valid name says the server has none", async () => {
     fetchMock.mockResolvedValue(json(404, {}));
     const bad = await boardAt("/services/a%2Fb");

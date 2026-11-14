@@ -1,0 +1,214 @@
+import { describe, expect, test } from "vitest";
+import { mount } from "@vue/test-utils";
+import type { TrafficPoint } from "@satlink/shared";
+import TrafficChart from "../src/components/service/TrafficChart.vue";
+import chartSource from "../src/components/service/TrafficChart.vue?raw";
+
+const T0 = Date.parse("2026-11-10T06:00:00.000Z");
+const iso = (i: number) => new Date(T0 + i * 3_600_000).toISOString();
+const none = { kind: "unavailable", reason: "no_samples" } as const;
+
+type Hour = { rate: number | null; errors?: number | null };
+// What the collector writes: 5xx and p95 rows exist only for a minute that had a request.
+const hours = (spec: Hour[]): TrafficPoint[] =>
+  spec.map(({ rate, errors }, i): TrafficPoint => ({
+    hour: iso(i),
+    p95: rate === null || rate === 0 ? none : { kind: "value", ms: 80, minutes: 60 },
+    requestRate: rate === null ? none : { kind: "value", perMinute: rate, minutes: 60 },
+    errors5xx: errors === undefined || errors === null ? none : { kind: "value", count: errors },
+  }));
+
+const mountChart = (series: TrafficPoint[], reportedDeploys: string[] = []) =>
+  mount(TrafficChart, { props: { series, reportedDeploys } });
+
+const pointsOf = (el: { attributes: (k: string) => string | undefined }) =>
+  (el.attributes("points") ?? "")
+    .split(" ")
+    .map((p) => p.split(",").map(Number) as [number, number]);
+
+// 6 hours: busy, measured quiet (requests 0, no 5xx row), a real gap, busy with 5xx, busy, busy.
+const mixed = () =>
+  hours([
+    { rate: 10, errors: 0 },
+    { rate: 0 },
+    { rate: null },
+    { rate: 12, errors: 3 },
+    { rate: 14, errors: 0 },
+    { rate: 11, errors: 1 },
+  ]);
+
+describe("the combined plot", () => {
+  test("one plot: a requests line over an area and a 5xx line, no p95 panel, no bars", () => {
+    const w = mountChart(mixed());
+    expect(w.findAll("svg")).toHaveLength(1);
+    expect(w.findAll("polyline.run.req").length).toBeGreaterThan(0);
+    expect(w.findAll("polyline.run.err").length).toBeGreaterThan(0);
+    expect(w.findAll("polygon.area").length).toBe(w.findAll("polyline.run.req").length);
+    expect(w.find("rect.bar").exists()).toBe(false);
+    expect(w.find('[data-panel="p95"]').exists()).toBe(false);
+    expect(w.get("svg").attributes("height")).toBe("180");
+  });
+
+  test("5xx has its own labelled scale: a right axis in / hour next to the requests axis in / min", () => {
+    const w = mountChart(mixed());
+    const text = w.text();
+    expect(w.get(".axis-title.left").text()).toBe("requests / min");
+    expect(w.get(".axis-title.right").text()).toBe("5xx / hour");
+    expect(text).toContain("(right axis, its own scale)");
+    // 5xx peaks at 3, requests at 14: each axis is its own round number, not a shared one.
+    const left = w.findAll('[data-axis="requests"] span').map((s) => s.text());
+    const right = w.findAll('[data-axis="errors"] span').map((s) => s.text());
+    expect(left).toEqual(["0", "10", "20"]);
+    expect(right).toEqual(["0", "2", "4"]);
+    expect(w.get('[data-peak="requests"]').text()).toBe("peak 14 / min");
+    expect(w.get('[data-peak="errors"]').text()).toBe("5xx peak 3 / hour");
+  });
+
+  test("a no-data hour is a shaded gap and breaks both lines; it is never a zero", () => {
+    const w = mountChart(mixed());
+    const gaps = w.findAll("[data-gap=true]");
+    expect(gaps.map((g) => g.attributes("data-hour"))).toEqual([iso(2)]);
+    // Slot 2 of 6 is centred at x = 250 of 600.
+    for (const sel of ["polyline.run.req", "polyline.run.err"]) {
+      const runs = w.findAll(sel);
+      expect(runs).toHaveLength(2);
+      for (const r of runs) expect(pointsOf(r).map(([x]) => x)).not.toContain(250);
+    }
+  });
+
+  test("a measured-zero hour is a point on the baseline in both lines, not a gap and not a break", () => {
+    const w = mountChart(mixed());
+    // Slot 1 is centred at x = 150, on the baseline y = 178.
+    for (const sel of ["polyline.run.req", "polyline.run.err"]) {
+      const first = pointsOf(w.findAll(sel)[0]!);
+      expect(first).toContainEqual([150, 178]);
+    }
+    // Only the hour with no requests sample is hatched.
+    expect(w.findAll("[data-gap=true]")).toHaveLength(1);
+  });
+
+  test("an hour with requests but no 5xx row is not drawn as zero (the line breaks) nor hatched", () => {
+    const series = hours([
+      { rate: 5, errors: 1 },
+      { rate: 5, errors: null },
+      { rate: 5, errors: 2 },
+    ]);
+    const w = mountChart(series);
+    expect(w.findAll("[data-gap=true]")).toHaveLength(0);
+    const runs = w.findAll("polyline.run.err");
+    expect(runs).toHaveLength(2);
+    const rows = w.findAll("table tbody tr");
+    expect(rows[1]?.text()).toContain("not recorded");
+  });
+
+  test("the legend names requests, 5xx, the gap shading, the quiet hours and the deploy", () => {
+    const w = mountChart(mixed(), [new Date(T0 + 3.5 * 3_600_000).toISOString()]);
+    const legend = w.get(".legend").text();
+    expect(legend).toContain("requests / min");
+    expect(legend).toContain("5xx / hour");
+    expect(legend).toContain("shaded: no data for the hour");
+    expect(legend).toContain("no requests (measured 0");
+    expect(legend).toContain("reported deploy (the reporter's claim, not observed;");
+    expect(legend).toContain("whole service, not per environment");
+  });
+
+  test("a deploy is a band and a line, labelled as a claim, never a deployment", () => {
+    const at = new Date(T0 + 2.5 * 3_600_000).toISOString();
+    const w = mountChart(mixed(), [at]);
+    const mark = w.get("line.mark");
+    expect(mark.attributes("data-basis")).toBe("reported_claim");
+    expect(mark.attributes("x1")).toBe(String((2.5 / 6) * 600));
+    expect(w.findAll("rect.band")).toHaveLength(1);
+    expect(w.html()).not.toMatch(/\bdeployed\b/i);
+  });
+
+  test("a deploy outside the 24 h is not drawn and not in the legend", () => {
+    const w = mountChart(mixed(), [new Date(T0 - 1).toISOString()]);
+    expect(w.findAll("line.mark")).toHaveLength(0);
+    expect(w.findAll("rect.band")).toHaveLength(0);
+    expect(w.get(".legend").text()).not.toContain("reported deploy");
+  });
+
+  test("x ticks fall every sixth hour and end in now", () => {
+    const w = mountChart(hours(Array.from({ length: 24 }, () => ({ rate: 1, errors: 0 }))));
+    const spans = w.findAll(".xaxis span");
+    expect(spans).toHaveLength(5);
+    expect(spans.at(-1)?.text()).toBe("now");
+    expect(spans.slice(0, 4).map((s) => s.attributes("style"))).toEqual([
+      "left: 0%;",
+      "left: 25%;",
+      "left: 50%;",
+      "left: 75%;",
+    ]);
+  });
+
+  test("a lone huge hour is clipped, marked and still reported as the peak", () => {
+    const series = hours([
+      { rate: 5, errors: 0 },
+      { rate: 6, errors: 0 },
+      { rate: 5000, errors: 0 },
+      { rate: 7, errors: 0 },
+    ]);
+    const w = mountChart(series);
+    expect(w.findAll('[data-clipped="req"]')).toHaveLength(1);
+    expect(w.get('[data-peak="requests"]').text()).toBe("peak 5k / min");
+    // The axis follows the other hours (about 8), not the outlier.
+    expect(w.findAll('[data-axis="requests"] span').map((s) => s.text())).toEqual(["0", "4", "8"]);
+  });
+
+  test("no 5xx outlier mark when the spike is the only error hour", () => {
+    const series = hours([
+      { rate: 5, errors: 0 },
+      { rate: 6, errors: 40 },
+      { rate: 5, errors: 0 },
+    ]);
+    const w = mountChart(series);
+    expect(w.findAll('[data-clipped="err"]')).toHaveLength(0);
+  });
+});
+
+describe("the text alternative", () => {
+  test("the visually-hidden style is on a wrapper, never on the table (its caption leaked)", () => {
+    const w = mountChart(mixed());
+    const table = w.get("table");
+    expect(table.classes()).not.toContain("sr-only");
+    const wrapper = table.element.parentElement;
+    expect(wrapper?.classList.contains("sr-only")).toBe(true);
+    expect(wrapper?.tagName).toBe("DIV");
+    // The caption and every row sit inside the wrapper.
+    expect(wrapper?.contains(table.get("caption").element)).toBe(true);
+    // And the stylesheet really hides that class.
+    expect(chartSource).toMatch(/\.sr-only \{[^}]*clip-path: inset\(50%\)/);
+  });
+
+  test("the svg and the table say peak, latest, gaps and quiet hours in words", () => {
+    const w = mountChart(mixed());
+    expect(w.get("svg").attributes("aria-label")).toBe(
+      "Requests per minute and 5xx per hour, hourly: peak 14 / min, latest 11 / min; " +
+        "5xx peak 3 / hour, latest 1 / hour; 1 hour with no data, 1 hour with no requests (measured zero).",
+    );
+    const rows = w.findAll("table tbody tr");
+    expect(rows).toHaveLength(6);
+    expect(rows[1]?.text()).toContain("no requests");
+    expect(rows[1]?.text()).toContain("0 / hour (no requests)");
+    expect(rows[2]?.text()).toContain("no data");
+  });
+
+  test("each hour has a tooltip that tells a measured zero from no data", () => {
+    const w = mountChart(mixed());
+    const titles = w.findAll("rect.hover title").map((t) => t.text());
+    expect(titles[1]).toContain("no requests");
+    expect(titles[2]).toContain("requests no data");
+  });
+
+  test("gap bands carry a dashed edge in the stylesheet, not only a fill", () => {
+    expect(chartSource).toMatch(/\.gap \{[^}]*stroke: var\(--text-faint\);[^}]*stroke-dasharray/);
+  });
+
+  test("an all-gap series draws no line, no dot and no zero", () => {
+    const w = mountChart(hours([{ rate: null }, { rate: null }]));
+    expect(w.findAll("polyline")).toHaveLength(0);
+    expect(w.findAll("[data-gap=true]")).toHaveLength(2);
+    expect(w.get('[data-peak="requests"]').text()).toBe("no data");
+  });
+});

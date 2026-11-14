@@ -72,7 +72,28 @@ export const DELIVERY_STATE_TEXT: Record<DeliveryState, string> = {
   not_probed: "Not probed",
 };
 
-export type HourMetric = "requestRate" | "p95" | "errors5xx";
+/**
+ * What the chart knows about 5xx for one hour. 5xx is a subset of requests and the collector writes a
+ * 5xx row only for a minute that had a request, so:
+ * - `count`: a 5xx row exists;
+ * - `none_no_requests`: requests were measured and were all zero, so there were provably no 5xx
+ *   (a measured zero, drawn on the baseline);
+ * - `not_recorded`: requests were measured and non-zero but no 5xx row came back, which proves
+ *   nothing: the line breaks, it is never a zero;
+ * - `no_data`: no requests sample for the hour, so nothing is known.
+ */
+export type HourErrors =
+  | { kind: "count"; count: number }
+  | { kind: "none_no_requests" }
+  | { kind: "not_recorded" }
+  | { kind: "no_data" };
+
+export interface HourTraffic {
+  hour: string;
+  /** Mean requests per minute, or null when the hour has no requests sample (a gap, never 0). */
+  requests: number | null;
+  errors: HourErrors;
+}
 
 function pointNumber<T>(p: PointReading<T>, pick: (v: T) => number): number | null {
   switch (p.kind) {
@@ -85,20 +106,36 @@ function pointNumber<T>(p: PointReading<T>, pick: (v: T) => number): number | nu
   }
 }
 
-/** One number per hour, or null for an hour with no sample: a gap is never 0. */
-export function hourlyValues(series: TrafficPoint[], metric: HourMetric): Array<number | null> {
-  return series.map((p) => {
-    switch (metric) {
-      case "requestRate":
-        return pointNumber(p.requestRate, (v) => v.perMinute);
-      case "p95":
-        return pointNumber(p.p95, (v) => v.ms);
-      case "errors5xx":
-        return pointNumber(p.errors5xx, (v) => v.count);
-      default:
-        return assertNever(metric);
-    }
+/** The chart's reading of each hour. A gap is only an hour with no requests sample at all. */
+export function hourlyTraffic(series: TrafficPoint[]): HourTraffic[] {
+  return series.map((p): HourTraffic => {
+    const requests = pointNumber(p.requestRate, (v) => v.perMinute);
+    const count = pointNumber(p.errors5xx, (v) => v.count);
+    const errors: HourErrors =
+      count !== null
+        ? { kind: "count", count }
+        : requests === null
+          ? { kind: "no_data" }
+          : requests === 0
+            ? { kind: "none_no_requests" }
+            : { kind: "not_recorded" };
+    return { hour: p.hour, requests, errors };
   });
+}
+
+/** The number to plot for an hour's 5xx, or null where the line must break. */
+export function errorsValue(e: HourErrors): number | null {
+  switch (e.kind) {
+    case "count":
+      return e.count;
+    case "none_no_requests":
+      return 0;
+    case "not_recorded":
+    case "no_data":
+      return null;
+    default:
+      return assertNever(e);
+  }
 }
 
 /**

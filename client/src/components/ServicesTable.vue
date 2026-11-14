@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { EnvBlock, OverviewEnv, ServiceRow } from "@satlink/shared";
-import { formatDuration } from "../lib/format";
+import { formatDuration, scaleLatency } from "../lib/format";
 import Card from "./Card.vue";
 import DayCells from "./DayCells.vue";
 import ReadingView from "./ReadingView.vue";
@@ -109,7 +109,9 @@ function uptime(startedAt: string): string {
             <td>
               <ReadingView :reading="block.p95">
                 <template #value="{ value }">
-                  <span class="mono">{{ Math.round(value.ms) }} ms</span>
+                  <span class="mono"
+                    >{{ scaleLatency(value.ms).value }} {{ scaleLatency(value.ms).unit }}</span
+                  >
                   <span class="muted">worst of last {{ value.windowMinutes }} min</span>
                 </template>
               </ReadingView>
