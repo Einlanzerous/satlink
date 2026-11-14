@@ -117,8 +117,10 @@ async function main(): Promise<void> {
 
   const refusalLog = setInterval(access.flushRefusals, REFUSAL_LOG_INTERVAL_MS);
   scheduler.start();
-  const server = Bun.serve({ port: env.PORT, fetch: app.fetch });
-  log(`listening on :${server.port}, version ${identity.version}`);
+  const server = Bun.serve({ hostname: env.HOST, port: env.PORT, fetch: app.fetch });
+  log(
+    `listening on ${env.HOST.includes(":") ? `[${env.HOST}]` : env.HOST}:${server.port}, version ${identity.version}`,
+  );
 
   const shutdown = async () => {
     // Stop the watchdog first: closing the pool makes the next ping fail, and an

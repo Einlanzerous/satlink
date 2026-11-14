@@ -60,6 +60,46 @@ describe("parseEnv", () => {
   });
 });
 
+describe("HOST (SATL-46)", () => {
+  const parse = (HOST?: string) => parseEnv({ ...ACCESS_ENV, DATABASE_URL: URL, HOST });
+
+  test("unset is 0.0.0.0, so a deployment is unchanged", () => {
+    expect(parse().HOST).toBe("0.0.0.0");
+  });
+
+  test.each(["", "  "])("blank %p is the default", (blank) => {
+    expect(parse(blank).HOST).toBe("0.0.0.0");
+  });
+
+  test.each([
+    ["127.0.0.1", "127.0.0.1"],
+    ["0.0.0.0", "0.0.0.0"],
+    ["::1", "::1"],
+    ["[::1]", "::1"],
+    ["::", "::"],
+    ["localhost", "localhost"],
+    [" Satlink.Internal ", "satlink.internal"],
+  ])("%p is accepted as %p", (raw, bound) => {
+    expect(parse(raw).HOST).toBe(bound);
+  });
+
+  test.each([
+    "http://127.0.0.1",
+    "127.0.0.1:4015",
+    "999.1.1.1",
+    "10.0.1",
+    "[127.0.0.1]",
+    "[::1",
+    "a b",
+    "host/path",
+    "*",
+    "a,b",
+    "-bad.example",
+  ])("%p fails boot rather than falling back", (raw) => {
+    expect(() => parse(raw)).toThrow(/HOST: must be an IPv4 or IPv6 address or a bare hostname/);
+  });
+});
+
 describe("PRACTICES_GITHUB_TOKEN (SATL-35)", () => {
   test("unset and blank are both unset, so the scan reports unavailable", () => {
     expect(parseEnv({ ...ACCESS_ENV, DATABASE_URL: URL }).PRACTICES_GITHUB_TOKEN).toBeUndefined();
