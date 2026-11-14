@@ -32,6 +32,35 @@ export function formatTime(iso: string, now: Date = new Date()): string {
     : `${d.getDate()} ${d.toLocaleString("en-GB", { month: "short" })} ${clock}`;
 }
 
+/** The 12-hour hour of a local `Date` with its suffix: 0 is "12", 12 is "12", never "0". */
+const twelve = (d: Date): { hour: number; ampm: "a" | "p" } => ({
+  hour: d.getHours() % 12 || 12,
+  ampm: d.getHours() < 12 ? "a" : "p",
+});
+
+/**
+ * A chart x tick in local time, as short as it can be: "2a", "12p", and "2:30a" only when the zone
+ * puts the hour off a whole hour. 12-hour on purpose (SATL-65): the owner reads am/pm, and two
+ * characters fit a 360 px plot where "02:00" collided.
+ */
+export function formatTick(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const { hour, ampm } = twelve(d);
+  return d.getMinutes() === 0 ? `${hour}${ampm}` : `${hour}:${pad(d.getMinutes())}${ampm}`;
+}
+
+/** `formatTime` in 12-hour form for the chart's tooltips and text alternative: "2:03 pm" or "9 Nov 2:03 pm". */
+export function formatTime12(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "an unknown time";
+  const { hour, ampm } = twelve(d);
+  const clock = `${hour}:${pad(d.getMinutes())} ${ampm}m`;
+  return d.toDateString() === now.toDateString()
+    ? clock
+    : `${d.getDate()} ${d.toLocaleString("en-GB", { month: "short" })} ${clock}`;
+}
+
 export function formatClock(date: Date): string {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }

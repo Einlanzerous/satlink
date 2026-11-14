@@ -167,14 +167,23 @@ describe("the combined plot", () => {
     const spans = w.findAll(".xaxis span");
     expect(spans).toHaveLength(5);
     expect(spans.at(-1)?.text()).toBe("now");
-    // Whole hours read as "02h", so the labels fit a 360 px plot without colliding.
-    expect(spans.slice(0, 4).every((s) => /^\d\d(h|:\d\d)$/.test(s.text()))).toBe(true);
+    // 12-hour "2a" / "12p" (SATL-65): short enough for a 360 px plot, never 24-hour "02h" or "14:00".
+    expect(spans.slice(0, 4).every((s) => /^(1[0-2]|[1-9])(:\d\d)?[ap]$/.test(s.text()))).toBe(
+      true,
+    );
     expect(spans.slice(0, 4).map((s) => s.attributes("style"))).toEqual([
       "left: 0%;",
       "left: 25%;",
       "left: 50%;",
       "left: 75%;",
     ]);
+  });
+
+  test("tooltips and the text table are 12-hour too", () => {
+    const w = mountChart(hours([{ rate: 1, errors: 0 }]));
+    const re = /\d{1,2}:\d\d [ap]m/;
+    expect(w.get("rect.hover title").text()).toMatch(re);
+    expect(w.get("[data-sr-only] tbody th").text()).toMatch(re);
   });
 
   test("a lone huge hour is clipped, marked and still reported as the peak", () => {
