@@ -133,3 +133,25 @@ what both boards say about a failing read.
   carried no reading, so nothing the header showed was lost. Without a shell a board draws them in place.
 - The Practices filter pills are a board control, not a scope: they stay in the board and only `updated` /
   `Refresh` move to the header.
+
+# Storage tile (SATL-62)
+
+The Overview's box card draws one `StorageTile` instead of a tile per mount (`components/StorageTile.vue`, pure
+rules in `lib/storage.ts`, thresholds and `storageTone` in `shared/src/host.ts`).
+
+- **Collapsed:** free and capacity over the readable drives, one stacked bar (a segment per counted drive,
+  sized by capacity, filled by used), and the drive highest on the scale ("Highest on the scale: /x, 5.0% free
+  (Critical)"). Free percent is floored to one decimal.
+- **Colour:** a drive with 15% or less free is yellow (`STORAGE_YELLOW_FREE_FRACTION`), 7% or less red
+  (`STORAGE_RED_FREE_FRACTION`), both inclusive. The card takes the worst counted drive's tone (an edge and the
+  word "Low" / "Critical": never colour alone). The highest drive is red over yellow over ok, then the least free.
+- **Expanded:** a button with `aria-expanded` and `aria-controls` opens the per-drive list: path, used, total,
+  free, percent, the same tone, the forecast. An `unavailable`, `not_wired` or `unprobed` drive is drawn by
+  `ReadingView` as itself, with no bar and no number.
+- **Totals are over readable drives only**, and "N of M drives readable" is said whenever any configured path is
+  not. With none readable there is no total and no colour. A `value` whose numbers contradict itself is not read.
+- **One filesystem, counted once:** by `deviceId` (`st_dev`, `docs/api.md`). The first path in configured order is
+  counted, the others say "Same filesystem as ...". A drive with no device id is never merged; when more than
+  one counted drive has none, the tile says a shared filesystem among them would be counted twice.
+- **Mock:** `GET /__storage/<default|levels|many>` on the mock (`client/dev/seed.ts`, invented names): `many` is a
+  dozen paths with one yellow, one red, one unavailable, one not wired and one duplicate.

@@ -40,6 +40,7 @@ describe("disk", () => {
   test("subject carries the mount, one pair of samples per read", async () => {
     const c = createDiskCollector("/mnt/ssd_storage", {
       statfs: async () => ({ bsize: 4096, blocks: 1000, bfree: 250 }),
+      deviceOf: async () => 2049,
       now,
     });
     expect(c.name).toBe("host-disk:/mnt/ssd_storage");
@@ -52,8 +53,25 @@ describe("disk", () => {
           ts: NOW,
           value: 1000 * 4096,
         },
+        { subject: "host:/mnt/ssd_storage", metric: "disk_device_id", ts: NOW, value: 2049 },
       ],
     });
+  });
+  test("an unreadable or zero device id is left out; the reading still stands", async () => {
+    const base = { statfs: async () => ({ bsize: 4096, blocks: 1000, bfree: 250 }), now };
+    const metrics = async (deviceOf: () => Promise<number>) => {
+      const r = await createDiskCollector("/d", { ...base, deviceOf }).collect(ctx);
+      if (!("samples" in r)) throw new Error("expected samples");
+      return r.samples.map((x) => x.metric);
+    };
+    const two = ["disk_used_bytes", "disk_total_bytes"];
+    expect(
+      await metrics(async () => {
+        throw errno("EACCES");
+      }),
+    ).toEqual(two);
+    expect(await metrics(async () => 0)).toEqual(two);
+    expect(await metrics(async () => NaN)).toEqual(two);
   });
   test("a missing mount is unavailable with the reason and writes nothing", async () => {
     const c = createDiskCollector("/nope", {

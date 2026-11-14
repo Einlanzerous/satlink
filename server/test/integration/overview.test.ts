@@ -118,6 +118,7 @@ async function seed(): Promise<void> {
     s("host:/", "disk_used_bytes", fresh, 5),
     s("host:/", "disk_total_bytes", fresh, 10),
     s("host:/data", "disk_total_bytes", fresh, 1000),
+    s("host:/data", "disk_device_id", fresh, 2049),
   ];
   // /data grows 10 per day over the 30 UTC days the store keeps raw, rolled up hourly
   for (let d = 0; d < 30; d++) {
@@ -327,6 +328,7 @@ describe("known answers over seeded samples", () => {
       usedBytes: 400,
       totalBytes: 1000,
       usedFraction: 0.4,
+      deviceId: 2049,
     });
     // 30 days of +10/day ending at 400 of 1000: 60 days to full
     expect(data.value.forecast.kind).toBe("days_to_full");

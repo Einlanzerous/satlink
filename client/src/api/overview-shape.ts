@@ -70,6 +70,7 @@ const disk = (d: unknown): boolean =>
       rec(v) &&
       mem(v) &&
       num(v.usedFraction) &&
+      (v.deviceId === null || num(v.deviceId)) &&
       rec(v.forecast) &&
       FORECASTS.includes(v.forecast.kind as string),
   );

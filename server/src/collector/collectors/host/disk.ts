@@ -1,4 +1,4 @@
-import { statfs } from "node:fs/promises";
+import { stat as fsStat, statfs } from "node:fs/promises";
 import { HOST_METRIC } from "@satlink/shared";
 import { clock } from "../../../store/types.js";
 import type { Collector } from "../../types.js";
@@ -10,6 +10,8 @@ export interface FsStats {
   bfree: number;
 }
 export type StatFs = (path: string) => Promise<FsStats>;
+/** The device id of a path (`st_dev`); tests inject one. */
+export type DeviceOf = (path: string) => Promise<number>;
 
 export type DiskParse = { used: number; total: number } | { unreadable: string };
 
@@ -31,6 +33,7 @@ export function parseFsStats(s: FsStats): DiskParse {
 
 export interface DiskDeps {
   statfs?: StatFs;
+  deviceOf?: DeviceOf;
   now?: () => Date;
 }
 
@@ -45,6 +48,7 @@ export interface DiskDeps {
  */
 export function createDiskCollector(mount: string, deps: DiskDeps = {}): Collector {
   const stat = deps.statfs ?? (statfs as StatFs);
+  const deviceOf = deps.deviceOf ?? (async (p: string) => (await fsStat(p)).dev);
   const now = deps.now ?? clock.now;
   return {
     name: `host-disk:${mount}`,
@@ -62,12 +66,21 @@ export function createDiskCollector(mount: string, deps: DiskDeps = {}): Collect
       if ("unreadable" in parsed) return { unavailable: `${mount}: ${parsed.unreadable}` };
       const ts = now();
       const subject = `host:${mount}`;
-      return {
-        samples: [
-          { subject, metric: HOST_METRIC.diskUsedBytes, ts, value: parsed.used },
-          { subject, metric: HOST_METRIC.diskTotalBytes, ts, value: parsed.total },
-        ],
-      };
+      const samples: Array<{ subject: string; metric: string; ts: Date; value: number }> = [
+        { subject, metric: HOST_METRIC.diskUsedBytes, ts, value: parsed.used },
+        { subject, metric: HOST_METRIC.diskTotalBytes, ts, value: parsed.total },
+      ];
+      // The id only serves the Overview's "same filesystem, counted once". Failing to read it must not
+      // hide a good reading, and 0 is not a device (anonymous filesystems), so it is left out, never zero.
+      try {
+        const dev = await deviceOf(mount);
+        if (Number.isSafeInteger(dev) && dev > 0) {
+          samples.push({ subject, metric: HOST_METRIC.diskDeviceId, ts, value: dev });
+        }
+      } catch {
+        // absent id: the Overview reports deviceId null
+      }
+      return { samples };
     },
   };
 }

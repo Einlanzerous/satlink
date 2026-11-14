@@ -131,7 +131,7 @@ the latest run, so a row whose `status` is `unavailable` can still show its earl
   `restarts` and `startedAt` (Docker), `p95` and `requestRate` (Traefik), `coverage` and `series24h`
   (24 hourly cells, oldest first, the last is the current partial hour; an hour with no probe is a
   gap cell, never green). `devChip` is the ledger's and is present whatever `env` is.
-- `box`: `disks` (per configured mount: used, total, `usedFraction`, `forecast`), `memory`, `gpu`
+- `box`: `disks` (per configured mount: used, total, `usedFraction`, `deviceId`, `forecast`), `memory`, `gpu`
   (cards), `backup` (per destination: result name, last success, age), `containerMemory`
   (`not_wired`, SATL-45).
 
@@ -150,6 +150,9 @@ the latest run, so a row whose `status` is `unavailable` can still show its earl
   last rolled hour), so it reaches back past the 30-day raw retention. `not_enough_history`,
   `not_filling` and `not_forecastable` are values, not errors. `usedFraction` is used / total, a few
   points under `df` on a disk with a root reserve.
+- **`deviceId`** is the mount's `st_dev` from the host-disk collector's `disk_device_id` sample, or `null` when
+  there is none (an older sample, a path the collector could not `stat`). Two paths with the same id are one
+  filesystem; `null` is "not known", never a guess, and the client merges nothing it cannot match (SATL-62).
 - **Reads** take the newest sample per series in the last 24 h (`READ_WINDOW_MS`); a series silent
   for longer is `no_samples`.
 
