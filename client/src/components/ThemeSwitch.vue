@@ -3,6 +3,8 @@ import { THEME_CHOICES, type ThemeChoice } from "../theme";
 
 const theme = defineModel<ThemeChoice>({ required: true });
 
+const LABELS: Record<ThemeChoice, string> = { system: "System", light: "Light", dark: "Dark" };
+
 // 16x16 stroke icons: monitor, sun, moon.
 const ICONS: Record<ThemeChoice, string> = {
   system: "M2 3h12v8H2zM6 14h4M8 11v3",
@@ -20,8 +22,8 @@ const ICONS: Record<ThemeChoice, string> = {
       type="button"
       :class="{ active: theme === choice }"
       :aria-pressed="theme === choice"
-      :aria-label="choice"
-      :title="choice"
+      :aria-label="`${LABELS[choice]} theme`"
+      :title="`${LABELS[choice]} theme`"
       @click="theme = choice"
     >
       <svg

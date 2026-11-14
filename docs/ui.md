@@ -131,3 +131,5 @@ what both boards say about a failing read.
 - Scope (Prod / Dev / Both) and "updated / Refresh" are drawn by the board through `HeaderControls.vue`, which
   teleports them into the app header (`header-slot.ts`) where the theme switcher used to be. The theme switcher
   carried no reading, so nothing the header showed was lost. Without a shell a board draws them in place.
+- The Practices filter pills are a board control, not a scope: they stay in the board and only `updated` /
+  `Refresh` move to the header.
