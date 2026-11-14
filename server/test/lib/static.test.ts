@@ -1,5 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MiddlewareHandler } from "hono";
@@ -154,5 +162,52 @@ describe("serving the built client", () => {
       access: OPEN,
     });
     expect((await a.request("/")).status).toBe(404);
+  });
+});
+
+// The real icon files, as Vite copies them from client/public to the root of the build (SATL-67).
+describe("the favicon files", () => {
+  const publicDir = join(import.meta.dir, "../../../client/public");
+  const icons = [
+    ["/satlink-mark.svg", "image/svg+xml"],
+    ["/favicon-32.png", "image/png"],
+    ["/apple-touch-icon.png", "image/png"],
+  ] as const;
+  const iconRoot = () => {
+    const dir = mkdtempSync(join(tmpdir(), "satlink-icons-"));
+    for (const [path] of icons) copyFileSync(join(publicDir, path), join(dir, path));
+    writeFileSync(join(dir, "index.html"), SHELL);
+    return dir;
+  };
+
+  test("each is served as itself with its content type, revalidated", async () => {
+    const dir = iconRoot();
+    try {
+      for (const [path, type] of icons) {
+        const res = await app(dir).request(path);
+        expect(res.status).toBe(200);
+        expect(res.headers.get("content-type")).toContain(type);
+        expect(res.headers.get("cache-control")).toBe("no-cache");
+        expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+        expect(
+          Buffer.from(await res.arrayBuffer()).equals(readFileSync(join(publicDir, path))),
+        ).toBe(true);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("they sit behind the Access gate like the shell: 403 without the assertion, 200 with it", async () => {
+    const dir = iconRoot();
+    try {
+      const gated = app(dir, true, ACCESS);
+      for (const [path] of icons) {
+        expect((await gated.request(path)).status).toBe(403);
+        expect((await gated.request(path, { headers: ASSERTION })).status).toBe(200);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

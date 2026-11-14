@@ -57,6 +57,8 @@ glyph, label and tone table for every state (`StatusChip` and `PracticeMark` bot
 - Cut on purpose: the design "Draft a ticket for these" button. The grid scrolls inside its own container with the
   repo column pinned.
 
+The tab icon is the sidebar mark (`client/public/satlink-mark.svg`, with a 32 px PNG fallback and a 180 px apple touch icon), linked from `client/index.html` and served behind the same Access gate as the shell (SATL-67).
+
 ## Run it against the mock (synthetic data)
 
 ```sh
