@@ -99,17 +99,25 @@ what both boards say about a failing read.
   rounded up (99.996 reads 99.99), with how much of the window was observed. `insufficient_coverage` shows
   "N% of the window observed" and no percent; `insufficient_history` shows "N days of history"; `unprobed`
   is the grey chip. Coverage is rounded down too.
-- **Other tiles.** p95 and request rate (Traefik-routed only, the API's coverage text in the tooltip), error
+- **Other tiles.** p95 (in ms, s or min) and request rate (Traefik-routed only, the API's coverage text in the tooltip), error
   rate (5xx share of requests; `unavailable` without requests, never 0%), restarts ("since the container
   was last recreated") and uptime.
-- **The 24 h charts.** Requests per minute and worst p95 as lines, 5xx per hour as bars, in plain SVG. An
-  hour with no sample is a shaded gap (the line breaks, there is no bar); a measured 0 is a point on the
-  baseline or a hairline bar, so the two never look alike (a real count is at least 2 px tall). A gap
-  band has a dashed edge as well as a fill. Each chart has a sentence (peak, latest, hours with no data)
-  and a visually hidden hourly table. A deploy mark is for the whole service, so in Both it appears on
-  both environments' charts and the legend says so. Deploy marks are the reporter's claim:
-  "reported deploy (the reporter's claim, not observed)", never "deployed". WebSocket upgrades are a
-  separate block with their covered minutes (a lower bound when the collector missed some).
+- **The 24 h plot (SATL-64).** One plot, "Requests and errors", 180 px tall, in plain SVG: requests per minute
+  as a line over a light area, 5xx as a red line, light gridlines, a deploy band, x ticks every six hours
+  ending in "now". Requests are per minute and 5xx are per hour, so they do not share a scale: requests read on
+  the left axis, 5xx on the right axis in the error colour, each titled with its unit and its own peak. An hour
+  with no requests sample is a shaded gap (both lines break; the band has a dashed edge as well as a fill). An
+  hour whose requests were measured and were all zero is a measured zero on the baseline: 5xx is a subset of
+  requests, so it is provably 0 too (`hourlyTraffic` in `lib/service.ts`; the collector's rows are unchanged).
+  Requests above zero with no 5xx row prove nothing, so the 5xx line breaks there and nothing is hatched. A
+  scale is never set by one outlier (`axisScale`: a value over ten times the next-largest is clipped, drawn
+  with a chevron and still named in the peak label); axis labels read "1.2k", latencies read ms, s or min
+  (`scaleLatency`). p95 is the KPI tile only. The legend is five short chips in one wrapping row (requests / min, 5xx / hour, shaded (no data), flat (no requests), deploy), the peaks sit under the axis titles so the plot comes first on a phone, and the full wording (own scales, the gap, measured zero, the deploy claim) is in a "How to read this" `<details>` under the plot at every width. There is no narrow-screen breakpoint: the target is 412 to 448 px with 360 px as the floor. The chart has a sentence (peaks, latest, hours with no data, hours
+  with no requests) and a visually hidden hourly table; the hidden style is on a wrapper `div`, not the
+  `table`, because a table's caption escaped the clip in Firefox. A deploy mark is for the whole service, so in
+  Both it appears on both environments' charts. Deploy marks are the reporter's claim: "reported deploy (the
+  reporter's claim, not observed)", never "deployed". WebSocket upgrades are a separate block with their
+  covered minutes (a lower bound when the collector missed some).
 - **Prod vs dev, Delivery, People.** The comparison is drawn only when the API says both sides are
   observed; otherwise `not_comparable` is shown as itself. The last reported deploy is one claim for the
   whole service, not split by environment. Delivery shows the ledger's state word per environment, the

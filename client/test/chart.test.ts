@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { polylineRuns, slotX, yOf } from "../src/lib/chart";
+import { axisScale, formatAmount, niceCeil, polylineRuns, slotX, yOf } from "../src/lib/chart";
 
 const box = { w: 100, h: 50, min: 0, max: 10 };
 
@@ -62,5 +62,63 @@ describe("polylineRuns", () => {
   test("equal values draw a flat finite line", () => {
     const [run] = polylineRuns([3, 3, 3], { w: 100, h: 50, min: 3, max: 3 });
     expect(run).toBe("0.0,48.0 50.0,48.0 100.0,48.0");
+  });
+});
+
+describe("niceCeil", () => {
+  test("rounds up to 1, 2, 4, 6, 8 or 10 times a power of ten, never below the floor", () => {
+    expect(niceCeil(0, 4)).toBe(4);
+    expect(niceCeil(3, 4)).toBe(4);
+    expect(niceCeil(4.2, 4)).toBe(6);
+    expect(niceCeil(11, 4)).toBe(20);
+    expect(niceCeil(120.5, 4)).toBe(200);
+    expect(niceCeil(0.03, 0.04)).toBe(0.04);
+  });
+
+  test("never NaN or Infinity", () => {
+    expect(niceCeil(Number.NaN, 4)).toBe(4);
+    expect(niceCeil(Infinity, 4)).toBe(4);
+  });
+});
+
+describe("axisScale", () => {
+  test("no known value: the floor, no peak, nothing clipped", () => {
+    expect(axisScale([null, null], 4)).toEqual({ max: 4, clipped: [], peak: null });
+    expect(axisScale([], 4)).toEqual({ max: 4, clipped: [], peak: null });
+  });
+
+  test("spiky but real values set the scale: a spike under ten times the next is not clipped", () => {
+    const s = axisScale([10, 12, 90, 11, null], 4);
+    expect(s.max).toBe(100);
+    expect(s.clipped).toEqual([]);
+    expect(s.peak).toBe(90);
+  });
+
+  test("one outlier cannot set the scale: it is clipped, reported and still the peak", () => {
+    const s = axisScale([60, 80, 780_000, 90, 70], 4);
+    expect(s.max).toBe(100);
+    expect(s.clipped).toEqual([2]);
+    expect(s.peak).toBe(780_000);
+  });
+
+  test("a lone non-zero value among zeros is never an outlier", () => {
+    const s = axisScale([0, 0, 40, 0], 4);
+    expect(s.max).toBe(40);
+    expect(s.clipped).toEqual([]);
+  });
+
+  test("two equal huge values are a real level, not outliers", () => {
+    expect(axisScale([5, 900, 900], 4).clipped).toEqual([]);
+  });
+});
+
+describe("formatAmount", () => {
+  test("at most one decimal, thousands as k", () => {
+    expect(formatAmount(0)).toBe("0");
+    expect(formatAmount(120.5)).toBe("120.5");
+    expect(formatAmount(12.04)).toBe("12");
+    expect(formatAmount(1200)).toBe("1.2k");
+    expect(formatAmount(5000)).toBe("5k");
+    expect(formatAmount(2_500_000)).toBe("2.5M");
   });
 });

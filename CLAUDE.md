@@ -194,7 +194,7 @@ docker build -t satlink .              # add --build-arg VERSION=x.y.z GIT_SHA=<
 16. **The client never draws absence as a value.** Each reading kind is interpreted in one exhaustive
     place: `ReadingView` (via `describeReading` and `staleAsOf` in `lib/reading.ts`) for `Reading` and
     `Unprobed`, `DayCells` for `StatusCell`, `trendPoints` for `TrendPoint`, `StatusBanner` for severity and
-    `BoxCard`/`lib/box.ts` for the disk forecast and backup result, `describeAvailability` and `hourlyValues` (`lib/service.ts`) for the Service board's availability results and hourly points (a percent only from a `percent` result, a gap hour is `null`); each ends in a `never` check or a
+    `BoxCard`/`lib/box.ts` for the disk forecast and backup result, `describeAvailability` and `hourlyTraffic` (`lib/service.ts`) for the Service board's availability results and hourly points (a percent only from a `percent` result, an hour with no requests sample is a gap, and 5xx is a measured zero only where requests were measured and all zero); each ends in a `never` check or a
     `Record` over the union, so a new kind is a compile error. `unprobed` is never green, a gap hour is never
     a good one, a banner whose counts contradict its severity is drawn neutral and "inconsistent", a failed
     refresh keeps the last good data flagged (never dimmed) and a malformed answer is the "unreadable"
