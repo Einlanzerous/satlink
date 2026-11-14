@@ -5,6 +5,7 @@ import type { OverviewEnv } from "@satlink/shared";
 import BoxCard from "../components/BoxCard.vue";
 import Card from "../components/Card.vue";
 import AccessDenied from "../components/AccessDenied.vue";
+import HeaderControls from "../components/HeaderControls.vue";
 import EnvToggle from "../components/EnvToggle.vue";
 import OverviewKpis from "../components/OverviewKpis.vue";
 import ServicesTable from "../components/ServicesTable.vue";
@@ -21,11 +22,11 @@ const { renderFailed, failure, recovered } = useBoardFeedback(data, error, env);
 
 <template>
   <div class="board">
-    <div class="toolbar">
+    <HeaderControls>
       <EnvToggle v-model="env" />
       <span v-if="updatedAt !== null" class="updated">updated {{ formatClock(updatedAt) }}</span>
       <button type="button" class="refresh" @click="refresh">Refresh</button>
-    </div>
+    </HeaderControls>
 
     <div class="live" role="status">
       <p v-if="data !== null && failure !== null" class="stale-note">
@@ -66,13 +67,6 @@ const { renderFailed, failure, recovered } = useBoardFeedback(data, error, env);
   flex-direction: column;
   gap: 20px;
   min-width: 0;
-}
-
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 14px;
 }
 
 .state p {

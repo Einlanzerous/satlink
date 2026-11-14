@@ -7,6 +7,7 @@ import GapDetail from "../components/GapDetail.vue";
 import PracticesKpis from "../components/PracticesKpis.vue";
 import PracticesMatrix from "../components/PracticesMatrix.vue";
 import { useBoardFeedback } from "../composables/useBoardFeedback";
+import HeaderControls from "../components/HeaderControls.vue";
 import { usePolled } from "../composables/usePolled";
 import { formatClock, formatTime } from "../lib/format";
 import {
@@ -74,9 +75,11 @@ const LATEST_RUN_TEXT = {
           {{ label }}<template v-if="counts !== null"> · {{ counts[id] }}</template>
         </button>
       </div>
+    </div>
+    <HeaderControls>
       <span v-if="updatedAt !== null" class="updated">updated {{ formatClock(updatedAt) }}</span>
       <button type="button" class="refresh" @click="refresh">Refresh</button>
-    </div>
+    </HeaderControls>
     <p class="lede">
       What every repo in the estate should have, read from each repo's default branch.
     </p>

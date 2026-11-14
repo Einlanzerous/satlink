@@ -85,16 +85,32 @@ describe("navigation", () => {
     const toggle = wrapper.get("button.toggle");
     expect(wrapper.get("nav").classes()).not.toContain("collapsed");
     expect(toggle.attributes("aria-expanded")).toBe("true");
+    expect(toggle.attributes("aria-label")).toBe("Collapse navigation");
+    expect(toggle.attributes("data-direction")).toBe("left");
 
     await toggle.trigger("click");
     expect(wrapper.get("nav").classes()).toContain("collapsed");
     expect(toggle.attributes("aria-expanded")).toBe("false");
-    expect(toggle.attributes("aria-label")).toBe("Navigation");
+    expect(toggle.attributes("aria-label")).toBe("Expand navigation");
+    expect(toggle.attributes("data-direction")).toBe("right");
     // Icon-only links keep their names.
     expect(wrapper.get("nav a").text()).toBe("Overview");
 
     await toggle.trigger("click");
     expect(wrapper.get("nav").classes()).not.toContain("collapsed");
+    expect(toggle.attributes("aria-label")).toBe("Collapse navigation");
+    expect(toggle.attributes("data-direction")).toBe("left");
+  });
+
+  test("the toggle is the last thing in the sidebar, below the nav links", async () => {
+    const { wrapper } = await mountAt("/");
+    const nav = wrapper.get("nav").element;
+    const toggle = wrapper.get("button.toggle").element;
+    const lastLink = nav.querySelectorAll("a")[NAV_ITEMS.length - 1]!;
+    expect(
+      lastLink.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(nav.querySelector(".foot")!.lastElementChild).toBe(toggle);
   });
 
   test("starts collapsed at phone width and collapses again after choosing a board", async () => {
@@ -148,11 +164,66 @@ describe("viewport", () => {
   });
 });
 
+describe("header controls", () => {
+  test("scope and refresh render in the header and still drive the board", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", (url: string) => {
+      calls.push(String(url));
+      return Promise.reject(new TypeError("offline"));
+    });
+    const { wrapper } = await mountAt("/");
+    await flushPromises();
+    const header = wrapper.get("header");
+    expect(header.find('[aria-label="Environment"]').exists()).toBe(true);
+    expect(header.find("button.refresh").exists()).toBe(true);
+    expect(wrapper.get("main > div.board").find('[aria-label="Environment"]').exists()).toBe(false);
+
+    const before = calls.length;
+    await header.get("button.refresh").trigger("click");
+    await flushPromises();
+    expect(calls.length).toBe(before + 1);
+
+    const dev = header
+      .findAll('[aria-label="Environment"] button')
+      .find((b) => b.text() === "dev")!;
+    await dev.trigger("click");
+    await flushPromises();
+    expect(dev.attributes("aria-pressed")).toBe("true");
+    expect(calls.at(-1)).toContain("env=dev");
+  });
+});
+
+describe("header controls on other boards", () => {
+  test("Practices puts updated/refresh in the header, filters stay in the board, and the slot empties on leaving", async () => {
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
+    const { router, wrapper } = await mountAt("/practices");
+    await flushPromises();
+    expect(wrapper.get("header").find("button.refresh").exists()).toBe(true);
+    expect(wrapper.get("header").find('[aria-label="Filter repos"]').exists()).toBe(false);
+    expect(wrapper.get("main").find('[aria-label="Filter repos"]').exists()).toBe(true);
+    await router.push("/services");
+    await flushPromises();
+    expect(wrapper.get("header").find(".header-controls").exists()).toBe(false);
+  });
+});
+
 describe("theme", () => {
   test("an explicit choice sets data-theme and persists; system clears it", async () => {
     const { wrapper } = await mountAt("/");
     const buttons = wrapper.findAll(".switch button");
-    const byName = (name: string) => buttons.find((b) => b.text().toLowerCase() === name)!;
+    const byName = (name: string) =>
+      buttons.find(
+        (b) => b.attributes("aria-label") === `${name[0]!.toUpperCase()}${name.slice(1)} theme`,
+      )!;
+    // The switcher is in the sidebar, not the header, and is icons only.
+    expect(wrapper.get("nav").find(".switch").exists()).toBe(true);
+    expect(wrapper.get("header").find(".switch").exists()).toBe(false);
+    expect(buttons.map((b) => b.attributes("aria-label"))).toEqual([
+      "System theme",
+      "Light theme",
+      "Dark theme",
+    ]);
+    expect(buttons.every((b) => b.text() === "" && b.find("svg").exists())).toBe(true);
 
     await byName("dark").trigger("click");
     expect(document.documentElement.dataset.theme).toBe("dark");
@@ -162,6 +233,25 @@ describe("theme", () => {
     await byName("system").trigger("click");
     expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
     expect(localStorage.getItem("satlink-theme")).toBeNull();
+  });
+
+  test("the saved choice is restored on load and stays usable with the sidebar collapsed", async () => {
+    localStorage.setItem("satlink-theme", "light");
+    const { wrapper } = await mountAt("/");
+    expect(document.documentElement.dataset.theme).toBe("light");
+    const light = wrapper
+      .findAll(".switch button")
+      .find((b) => b.attributes("aria-label") === "Light theme")!;
+    expect(light.attributes("aria-pressed")).toBe("true");
+
+    await wrapper.get("button.toggle").trigger("click");
+    expect(wrapper.get("nav").classes()).toContain("collapsed");
+    const dark = wrapper
+      .findAll(".switch button")
+      .find((b) => b.attributes("aria-label") === "Dark theme")!;
+    await dark.trigger("click");
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(localStorage.getItem("satlink-theme")).toBe("dark");
   });
 
   test("blocked storage does not stop the app mounting; theme falls back to system", async () => {
@@ -178,7 +268,9 @@ describe("theme", () => {
       const { wrapper } = await mountAt("/");
       expect(wrapper.find("h1").exists()).toBe(true);
       expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
-      const dark = wrapper.findAll(".switch button").find((b) => b.text() === "dark")!;
+      const dark = wrapper
+        .findAll(".switch button")
+        .find((b) => b.attributes("aria-label") === "Dark theme")!;
       await dark.trigger("click");
       expect(document.documentElement.dataset.theme).toBe("dark");
     } finally {
