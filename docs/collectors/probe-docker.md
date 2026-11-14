@@ -57,6 +57,39 @@ when present). Compose recreating a container resets the restart count, so a cou
 fell under a new `container_id` is a recreate, and a `0` under a new id says nothing about earlier runs of the old container. A field Docker did not give (never-started container, non-integer count) gets no
 sample. If no container yields any sample the run is `unavailable`.
 
+## State-file mode: the host exporter (SATL-57)
+
+`DOCKER_STATE_FILE` (optional, no default, an absolute path; blank is unset) makes the collector read a
+file instead of a Docker API. It is a separate setting because `parseDockerBase` treats any value
+starting with `/` as a unix socket, and **boot fails when it and `DOCKER_API_BASE` are both set**: one
+source at a time. Neither set keeps the collector `unavailable` ("DOCKER_API_BASE is not set").
+
+The file is written on the host by a systemd **user** unit (no sudo, no socket mount in the container,
+and satlink never sees an environment variable). `server/src/host/docker-state-export.ts` runs
+`docker ps -aq --no-trunc` and `docker inspect` (nothing else), projects each body through the
+collector's own `extractContainer` (`container-state.ts`, one copy) and writes
+`{ "generatedAt": <ISO>, "containers": [<the six fields>] }` atomically with mode 0644. On any failure it
+exits non-zero and leaves the old file, which then ages out.
+
+The collector reports `unavailable`, with a fixed reason and no samples, when the file is missing,
+unreadable (or over 1 MiB), truncated or malformed, has no readable `generatedAt`, is **older than 90 s**
+(`STATE_STALE_MS`) or dated more than 5 s ahead, or holds no usable container. Each container is
+validated again on read (hex id, Docker's name rule, 40-hex revision, integer counts, a known health
+state; extra keys are never copied).
+
+Host install (`host/docker-state/`): `SATLINK_TAG=<tag construct-server pins> host/docker-state/install.sh`,
+run as the host user from a satlink checkout **at that tag** (`X.Y.Z` is `vX.Y.Z`; `X.Y` is the highest
+`vX.Y.*`; anything else is refused), so the projection and the collector come from one release. It
+bundles the exporter into one file under `~/.local/share/satlink-docker-state/`, creates the output
+directory `~/.local/share/satlink-docker-state/state/` (0755; the file is `docker-state.json`), renders
+`satlink-docker-state.service` and `.timer` into `~/.config/systemd/user` and enables the timer.
+The timer fires every 30 s with `AccuracySec=1s`; the service is a oneshot with
+`TimeoutStartSec=25s`, under the interval, so a hung `docker inspect` cannot pile runs up. `--no-enable`
+renders without touching systemd. The user needs lingering (`loginctl show-user $USER -p Linger`); the
+script warns and never runs sudo. There is no auto-update: re-run the script after a release that changes
+the projection. The compose bind source is the output directory (read-only, long syntax with
+`create_host_path: false`, in the construct-server PR, not here).
+
 ## Real run
 
 `bun server/src/collector/collectors/probe-docker/evidence.ts [socket]` runs each collector once and

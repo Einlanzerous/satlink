@@ -49,6 +49,15 @@ const Env = z
     // Optional, no default (SATL-19): the Docker Engine API, a socket path or the http URL of a
     // GET-only proxy. Unset means the Docker collector reports `unavailable`.
     DOCKER_API_BASE: blankAsUnset(z.string()),
+    // Optional, no default (SATL-16 ruling 6): the host exporter's state file, an absolute path as the
+    // process sees it (a read-only bind mount in production). Not DOCKER_API_BASE, which treats any
+    // value starting with '/' as a unix socket. Setting both fails boot (cross-field, below): one source.
+    DOCKER_STATE_FILE: blankAsUnset(
+      z
+        .string()
+        .trim()
+        .regex(/^\/[^\s\0]+$/, "must be an absolute path with no whitespace"),
+    ),
 
     // Host collectors (SATL-20). Paths are as the process sees them: inside the container a
     // mount that is not bound in would statfs the container filesystem, so these must name
@@ -113,6 +122,13 @@ const Env = z
     PRACTICES_GITHUB_TOKEN: blankAsUnset(z.string()),
   })
   .superRefine((env, ctx) => {
+    if (env.DOCKER_STATE_FILE !== undefined && env.DOCKER_API_BASE !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["DOCKER_STATE_FILE"],
+        message: "must not be set together with DOCKER_API_BASE: the collector has one source",
+      });
+    }
     // Cross-field: the URL's own check cannot see the allowed host. Already-invalid fields are
     // reported by their own issues, so only a well-formed URL gets here.
     const raw = env.SWITCHYARD_URL;
