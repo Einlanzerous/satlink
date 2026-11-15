@@ -50,7 +50,7 @@ jobs:
   build:
     name: image build (no push)
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 15
     concurrency:
       group: image-build-${{ github.ref }}
@@ -59,6 +59,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # A job-scoped Docker config: on this host the default is the runner user's own
+      # ~/.docker/config.json, shared by every runner and used by the host's deploys to pull
+      # GHCR images. login-action would overwrite its ghcr.io entry with this job's short-lived
+      # token and its post-step logout would delete it (same fix as amber's publish.yml). A step,
+      # not job-level env, because the `runner` context does not evaluate there. buildx is a
+      # system-wide CLI plugin, so it is still found.
+      - name: Isolate the Docker config to this job
+        run: |
+          mkdir -p "$RUNNER_TEMP/docker-config"
+          echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-config" >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # No VERSION or GIT_SHA: a build outside a release reports `dev` (CLAUDE.md invariant 6).
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -69,7 +79,7 @@ jobs:
   publish:
     name: image publish
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 20
     permissions:
       contents: read
@@ -157,6 +167,16 @@ jobs:
           echo "$TAG: moves :X.Y = $latest"
           echo "latest=$latest" >> "$GITHUB_OUTPUT"
 
+      # A job-scoped Docker config: on this host the default is the runner user's own
+      # ~/.docker/config.json, shared by every runner and used by the host's deploys to pull
+      # GHCR images. login-action would overwrite its ghcr.io entry with this job's short-lived
+      # token and its post-step logout would delete it (same fix as amber's publish.yml). A step,
+      # not job-level env, because the `runner` context does not evaluate there. buildx is a
+      # system-wide CLI plugin, so it is still found.
+      - name: Isolate the Docker config to this job
+        run: |
+          mkdir -p "$RUNNER_TEMP/docker-config"
+          echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-config" >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
         with:
