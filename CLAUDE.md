@@ -33,9 +33,9 @@ Numbers are cited from code, docs and `REVIEW.md`; do not renumber.
 3. **CI job names are API.** `check`, `unit`, `integration` and `client-build`
    are the ruleset's required checks; rename one and the ruleset changes in the
    same step.
-4. **A collector never writes zero when a source is unreadable.** Absence is a
-   value; zero is a claim. `insertSamples` rejects NaN/Infinity and out-of-range
-   values, an `unavailable` run records a reason and zero samples, and no store
+4. **A collector never writes zero when a source is unreadable** (see
+   `docs/design.md`). Absence is a value; zero is a claim. `insertSamples` rejects NaN/Infinity and
+   out-of-range values, an `unavailable` run records a reason and zero samples, and no store
    function coalesces missing data to 0. Raw samples are append-only; a rollup is
    never overwritten by a smaller recomputation; the store clock, not a caller,
    supplies "now".
@@ -77,13 +77,14 @@ Numbers are cited from code, docs and `REVIEW.md`; do not renumber.
     (`collector/maintenance.ts`): always roll `skippedHours` before pruning, and
     stuck hours or a store clock ahead of the data are an `error` run. Detail:
     `docs/design.md`.
-14. **The Overview never turns absence into a number.** Every reading in
+14. (retired: `release.yml`'s own header documents the skip without bot secrets.)
+15. **The Overview never turns absence into a number.** Every reading in
     `GET /api/overview` is `value`, `unprobed`, `not_wired` or `unavailable`.
     `unprobed` is never counted healthy, a failed collector hides what it wrote
     earlier, a stale value shows its `asOf`, and a numeric 0 is a measurement a
     test names. The cache sits behind the auth gate and never caches a failed
     build.
-15. **The client never draws absence as a value.** Each reading kind is
+16. **The client never draws absence as a value.** Each reading kind is
     interpreted in one exhaustive place (`ReadingView`, `DayCells`, `trendPoints`,
     `StatusBanner`, `BoxCard`, `lib/service.ts`), ending in a `never` check or a
     `Record` over the union, so a new kind is a compile error. `unprobed` is never
@@ -91,10 +92,10 @@ Numbers are cited from code, docs and `REVIEW.md`; do not renumber.
     data flagged, and a 403 draws "Access required", never data. PR screenshots
     come from `client/dev/seed.ts` (synthetic), never a real server: Trestle is
     public.
-16. **A practices scan is atomic, and a scan with nothing readable is not a
+17. **A practices scan is atomic, and a scan with nothing readable is not a
     scan** (one transaction; never `missing` for unreadable). Detail:
     `docs/design.md`.
-17. **The Service drill-down obeys invariant 15**: the name is checked against
+18. **The Service drill-down obeys invariant 15**: the name is checked against
     the registered targets before anything else and a miss is a fixed 404; no
     percentage without enough history or coverage. Detail: `docs/design.md`,
     `docs/api.md`.
