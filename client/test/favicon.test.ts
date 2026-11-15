@@ -14,14 +14,16 @@ const links = [...html.matchAll(/<link\s+rel="([^"]+)"[^>]*href="([^"]+)"/g)].ma
 }));
 
 describe("favicon links", () => {
-  test("the shell links the SVG icon, the PNG fallback and the apple touch icon", () => {
+  test("the shell links the SVG icon, the PNG fallback and the touch icon", () => {
     expect(html).toContain('rel="icon" type="image/svg+xml" href="/satlink-mark.svg"');
     expect(html).toContain('rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"');
-    expect(html).toContain('rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"');
+    expect(html).toContain('rel="icon" type="image/png" sizes="180x180" href="/touch-icon.png"');
+    // iOS is not a target (owner decision, SATL-67): no apple-touch-icon link.
+    expect(html).not.toContain("apple-touch-icon");
   });
 
   test("every icon href names a file in client/public", () => {
-    const icons = links.filter((l) => l.rel === "icon" || l.rel === "apple-touch-icon");
+    const icons = links.filter((l) => l.rel === "icon");
     expect(icons).toHaveLength(3);
     for (const { href } of icons) expect(publicFiles).toContain(href);
   });

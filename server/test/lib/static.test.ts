@@ -171,7 +171,7 @@ describe("the favicon files", () => {
   const icons = [
     ["/satlink-mark.svg", "image/svg+xml"],
     ["/favicon-32.png", "image/png"],
-    ["/apple-touch-icon.png", "image/png"],
+    ["/touch-icon.png", "image/png"],
   ] as const;
   const iconRoot = () => {
     const dir = mkdtempSync(join(tmpdir(), "satlink-icons-"));
