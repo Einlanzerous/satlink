@@ -220,12 +220,19 @@ export interface BackupDestination {
   ageS: number | null;
 }
 
+export interface ContainerMemoryRow {
+  name: string;
+  usedBytes: number;
+  /** Null: the container has no memory limit. Never the host total, never 0. */
+  limitBytes: number | null;
+}
+
 export interface BoxCard {
   disks: Array<{ mount: string; reading: Reading<DiskMount> }>;
   memory: Reading<MemoryUse>;
   gpu: Reading<{ cards: Array<MemoryUse & { card: string }> }>;
   backup: Reading<{ destinations: BackupDestination[] }>;
-  containerMemory: NotWired;
+  containerMemory: Reading<{ containers: ContainerMemoryRow[] }>;
 }
 
 export interface OverviewKpis {

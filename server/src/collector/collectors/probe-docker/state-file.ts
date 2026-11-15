@@ -1,5 +1,11 @@
 import type { ContainerState } from "./container-state.js";
 import { CONTAINER_ID, extractContainer, parseContainerState } from "./container-state.js";
+import {
+  memoryReading,
+  parseMemoryEntry,
+  type MemoryEntry,
+  type MemoryFile,
+} from "./container-memory.js";
 
 // The host exporter's file (SATL-16 ruling 6, exporter option 0): a projection of `docker inspect`
 // that holds the six stored fields per container and a `generatedAt`, and nothing else. Satlink
@@ -12,7 +18,15 @@ export const STATE_FUTURE_SLACK_MS = 5_000;
 /** The size of a state file the collector will read; the real one is a few KiB per container. */
 export const STATE_MAX_BYTES = 1024 * 1024;
 
-export type DockerStateFile = { generatedAt: string; containers: ContainerState[] };
+/**
+ * `memory` (SATL-45) is optional: a file from an exporter older than that has none, and an older
+ * Satlink reading a newer file ignores it. The six-field `containers` list is unchanged.
+ */
+export type DockerStateFile = {
+  generatedAt: string;
+  containers: ContainerState[];
+  memory?: MemoryFile;
+};
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -23,21 +37,43 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
  * `Id` as the requested id once that matches the hex pattern the collector's inspect path allows;
  * a body that fails is dropped. The return value is built from the six fields only: no part of a
  * body is copied.
+ *
+ * `stats` (container id to the `stats?stream=false` body, absent for a call that failed) makes the
+ * file carry a `memory` section; without it the file is the pre-SATL-45 shape. A running container
+ * with no entry in `stats` is `failed`, never zero.
  */
-export function projectInspect(bodies: unknown, now: Date): DockerStateFile {
+export function projectInspect(
+  bodies: unknown,
+  now: Date,
+  stats?: ReadonlyMap<string, unknown>,
+): DockerStateFile {
   const list = Array.isArray(bodies) ? bodies : [];
   const containers: ContainerState[] = [];
+  const memory: MemoryEntry[] = [];
   for (const body of list) {
     const id = isRecord(body) ? body.Id : undefined;
     if (typeof id !== "string" || !CONTAINER_ID.test(id)) continue;
     const c = extractContainer(body, id);
-    if (c !== null) containers.push(c);
+    if (c === null) continue;
+    containers.push(c);
+    if (stats) memory.push({ id, name: c.name, ...memoryReading(body, stats.get(id)) });
   }
-  return { generatedAt: now.toISOString(), containers };
+  return {
+    generatedAt: now.toISOString(),
+    containers,
+    ...(stats ? { memory: { containers: memory } } : {}),
+  };
 }
 
 export type StateRead =
-  | { ok: true; containers: ContainerState[]; generatedAt: Date; listed: number }
+  | {
+      ok: true;
+      containers: ContainerState[];
+      generatedAt: Date;
+      listed: number;
+      /** Null: the file has no memory section (an older exporter), which is not "no containers". */
+      memory: MemoryEntry[] | null;
+    }
   | { ok: false; reason: string };
 
 /**
@@ -73,5 +109,17 @@ export function readState(text: string, now: Date): StateRead {
     seen.add(parsed.id);
     return [parsed];
   });
-  return { ok: true, containers, generatedAt, listed: doc.containers.length };
+  // A present but malformed section reads as absent: it is not this exporter's, so it claims nothing.
+  const mem = isRecord(doc.memory) && Array.isArray(doc.memory.containers) ? doc.memory : null;
+  const memSeen = new Set<string>();
+  const memory =
+    mem === null
+      ? null
+      : (mem.containers as unknown[]).flatMap((e) => {
+          const parsed = parseMemoryEntry(e);
+          if (parsed === null || memSeen.has(parsed.id)) return [];
+          memSeen.add(parsed.id);
+          return [parsed];
+        });
+  return { ok: true, containers, generatedAt, listed: doc.containers.length, memory };
 }

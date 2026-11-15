@@ -133,7 +133,12 @@ the latest run, so a row whose `status` is `unavailable` can still show its earl
   gap cell, never green). `devChip` is the ledger's and is present whatever `env` is.
 - `box`: `disks` (per configured mount: used, total, `usedFraction`, `deviceId`, `forecast`), `memory`, `gpu`
   (cards), `backup` (per destination: result name, last success, age), `containerMemory`
-  (`not_wired`, SATL-45).
+  (SATL-45: `{ containers: [{ name, usedBytes, limitBytes }] }`, biggest first). `usedBytes` is usage minus
+  page cache. `limitBytes` is `null` for a container with no memory limit: never the host total, never 0.
+  Only series within two collector intervals of the newest are listed, so a stopped container leaves the
+  card. `not_wired` while the `container-memory` collector is not registered; `unavailable`
+  (`collector_unavailable`) when its source cannot be read, including a state file from an exporter that
+  predates it.
 
 ### Definitions
 

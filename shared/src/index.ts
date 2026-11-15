@@ -48,6 +48,14 @@ export const DOCKER_METRIC = {
   health: "container_health",
 } as const;
 
+// Per-container memory (SATL-45), written by the `container-memory` collector from the host exporter's
+// state file. Usage is the cache-free working set; a limit sample exists only for a container that
+// has one (no limit is an absent sample, never 0 and never the host total).
+export const CONTAINER_MEMORY_METRIC = {
+  usageBytes: "container_mem_usage_bytes",
+  limitBytes: "container_mem_limit_bytes",
+} as const;
+
 // One numeric code per delivery state of a (service, environment) pair, stored as the
 // `delivery_state` sample value. Defined once so the collector that writes it and the
 // boards that read it cannot drift. Codes start at 1: 0 is never a state, so a stray

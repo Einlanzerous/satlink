@@ -10,16 +10,74 @@
 // non-zero and leaves the previous file alone: an old `generatedAt` reads `unavailable` in Satlink
 // after 90 s, where a file rewritten empty on error would read as "no containers".
 //
+// Per-container memory (SATL-45) is read here too, from the local Docker socket the user already
+// reaches through `docker`: GET `/containers/{id}/stats?stream=false&one-shot=true` for each RUNNING
+// container only (the stopped ones are never asked), a bounded number at a time, each call and the
+// whole phase on a deadline. A call that fails or times out leaves that container `failed` in the
+// file, never zero, and never fails the run: the health fields do not depend on it. Two numbers per
+// body are kept (container-memory.ts); the body itself is dropped.
+//
 // install.sh in host/docker-state bundles this file and its imports into one file.
 import { chmod, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, basename, join } from "node:path";
 import { projectInspect } from "../collector/collectors/probe-docker/state-file.js";
 import { CONTAINER_ID } from "../collector/collectors/probe-docker/container-state.js";
+import { isRunning } from "../collector/collectors/probe-docker/container-memory.js";
 
 /** One call; the unit's TimeoutStartSec (25 s) is the bound on the whole run. */
 const DOCKER_TIMEOUT_MS = 20_000;
 const MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
 
+// The stats phase. The unit's TimeoutStartSec is 25 s and docker ps + inspect are normally well
+// under a second, so the phase gets what is left of RUN_BUDGET_MS, at most STATS_PHASE_MS: a slow
+// stats call can cost memory readings, never the timer's cadence.
+const RUN_BUDGET_MS = 20_000;
+const STATS_PHASE_MS = 10_000;
+const STATS_CALL_TIMEOUT_MS = 4_000;
+const STATS_CONCURRENCY = 6;
+const STATS_MAX_BYTES = 1024 * 1024;
+const DOCKER_SOCKET = process.env.SATLINK_DOCKER_SOCKET || "/var/run/docker.sock";
+
+type Fetch = (url: string, init: RequestInit & { unix?: string }) => Promise<Response>;
+
+/**
+ * Stats bodies for the given running container ids; an id whose call failed, timed out, answered
+ * non-200, or came back oversized or non-JSON is simply not in the map.
+ */
+export async function readStats(
+  ids: readonly string[],
+  phaseMs: number,
+  fetchImpl: Fetch = (url, init) => fetch(url, init),
+  socket = DOCKER_SOCKET,
+): Promise<Map<string, unknown>> {
+  const out = new Map<string, unknown>();
+  const phase = AbortSignal.timeout(Math.max(0, phaseMs));
+  const queue = [...ids];
+  const worker = async () => {
+    for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+      if (phase.aborted) return;
+      try {
+        const res = await fetchImpl(
+          `http://docker/containers/${id}/stats?stream=false&one-shot=true`,
+          {
+            method: "GET",
+            redirect: "manual",
+            signal: AbortSignal.any([phase, AbortSignal.timeout(STATS_CALL_TIMEOUT_MS)]),
+            unix: socket,
+          },
+        );
+        if (res.status !== 200) continue;
+        const text = await res.text();
+        if (text.length > STATS_MAX_BYTES) continue;
+        out.set(id, JSON.parse(text) as unknown);
+      } catch {
+        // failed is the answer; the reason could quote a body or a path and is not kept
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(STATS_CONCURRENCY, ids.length) }, worker));
+  return out;
+}
 async function docker(args: string[]): Promise<string> {
   const proc = Bun.spawn(["docker", ...args], {
     stdin: "ignore",
@@ -35,7 +93,11 @@ async function docker(args: string[]): Promise<string> {
   return out;
 }
 
-export async function exportState(outFile: string): Promise<number> {
+export async function exportState(
+  outFile: string,
+  statsOf: typeof readStats = readStats,
+): Promise<number> {
+  const started = Date.now();
   const ids = (await docker(["ps", "-aq", "--no-trunc"]))
     .split("\n")
     .map((l) => l.trim())
@@ -59,8 +121,16 @@ export async function exportState(outFile: string): Promise<number> {
     raw = await docker(["inspect", ...again]);
   }
   const inspected = JSON.parse(raw) as unknown;
+  const runningIds = (Array.isArray(inspected) ? inspected : []).flatMap((b: unknown) => {
+    const id = (b as { Id?: unknown } | null)?.Id;
+    return isRunning(b) && typeof id === "string" && CONTAINER_ID.test(id) ? [id] : [];
+  });
+  const stats = await statsOf(
+    runningIds,
+    Math.min(STATS_PHASE_MS, RUN_BUDGET_MS - (Date.now() - started)),
+  );
   // Taken after the docker calls: generatedAt is the age of the data, not of the run's start.
-  const state = projectInspect(inspected, new Date());
+  const state = projectInspect(inspected, new Date(), stats);
   if (state.containers.length === 0) throw new Error("no container could be projected");
 
   // A run killed between write and rename (the unit's TimeoutStartSec) leaves its tmp file.

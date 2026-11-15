@@ -270,11 +270,21 @@ describe("OverviewBoard", () => {
     fetchMock.mockResolvedValue(json(200, syntheticOverview("prod")));
     const w = await board();
     expect(w.find("tr [data-state='unprobed'].tone-neutral").exists()).toBe(true);
-    expect(w.text()).toContain("Wired by SATL-45");
+    expect(w.text()).toContain("Wired by SATL-35");
     const echo = w.findAll("tbody tr").find((r) => r.text().includes("svc-echo"))!;
     const states = echo.findAll(".cell").map((c) => c.attributes("data-state"));
     expect(states).toContain("no data");
     expect(states.filter((s) => s === "healthy")).toHaveLength(18);
+  });
+
+  test("container memory: usage with a limit, no-limit named as such, never a made-up limit", async () => {
+    fetchMock.mockResolvedValue(json(200, syntheticOverview("prod")));
+    const w = await board();
+    const rows = w.findAll(".containers li").map((li) => li.text());
+    expect(rows).toHaveLength(3);
+    expect(rows[1]).toContain("no limit");
+    expect(rows[0]).toContain("/");
+    expect(rows[1]).not.toContain("/");
   });
 
   test("shows the loading state, then 'updated <time>'", async () => {
@@ -403,7 +413,7 @@ describe("an all-unavailable overview", () => {
         memory: u("memory"),
         gpu: u("gpu"),
         backup: u("backup"),
-        containerMemory: seed.box.containerMemory,
+        containerMemory: u("container-memory"),
       },
     };
   }

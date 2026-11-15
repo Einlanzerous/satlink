@@ -118,6 +118,18 @@ export function isOverview(body: unknown, env: OverviewEnv): body is OverviewRes
       box.backup,
       (v) => rec(v) && list(v.destinations, (d) => rec(d) && str(d.destination) && str(d.result)),
     ) &&
-    reading(box.containerMemory)
+    reading(
+      box.containerMemory,
+      (v) =>
+        rec(v) &&
+        list(
+          v.containers,
+          (c) =>
+            rec(c) &&
+            str(c.name) &&
+            num(c.usedBytes) &&
+            (c.limitBytes === null || num(c.limitBytes)),
+        ),
+    )
   );
 }

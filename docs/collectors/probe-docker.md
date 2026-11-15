@@ -90,6 +90,48 @@ script warns and never runs sudo. There is no auto-update: re-run the script aft
 the projection. The compose bind source is the output directory (read-only, long syntax with
 `create_host_path: false`, in the construct-server PR, not here).
 
+## Container memory (SATL-45)
+
+Collector `container-memory` (every 60 s, 15 s deadline; `container-memory-collector.ts`,
+`container-memory.ts`). **Design change from the ticket.** The ticket (written before 0.2.0) reads
+`GET /containers/{id}/stats` through `DOCKER_API_BASE`. Since 0.2.0 the container holds no Docker access at all, so
+the stats read lives in the host exporter and Satlink reads the same state file: no socket in the container,
+no second source setting, one freshness rule. It needs `DOCKER_STATE_FILE`; without it, or with only
+`DOCKER_API_BASE`, it is `unavailable` ("DOCKER_STATE_FILE is not set").
+
+Exporter side (`server/src/host/docker-state-export.ts`). After `docker ps` and `docker inspect` it calls
+`GET /containers/{id}/stats?stream=false&one-shot=true` on the local Docker socket (`/var/run/docker.sock`,
+`SATLINK_DOCKER_SOCKET` overrides) for each **running** container only, six at a time, 4 s per call, and the whole
+phase at most 10 s and never past 20 s from the run's start (the unit's `TimeoutStartSec` is 25 s, the timer
+30 s). `one-shot` returns at once instead of sampling for a second per container. Two numbers are kept from each
+body and the body is dropped; the container's environment is never read (stats bodies have none, and inspect
+goes through the same projection as before).
+
+- **Usage** is what `docker stats` shows: `memory_stats.usage` minus `stats.inactive_file` (cgroup v2) or
+  `stats.total_inactive_file` (v1); with neither, the raw usage stands; a cache larger than usage is not
+  subtracted.
+- **Limit** is inspect's `HostConfig.Memory`, not the stats body: with no limit Docker reports the host's total
+  memory as `memory_stats.limit`, which would be a made-up limit. `0` is no limit and stores no limit sample.
+
+State file: `containers` is unchanged (the six fields), and a new optional top-level `memory` adds
+`{ "containers": [{ id, name, state, usageBytes, limitBytes }] }`, `state` being `sampled`, `stopped` (not
+running: no sample) or `failed` (running, but the call failed, timed out, or the body had no usable
+`memory_stats.usage`: no sample, never 0; `limitBytes` is `null` or a positive integer and only on `sampled`).
+Compatibility both ways: an older Satlink ignores `memory`; a file from an older exporter has no `memory`,
+and the collector reports it `unavailable` ("exporter predates it"), not zero. A malformed section reads
+as absent. A failed stats phase never fails the export: the health fields do not depend on it.
+
+Samples (subject is the container name, label `container_id`): `container_mem_usage_bytes`, and
+`container_mem_limit_bytes` only for a container that has a limit. The run is `unavailable` when no running
+container yielded a sample (all stopped, or every read failed). When some failed, the rest are written and the
+failed ones are a missing series (as in Partial reads below), which the card stops listing after two
+intervals. A host that has `docker` but whose user cannot reach the socket path gets `failed` for every
+container.
+
+Rolling it out is an owner step: a new exporter must be installed on the host (`SATLINK_TAG=<tag>
+host/docker-state/install.sh` from a checkout at the release tag) before the collector has anything to read;
+until then the Container memory item reads `unavailable`.
+
 ## Real run
 
 `bun server/src/collector/collectors/probe-docker/evidence.ts [socket]` runs each collector once and

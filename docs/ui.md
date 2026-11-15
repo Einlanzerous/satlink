@@ -165,3 +165,7 @@ rules in `lib/storage.ts`, thresholds and `storageTone` in `shared/src/host.ts`)
   one counted drive has none, the tile says a shared filesystem among them would be counted twice.
 - **Mock:** `GET /__storage/<default|levels|many>` on the mock (`client/dev/seed.ts`, invented names): `many` is a
   dozen paths with one yellow, one red, one unavailable, one not wired and one duplicate.
+
+The box card's "Container memory" item (SATL-45) lists the largest containers (eight, then "and N more"):
+name, used over limit with a meter, or "(no limit)" and no meter when the container has none. Every reading
+kind goes through `ReadingView`, so an unreadable source is the usual `unavailable` text, never 0 B.

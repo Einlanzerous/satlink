@@ -382,7 +382,17 @@ export function syntheticOverview(
         now,
         "backup",
       ),
-      containerMemory: wired("SATL-45"),
+      containerMemory: value(
+        {
+          containers: [
+            { name: "svc-alpha", usedBytes: Math.round(6.2 * GIB), limitBytes: 8 * GIB },
+            { name: "svc-bravo", usedBytes: Math.round(1.4 * GIB), limitBytes: null },
+            { name: "svc-charlie", usedBytes: 310 * 1024 ** 2, limitBytes: 512 * 1024 ** 2 },
+          ],
+        },
+        now,
+        "container-memory",
+      ),
     },
   };
 }

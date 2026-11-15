@@ -102,6 +102,17 @@ async function seed(): Promise<void> {
     ),
     s("alpha@docker", "ws_upgrades", ago(3 * MIN), 40),
     s("beta@file", "requests", ago(2 * MIN), 0),
+    // container memory: one run, one timestamp. "unlimited" has no limit sample; "gone" is a series
+    // from a container that stopped (an older run), which must not stay on the card.
+    ...(() => {
+      const t = ago(20_000);
+      return [
+        s("big", "container_mem_usage_bytes", t, 600, { container_id: "c1" }),
+        s("big", "container_mem_limit_bytes", t, 1000, { container_id: "c1" }),
+        s("unlimited", "container_mem_usage_bytes", t, 900, { container_id: "c2" }),
+        s("gone", "container_mem_usage_bytes", ago(10 * MIN), 5, { container_id: "c3" }),
+      ];
+    })(),
     // host
     s("host:memory", "mem_used_bytes", fresh, 41),
     s("host:memory", "mem_total_bytes", fresh, 64),
@@ -135,6 +146,7 @@ async function seed(): Promise<void> {
 const allOk: CollectorStatus[] = [
   collectorStatus("probe"),
   collectorStatus("docker"),
+  collectorStatus("container-memory"),
   collectorStatus("ledger", { intervalMs: 300_000 }),
   collectorStatus("traefik-rollup"),
   collectorStatus("host-disk:/data"),
@@ -355,7 +367,37 @@ describe("known answers over seeded samples", () => {
         ],
       },
     });
-    expect(box.containerMemory).toMatchObject({ kind: "not_wired", ticket: "SATL-45" });
+    expect(box.containerMemory).toMatchObject({
+      kind: "value",
+      source: "container-memory",
+      value: {
+        containers: [
+          { name: "unlimited", usedBytes: 900, limitBytes: null },
+          { name: "big", usedBytes: 600, limitBytes: 1000 },
+        ],
+      },
+    });
+  });
+
+  test("container memory: unavailable collector, no samples, and not registered are three different readings", async () => {
+    await seed();
+    const without = allOk.filter((c) => c.name !== "container-memory");
+    expect((await get(without)).box.containerMemory).toMatchObject({
+      kind: "not_wired",
+      ticket: "SATL-45",
+    });
+    const down = [
+      ...without,
+      collectorStatus("container-memory", { run: "unavailable", reason: "secret /private/path" }),
+    ];
+    const r = (await get(down)).box.containerMemory;
+    expect(r).toMatchObject({ kind: "unavailable", reason: "collector_unavailable" });
+    expect(JSON.stringify(r)).not.toContain("private");
+    await sql`delete from samples where metric like 'container_mem_%'`;
+    expect((await get(allOk)).box.containerMemory).toMatchObject({
+      kind: "unavailable",
+      reason: "no_samples",
+    });
   });
 
   test("a short disk history is a value, not an error", async () => {

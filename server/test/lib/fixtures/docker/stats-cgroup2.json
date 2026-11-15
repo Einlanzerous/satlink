@@ -1,0 +1,16 @@
+{
+  "read": "2026-11-13T12:00:00.123456789Z",
+  "name": "/lyceum",
+  "id": "5b2f0c9d3a7e41b8a6c0d9e1f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5",
+  "memory_stats": {
+    "usage": 536870912,
+    "stats": {
+      "anon": 335544320,
+      "file": 201326592,
+      "inactive_file": 134217728,
+      "active_file": 67108864
+    },
+    "limit": 8589934592
+  },
+  "cpu_stats": { "cpu_usage": { "total_usage": 123456789 } }
+}
