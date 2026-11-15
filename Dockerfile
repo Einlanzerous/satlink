@@ -32,9 +32,15 @@ RUN bun install --frozen-lockfile --filter @satlink/client --filter @satlink/sha
 COPY shared ./shared
 COPY client/index.html client/vite.config.ts client/tsconfig.json ./client/
 COPY client/src ./client/src
+# client/public holds the favicon, touch icon and Placard mark; vite copies it into dist.
+# Leaving it out shipped index.html links to files the image did not have (SATL-86).
+COPY client/public ./client/public
 # `vite build` directly: the package's `build` script also typechecks, which CI's `check`
 # and `client-build` jobs already do and which would need the dev-only tsconfig here.
 RUN cd client && bunx vite build
+# Every root-relative href/src in the built index.html must exist in dist, so a link to a file
+# the image lacks fails the build instead of shipping (SATL-86).
+RUN cd client/dist && for p in $(grep -oE '(href|src)="/[^"]+"' index.html | sed -E 's/^(href|src)="//; s/"$//'); do test -f ".$p" || { echo "index.html references $p but dist lacks it" >&2; exit 1; }; done
 
 # --- runtime ----------------------------------------------------------------
 FROM oven/bun:1.4-alpine AS runtime
