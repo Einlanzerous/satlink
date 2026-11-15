@@ -121,7 +121,7 @@ prepare() {
     return
   fi
   if rsync -a --exclude='.credentials*' --exclude='.runner*' --exclude='.service' --exclude='.env' \
-        --exclude='.path' --exclude='_work/' --exclude='_diag/' --exclude='runsvc.sh' "$src/" "$TARGET/"; then
+        --exclude='.path' --exclude='_work/' --exclude='_diag/' "$src/" "$TARGET/"; then
     pass "copied $SOURCE_RUNNER to $TARGET without credentials"
   else fail "rsync failed"; return; fi
   ln -sfn "$TARGET/$binver" "$TARGET/bin"; ln -sfn "$TARGET/$extver" "$TARGET/externals"
@@ -153,6 +153,9 @@ fix_path() {
 
 service() {
   say "## service"
+  if ! mutating && [ ! -d "$TARGET" ]; then say "- dry-run: $TARGET does not exist yet, so its runsvc.sh is not checked"
+  elif [ -x "$TARGET/runsvc.sh" ]; then pass "runsvc.sh present (the unit's ExecStart)"
+  else fail "$TARGET/runsvc.sh missing or not executable: the unit exits 203/EXEC; copy it from $SOURCE_RUNNER"; fi
   if "$SYSTEMCTL" cat "$UNIT" >/dev/null 2>&1; then
     pass "unit $UNIT already installed"
   else
@@ -183,6 +186,11 @@ verify() {
     case ",$labels," in *,e2e,*) fail "runner carries e2e; only switchyard's may (POOL-README)" ;; *) pass "no e2e label" ;; esac
     case ",$labels," in *,self-hosted,*) pass "carries the self-hosted label the workflows select" ;; *) fail "missing self-hosted label" ;; esac
   fi
+  # The unit's ExecStart is $TARGET/runsvc.sh. svc.sh install does not create it here (bin/ has no
+  # runsvc.sh), so it must come from the copy; without it the unit exits 203/EXEC.
+  if ! mutating && [ ! -d "$TARGET" ]; then say "- dry-run: $TARGET does not exist yet, so its runsvc.sh is not checked"
+  elif [ -x "$TARGET/runsvc.sh" ]; then pass "runsvc.sh present (the unit's ExecStart)"
+  else fail "$TARGET/runsvc.sh missing or not executable: the unit exits 203/EXEC; copy it from $SOURCE_RUNNER"; fi
   if "$SYSTEMCTL" cat "$UNIT" 2>/dev/null | grep -q "BUN_INSTALL_CACHE_DIR=$TARGET/bun-cache"; then
     pass "unit sets a per-runner BUN_INSTALL_CACHE_DIR"
   else fail "unit $UNIT missing or lacks BUN_INSTALL_CACHE_DIR=$TARGET/bun-cache (installed without the pool template?)"; fi

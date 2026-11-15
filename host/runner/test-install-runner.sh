@@ -22,6 +22,7 @@ S="$RR/switchyard"; mkdir -p "$S/bin.1.0" "$S/externals.1.0" "$S/_work/x" "$S/_d
 ln -s "$S/bin.1.0" "$S/bin"; ln -s "$S/externals.1.0" "$S/externals"
 echo secret >"$S/.credentials"; echo '{}' >"$S/.runner"; echo svc >"$S/.service"; echo /run/user/1/fnm_multishells/9/bin:/usr/bin >"$S/.path"
 touch "$S/bin.1.0/Runner.Listener"
+printf '#!/bin/bash\n./bin/RunnerService.js\n' >"$S/runsvc.sh"; chmod +x "$S/runsvc.sh"
 cat >"$S/config.sh" <<'EOS'
 #!/usr/bin/env bash
 echo "config.sh $*" >>"$CALLS_LOG"
@@ -78,6 +79,7 @@ run --apply --wait 0 && rc=0 || rc=$?
 expect "fails (not online)" '[ "$rc" = 1 ] && grep -q "FAIL: GitHub does not list" "$T/out.txt"'
 expect "credentials not copied" '[ ! -e "$RR/satlink-runner/.credentials" ] && [ ! -e "$RR/satlink-runner/_work/x" ]'
 expect "bin points into the new dir" '[ "$(readlink "$RR/satlink-runner/bin")" = "$RR/satlink-runner/bin.1.0" ] && [ "$(readlink "$RR/satlink-runner/externals")" = "$RR/satlink-runner/externals.1.0" ]'
+expect "runsvc.sh copied and executable (the unit's ExecStart; svc.sh install does not create it)" '[ -x "$RR/satlink-runner/runsvc.sh" ]'
 expect "source dir untouched" '[ "$(readlink "$S/bin")" = "$S/bin.1.0" ] && [ -e "$S/.credentials" ]'
 expect "config.sh got no --token, no --labels" '! grep -E "config.sh.*(--token|--labels)" "$CALLS"'
 expect ".path normalised despite nodepath exiting 1" '! grep -q fnm_multishells "$RR/satlink-runner/.path"'
@@ -101,7 +103,9 @@ rm "$F/offline"; touch "$F/has_e2e"; run verify && rc=0 || rc=$?
 expect "e2e label fails" '[ "$rc" = 1 ] && grep -q "FAIL: runner carries e2e" "$T/out.txt"'
 rm "$F/has_e2e"; touch "$F/unit_nocache"; run verify && rc=0 || rc=$?
 expect "unit without cache dir fails" '[ "$rc" = 1 ] && grep -q "FAIL: unit" "$T/out.txt"'
-rm "$F/unit_nocache"; run verify && rc=0 || rc=$?
+rm "$F/unit_nocache"; mv "$RR/satlink-runner/runsvc.sh" "$T/runsvc.keep"; run verify && rc=0 || rc=$?
+expect "missing runsvc.sh fails (unit would exit 203/EXEC)" '[ "$rc" = 1 ] && grep -q "FAIL: .*runsvc.sh" "$T/out.txt"'
+mv "$T/runsvc.keep" "$RR/satlink-runner/runsvc.sh"; run verify && rc=0 || rc=$?
 expect "all good passes" '[ "$rc" = 0 ]'
 
 echo "registration token refused"
