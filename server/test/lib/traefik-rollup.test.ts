@@ -38,6 +38,18 @@ interface Req {
 const PATH_MARKER = "/private/path-marker";
 const ADDR_MARKER = "203.0.113.77";
 const UA_MARKER = "ua-marker/1.0";
+// Synthetic stand-ins for what the edge logs after SATL-24: reserved example names, a
+// made-up opaque subject, and the two Cloudflare Access headers that must never be kept.
+// The subject header's real name is fixed by the construct-server guard change.
+const SUBJECT_KEY = "request_X-Access-Subject";
+const SUBJECT_MARKER = "00000000-0000-4000-8000-5a7e57000001";
+const EMAIL_MARKER = "someone@example.test";
+const JWT_MARKER = "eyJzeW50aGV0aWM.eyJzeW50aGV0aWM.c3ludGhldGlj";
+const EDGE_FIELDS: Record<string, unknown> = {
+  "request_User-Agent": `Mozilla/5.0 (synthetic) ${UA_MARKER}`,
+  [SUBJECT_KEY]: SUBJECT_MARKER,
+  RequestHost: "app.example.com",
+};
 function line(r: Req, extra: Record<string, unknown> = {}): string {
   const o: Record<string, unknown> = {
     ClientHost: ADDR_MARKER,
@@ -182,17 +194,75 @@ describe("WebSocket upgrades", () => {
 });
 
 describe("what is never stored", () => {
-  test("no path, client address or user agent appears in any sample", async () => {
+  test("no path, client address, user agent, subject or Access credential reaches a sample or the log", async () => {
+    const logged: string[] = [];
     writeFileSync(
       path,
       line(
         { t: 1 },
-        { "request_User-Agent": UA_MARKER, "request_Cf-Access-Authenticated-User-Email": "x@y" },
+        {
+          ...EDGE_FIELDS,
+          // never configured to be logged (defaultMode drop), but if one ever is, still unread
+          "request_Cf-Access-Authenticated-User-Email": EMAIL_MARKER,
+          "request_Cf-Access-Jwt-Assertion": JWT_MARKER,
+        },
       ) + line({ t: 4 * 60 }),
     );
     at(T0 + 4 * MIN + 30_000);
-    const out = JSON.stringify(await run(collector(memoryStore())));
-    for (const m of [PATH_MARKER, ADDR_MARKER, UA_MARKER, "x@y"]) expect(out).not.toContain(m);
+    const out = JSON.stringify(await run(collector(memoryStore(), { log: (l) => logged.push(l) })));
+    const everything = out + logged.join("\n");
+    expect(out).toContain("a@file"); // the run did read the line
+    for (const m of [
+      PATH_MARKER,
+      ADDR_MARKER,
+      UA_MARKER,
+      SUBJECT_MARKER,
+      EMAIL_MARKER,
+      JWT_MARKER,
+      "example.com",
+      SUBJECT_KEY,
+      "Cf-Access",
+    ]) {
+      expect(everything).not.toContain(m);
+    }
+  });
+});
+
+describe("the SATL-24 edge fields", () => {
+  test("a line with User-Agent, Upgrade and the subject gives the same samples as without", async () => {
+    const plain =
+      line({ ms: 10, t: 1 }) +
+      line({ ms: 20, t: 2 }) +
+      line({ status: 0, ms: 3_600_000, t: 3 }) +
+      line({ router: "b@file", status: 502, ms: 7, t: 70 }) +
+      line({ ms: 1, t: 4 * 60 });
+    const full =
+      line({ ms: 10, t: 1 }, EDGE_FIELDS) +
+      line({ ms: 20, t: 2 }, EDGE_FIELDS) +
+      line({ status: 0, ms: 3_600_000, t: 3 }, { ...EDGE_FIELDS, request_Upgrade: "websocket" }) +
+      line({ router: "b@file", status: 502, ms: 7, t: 70 }, EDGE_FIELDS) +
+      line({ ms: 1, t: 4 * 60 }, EDGE_FIELDS);
+    at(T0 + 5 * MIN);
+    writeFileSync(path, plain);
+    const want = await run(collector(memoryStore()));
+    writeFileSync(path, full);
+    const got = await run(collector(memoryStore()));
+    expect(want.length).toBeGreaterThan(0);
+    expect(get(got, "a@file", "ws_upgrades", 0)).toBe(1);
+    expect(byKey(got)).toEqual(byKey(want));
+  });
+
+  test("the logged Upgrade value, not the status, decides; the other fields change nothing", async () => {
+    // a long status 0 that the edge says is h2c is a request, not a socket
+    writeFileSync(
+      path,
+      line({ status: 0, ms: 3_600_000, t: 3 }, { ...EDGE_FIELDS, request_Upgrade: "h2c" }) +
+        line({ t: 4 * 60 }, EDGE_FIELDS),
+    );
+    at(T0 + 5 * MIN);
+    const got = await run(collector(memoryStore()));
+    expect(get(got, "a@file", "ws_upgrades", 0)).toBeUndefined();
+    expect(get(got, "a@file", "requests", 0)).toBe(1);
   });
 });
 
@@ -317,14 +387,24 @@ describe("the horizon", () => {
   });
 });
 
-/** A busy log over several routers and minutes, with a few upgrades and errors. */
-function busyLog(from: number, to: number): string {
+/** A busy log over several routers and minutes, with a few upgrades and errors. With `edge`
+ * every line carries the SATL-24 fields (User-Agent, the subject, and Upgrade on the sockets),
+ * which must change no sample. */
+function busyLog(from: number, to: number, edge = false): string {
   let text = "";
   for (let t = 0; t < to; t += 7) {
     if (t < from) continue;
     const router = ["a@file", "b@file", "c@file"][(t / 7) % 3]!;
-    text += line({ router, t, ms: ((t * 13) % 97) + 1, status: t % 41 === 0 ? 502 : 200 });
-    if (t % 119 === 0) text += line({ router, t, status: 0, ms: 600_000 });
+    text += line(
+      { router, t, ms: ((t * 13) % 97) + 1, status: t % 41 === 0 ? 502 : 200 },
+      edge ? EDGE_FIELDS : {},
+    );
+    if (t % 119 === 0) {
+      text += line(
+        { router, t, status: 0, ms: 600_000 },
+        edge ? { ...EDGE_FIELDS, request_Upgrade: "websocket" } : {},
+      );
+    }
   }
   return text;
 }
@@ -381,7 +461,7 @@ describe("resuming", () => {
 describe("rotation", () => {
   for (const kind of ["plain", "gz"] as const) {
     test(`an inode change is followed through the ${kind} rotated file without double counting or loss`, async () => {
-      const old = busyLog(0, 12 * 60);
+      const old = busyLog(0, 12 * 60, true);
       writeFileSync(path, old);
       const logged: string[] = [];
       const c = collector(memoryStore(), { log: (l) => logged.push(l) });
@@ -389,7 +469,7 @@ describe("rotation", () => {
       const before = await run(c);
       // the next run commits the position inside the old file, then logrotate happens
       renameSync(path, join(dir, "access.log.1"));
-      const tail = busyLog(12 * 60, 25 * 60);
+      const tail = busyLog(12 * 60, 25 * 60, true);
       writeFileSync(path, tail);
       if (kind === "gz") {
         writeFileSync(join(dir, "access.log.1.gz"), gzipSync(Buffer.from(old)));
@@ -400,7 +480,8 @@ describe("rotation", () => {
       expect(logged.join("\n")).toContain("rotated file read");
       expect(logged.join("\n")).not.toContain("LOST");
 
-      writeFileSync(join(dir, "ref.log"), old + tail);
+      // the reference is the same traffic without the new fields
+      writeFileSync(join(dir, "ref.log"), busyLog(0, 12 * 60) + busyLog(12 * 60, 25 * 60));
       const ref = await run(collector(memoryStore(), { path: join(dir, "ref.log") }));
       const merged = new Map([...byKey(before), ...byKey(after)]);
       expect(merged.size).toBe(byKey(ref).size);
@@ -412,6 +493,38 @@ describe("rotation", () => {
       expect(twice).toEqual([]);
     });
   }
+
+  test("lines carrying the edge fields in .2.gz, .1 and the live file read as the same samples without them", async () => {
+    // logrotate with delaycompress: .1 plain, .2 onward gzipped, two rotations while down
+    const dayA = busyLog(0, 30 * 60, true);
+    const dayB = busyLog(30 * 60, 60 * 60, true);
+    const dayC = busyLog(60 * 60, 80 * 60, true);
+    expect(dayA).toContain(SUBJECT_KEY);
+    writeFileSync(path, dayA);
+    const logged: string[] = [];
+    const c = collector(memoryStore(), { log: (l) => logged.push(l) });
+    at(T0 + 20 * MIN);
+    const before = [...(await run(c)), ...(await run(c))]; // commits a position inside A
+    writeFileSync(`${path}.2.gz`, gzipSync(Buffer.from(dayA)));
+    writeFileSync(`${path}.1`, dayB);
+    writeFileSync(path, dayC);
+    at(T0 + 90 * MIN);
+    const after = await drain(c);
+    expect(logged.join("\n")).toContain("rotated file read");
+    expect(logged.join("\n")).not.toContain("LOST");
+
+    // the reference is the same traffic with none of the new fields, in one file
+    writeFileSync(
+      join(dir, "ref.log"),
+      busyLog(0, 30 * 60) + busyLog(30 * 60, 60 * 60) + busyLog(60 * 60, 80 * 60),
+    );
+    const ref = await run(collector(memoryStore(), { path: join(dir, "ref.log") }));
+    const merged = new Map([...byKey(before), ...byKey(after)]);
+    expect(merged.size).toBe(byKey(ref).size);
+    for (const [k, v] of byKey(ref)) expect(merged.get(k)).toBe(v);
+    const everything = JSON.stringify([...before, ...after]) + logged.join("\n");
+    for (const m of [UA_MARKER, SUBJECT_MARKER]) expect(everything).not.toContain(m);
+  });
 
   test("a rotated file that is not ours is not read, and the loss is reported", async () => {
     const logged: string[] = [];

@@ -40,7 +40,7 @@ Traefik logs a hijacked connection (every Catenary socket in the real log) with
 `DownstreamStatus` 0, not 101, and its `Duration` is the connection's lifetime. A line is an
 upgrade if:
 
-1. a `request_Upgrade` header is logged (SATL-24 may add it): it is authoritative, `websocket`
+1. a `request_Upgrade` header is logged (the edge logs it once SATL-24 is rolled out): it is authoritative, `websocket`
    is an upgrade and any other value is not; else
 2. its status is 101; or its status is 0 and `Duration` is at least 1 s.
 
@@ -50,6 +50,27 @@ no latency (there is no answer to time). Upgrades are counted in `ws_upgrades` a
 from `requests` and latency, so `requests` is the population the percentiles describe (plus
 aborted requests, which only add to the count). The 1 s threshold is `WEBSOCKET_MIN_MS`
 in `parse.ts`; the real log's long status-0 lines are 833 of 852 over a minute.
+
+## Header fields the edge logs (SATL-24)
+
+Once SATL-24 is rolled out the edge keeps exactly three request headers in the access log (`fields.headers`, default
+mode `drop`, so nothing else lands): `request_Upgrade`, `request_User-Agent` and one opaque
+subject header, the Cloudflare Access `sub` emitted by cf-access-guard (written here as
+`request_X-Access-Subject`; the real name is fixed by the construct-server guard change). The
+subject is absent on public routers and on any request the guard did not accept.
+
+| field                      | read by Satlink                                 |
+| -------------------------- | ----------------------------------------------- |
+| `request_Upgrade`          | yes: authoritative WebSocket signal (see above) |
+| `request_User-Agent`       | no: never read, stored, labelled or logged      |
+| `request_X-Access-Subject` | no: never read, stored, labelled or logged      |
+
+`Cf-Access-Authenticated-User-Email` and `Cf-Access-Jwt-Assertion` are not logged by the edge
+and would be ignored like any other `request_*` key if they were. The parser reads only
+`time`, `DownstreamStatus`, `Duration`, `RouterName` and `request_Upgrade`, so extra keys
+change no sample; `traefik-rollup.test.ts` pins that with a line carrying the full field set
+(identical samples to the same line without it), a rotation test with the fields in `.2.gz`,
+`.1` and the live file, and a never-stored check over samples and the run log.
 
 ## Which minute, and when it is written
 
@@ -121,6 +142,10 @@ real 700 MB log takes about 35 runs. A single line over 8 MiB is not a log line:
 `error` (visible in the run history) until it is rotated away.
 
 ## Rotation (SATL-24)
+
+Once SATL-24 is rolled out the host rotates the log with logrotate: daily plus a size cap, 14 rotations, `compress` with
+`delaycompress` (so `access.log.1` is plain and `.2.gz` to `.14.gz` are gzipped), rename rather
+than copytruncate, and SIGUSR1 to Traefik to reopen. That is the naming the collector looks for.
 
 If the inode at the path differs from the saved one, the file the position points into is found
 among the rotations (`<rotated>` plain under `delaycompress`, `<rotated>.gz`, `<stem>.2.gz`
