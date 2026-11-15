@@ -1,11 +1,13 @@
 import type { NotWired, Provenance, Unavailable } from "@satlink/shared";
 import { STALE_AFTER_INTERVALS, type CollectorStatus } from "../collector/status.js";
+import { CONTAINER_MEMORY_COLLECTOR } from "../collector/collectors/probe-docker/container-memory-collector.js";
 import { TRAEFIK_COLLECTOR } from "../collector/collectors/traefik/index.js";
 
 /** The collector behind each source, and the ticket that wires it when it is not registered. */
 export const COLLECTOR = {
   probe: "probe",
   docker: "docker",
+  containerMemory: CONTAINER_MEMORY_COLLECTOR,
   ledger: "ledger",
   memory: "host-memory",
   gpu: "host-gpu",
@@ -17,6 +19,7 @@ export const COLLECTOR = {
 /** Registration is one line in collector/registry.ts, so a missing one means its ticket has not landed. */
 function wiredBy(name: string): string {
   if (name === COLLECTOR.probe || name === COLLECTOR.docker) return "SATL-19";
+  if (name === COLLECTOR.containerMemory) return "SATL-45";
   if (name === COLLECTOR.ledger) return "SATL-22";
   if (name === COLLECTOR.traefik) return "SATL-21";
   return "SATL-20";

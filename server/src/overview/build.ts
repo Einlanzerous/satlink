@@ -1,5 +1,6 @@
 import {
   BACKUP_RESULT,
+  CONTAINER_MEMORY_METRIC,
   DOCKER_METRIC,
   HOST_METRIC,
   PROBE_METRIC,
@@ -22,6 +23,7 @@ import {
 } from "@satlink/shared";
 import { forecastDiskFull } from "../forecast.js";
 import { summarizeAhead, type AheadInput } from "../ledger.js";
+import { STALE_AFTER_INTERVALS } from "../collector/status.js";
 import { COLLECTOR, gateFor, noSamples, provenance } from "./gate.js";
 import {
   devChipReading,
@@ -65,6 +67,9 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
     if (name === COLLECTOR.probe) return newestOf((r) => r.metric === PROBE_METRIC.state);
     if (name === COLLECTOR.docker) {
       return newestOf((r) => (Object.values(DOCKER_METRIC) as string[]).includes(r.metric));
+    }
+    if (name === COLLECTOR.containerMemory) {
+      return newestOf((r) => r.metric === CONTAINER_MEMORY_METRIC.usageBytes);
     }
     if (name === COLLECTOR.ledger) return s.ledger?.ts ?? null;
     if (name === COLLECTOR.traefik) {
@@ -413,6 +418,48 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
     }
   }
 
+  // Per-container memory (SATL-45). The store keeps a series per container name for a day, so a
+  // container that was stopped or removed would otherwise stay on the card: only series within
+  // two intervals of the newest one are listed (the collector writes every container at once).
+  const cmG = gate(COLLECTOR.containerMemory);
+  let containerMemory: BoxCard["containerMemory"];
+  if (!cmG.open) containerMemory = cmG.reading;
+  else {
+    const all = [...s.latest.values()].filter(
+      (r) => r.metric === CONTAINER_MEMORY_METRIC.usageBytes,
+    );
+    const newestTs = all.reduce<Date | null>((n, r) => (n === null || r.ts > n ? r.ts : n), null);
+    const current =
+      newestTs === null
+        ? []
+        : all.filter(
+            (r) => newestTs.getTime() - r.ts.getTime() <= STALE_AFTER_INTERVALS * cmG.intervalMs,
+          );
+    if (current.length === 0) containerMemory = noSamples(cmG);
+    else {
+      const oldest = current.reduce((o, r) => (r.ts < o ? r.ts : o), current[0]!.ts);
+      containerMemory = {
+        kind: "value",
+        ...provenance(cmG, oldest, s.now),
+        value: {
+          containers: current
+            .map((r) => {
+              const limit = sample(r.subject, CONTAINER_MEMORY_METRIC.limitBytes);
+              // A limit sample from another run (the container gained or lost its limit since) is
+              // not this reading's limit: it must share the usage sample's instant.
+              const sameRun = limit !== undefined && limit.ts.getTime() === r.ts.getTime();
+              return {
+                name: r.subject,
+                usedBytes: r.value,
+                limitBytes: sameRun && limit.value > 0 ? limit.value : null,
+              };
+            })
+            .sort((a, b) => b.usedBytes - a.usedBytes || a.name.localeCompare(b.name)),
+        },
+      };
+    }
+  }
+
   return {
     generatedAt: s.now.toISOString(),
     env,
@@ -435,7 +482,7 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
       memory,
       gpu,
       backup,
-      containerMemory: notWired("SATL-45", "per-container memory samples are not collected"),
+      containerMemory,
     },
   };
 }

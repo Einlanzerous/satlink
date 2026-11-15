@@ -8,6 +8,9 @@ import ReadingView from "./ReadingView.vue";
 import StorageTile from "./StorageTile.vue";
 
 defineProps<{ box: BoxCard }>();
+
+// The card is a glance, not a table: the biggest users, the rest counted.
+const CONTAINER_ROWS = 8;
 </script>
 
 <template>
@@ -73,7 +76,29 @@ defineProps<{ box: BoxCard }>();
 
     <div class="item">
       <div class="head"><span class="label">Container memory</span></div>
-      <ReadingView :reading="box.containerMemory" />
+      <ReadingView :reading="box.containerMemory">
+        <template #value="{ value }">
+          <ul class="containers">
+            <li v-for="c in value.containers.slice(0, CONTAINER_ROWS)" :key="c.name">
+              <span class="mono">{{ c.name }}</span>
+              <span class="mono"
+                >{{ formatBytes(c.usedBytes)
+                }}<template v-if="c.limitBytes !== null">
+                  / {{ formatBytes(c.limitBytes) }}</template
+                ><template v-else> (no limit)</template></span
+              >
+              <MeterBar
+                v-if="c.limitBytes !== null"
+                :fraction="Math.min(1, c.usedBytes / c.limitBytes)"
+                :label="`${c.name} memory used`"
+              />
+            </li>
+            <li v-if="value.containers.length > CONTAINER_ROWS" class="note">
+              and {{ value.containers.length - CONTAINER_ROWS }} more
+            </li>
+          </ul>
+        </template>
+      </ReadingView>
     </div>
   </Card>
 </template>
@@ -136,6 +161,26 @@ defineProps<{ box: BoxCard }>();
   flex-wrap: wrap;
   align-items: baseline;
   gap: 2px 8px;
+}
+
+.containers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.containers li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+}
+
+.containers li > :nth-child(3) {
+  grid-column: 1 / -1;
 }
 
 .pill {

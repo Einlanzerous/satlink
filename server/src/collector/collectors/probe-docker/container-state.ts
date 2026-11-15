@@ -7,7 +7,7 @@ import { DOCKER_HEALTH_CODES, type DockerHealthState } from "@satlink/shared";
 const REVISION_LABEL = "org.opencontainers.image.revision";
 
 // Docker's own container-name rule; anything else is not a name Docker would have given.
-const CONTAINER_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$/;
+export const CONTAINER_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$/;
 // An OCI revision label is a commit sha. Anything else is not stored: the label is free text
 // set by whoever built the image, and a label is the one place a long value would persist.
 const COMMIT_SHA = /^[0-9a-f]{40}$/;

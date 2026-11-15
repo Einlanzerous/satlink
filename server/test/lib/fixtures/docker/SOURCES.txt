@@ -1,3 +1,12 @@
 inspect.json: synthetic, shaped like `GET /containers/{id}/json` (Docker Engine API). Every
 value is invented, including the secrets in Config.Env, which exist so a test can prove
 they never reach a sample, label or reason.
+
+stats-*.json (SATL-45): synthetic, shaped like `GET /containers/{id}/stats?stream=false` (Docker
+Engine API, trimmed to the keys around memory_stats). Every number is invented.
+  stats-cgroup2.json   usage with page cache: stats.inactive_file is the cache to subtract (cgroup v2).
+  stats-cgroup1.json   the same, cgroup v1 spelling (stats.total_inactive_file).
+  stats-no-limit.json  a container with no memory limit: memory_stats.limit is the HOST total, which
+                       is why the exporter takes the limit from inspect HostConfig.Memory instead.
+  stats-empty.json     what Docker answers for a container that is not running or is not reporting:
+                       zeroed counters and an empty memory_stats. Must never become a 0 sample.

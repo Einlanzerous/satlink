@@ -1,4 +1,4 @@
-import { DOCKER_METRIC, HOST_METRIC, PROBE_METRIC } from "@satlink/shared";
+import { CONTAINER_MEMORY_METRIC, DOCKER_METRIC, HOST_METRIC, PROBE_METRIC } from "@satlink/shared";
 import { sql } from "drizzle-orm";
 import { METRICS as LEDGER_METRIC } from "../collector/collectors/ledger/matrix.js";
 import { rollupRange } from "../store/rollup.js";
@@ -30,6 +30,8 @@ const LATEST_METRICS = [
   PROBE_METRIC.state,
   DOCKER_METRIC.restartCount,
   DOCKER_METRIC.startedAtS,
+  CONTAINER_MEMORY_METRIC.usageBytes,
+  CONTAINER_MEMORY_METRIC.limitBytes,
   HOST_METRIC.diskUsedBytes,
   HOST_METRIC.diskTotalBytes,
   HOST_METRIC.diskDeviceId,

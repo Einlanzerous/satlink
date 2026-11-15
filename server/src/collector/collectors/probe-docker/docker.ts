@@ -104,7 +104,7 @@ export function containerSamples(c: ContainerState, ts: Date): SampleInput[] {
 }
 
 /** The file's text, null when it is missing; anything else unreadable throws. A size cap first. */
-async function readStateText(path: string): Promise<string | null> {
+export async function readStateText(path: string): Promise<string | null> {
   try {
     if ((await stat(path)).size > STATE_MAX_BYTES) throw new Error("too large");
     return await readFile(path, "utf8");

@@ -1,0 +1,7 @@
+{
+  "read": "0001-01-01T00:00:00Z",
+  "name": "/lyceum",
+  "id": "5b2f0c9d3a7e41b8a6c0d9e1f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5",
+  "memory_stats": {},
+  "cpu_stats": { "cpu_usage": { "total_usage": 0 } }
+}

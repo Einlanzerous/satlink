@@ -94,6 +94,7 @@ describe("buildOverview on hand-built snapshots", () => {
     const r = buildOverview(snapshot({}), "prod");
     expect(r.banner).toMatchObject({ kind: "not_wired", ticket: "SATL-19" });
     expect(r.box.memory).toMatchObject({ kind: "not_wired", ticket: "SATL-20" });
+    expect(r.box.containerMemory).toMatchObject({ kind: "not_wired", ticket: "SATL-45" });
   });
 
   test("a stored code this build does not know is unrecognised, never healthy", () => {
