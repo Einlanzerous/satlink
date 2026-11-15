@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.0](https://github.com/Einlanzerous/satlink/compare/v0.4.0...v0.5.0) (2026-11-15)
+
+
+### Features
+
+* **client:** favicon and touch icon from the Satlink mark (SATL-67) ([#39](https://github.com/Einlanzerous/satlink/issues/39)) ([f194ba3](https://github.com/Einlanzerous/satlink/commit/f194ba3925a5e8073ec2487323f42e48845897b9))
+* **server:** per-container memory samples (SATL-45) ([#43](https://github.com/Einlanzerous/satlink/issues/43)) ([fbcc0b4](https://github.com/Einlanzerous/satlink/commit/fbcc0b4cb2d66d7b346c6ccadb1930bf8ab74bb7))
+
+
+### Maintenance
+
+* **docs:** cut CLAUDE.md to the rules an agent cannot see from the code (SERV-317) ([#40](https://github.com/Einlanzerous/satlink/issues/40)) ([62c9742](https://github.com/Einlanzerous/satlink/commit/62c9742666bcc9eb86df6b4700d692b9131bb668))
+* **docs:** restore CLAUDE.md invariant numbers (SERV-317) ([#42](https://github.com/Einlanzerous/satlink/issues/42)) ([77a9bf8](https://github.com/Einlanzerous/satlink/commit/77a9bf8a1c85c47e13a078441d42ada9dac6732f))
+
 ## [0.4.0](https://github.com/Einlanzerous/satlink/compare/v0.3.1...v0.4.0) (2026-11-14)
 
 
