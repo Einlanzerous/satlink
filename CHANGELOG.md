@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.1](https://github.com/Einlanzerous/satlink/compare/v0.5.0...v0.5.1) (2026-11-15)
+
+
+### Bug Fixes
+
+* **docker:** ship client/public in the image so the favicon is served (SATL-86) ([#45](https://github.com/Einlanzerous/satlink/issues/45)) ([a840236](https://github.com/Einlanzerous/satlink/commit/a8402360fed6a4e1249c94fdf7e28382c62c7325))
+
+
+### Maintenance
+
+* move Satlink CI to the self-hosted runner (SATL-89) ([#46](https://github.com/Einlanzerous/satlink/issues/46)) ([b9cc0a6](https://github.com/Einlanzerous/satlink/commit/b9cc0a6180660d2afd2852a726c8e9b045042f59))
+
 ## [0.5.0](https://github.com/Einlanzerous/satlink/compare/v0.4.0...v0.5.0) (2026-11-15)
 
 
