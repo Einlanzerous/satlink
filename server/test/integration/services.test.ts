@@ -852,3 +852,32 @@ describe("the cache", () => {
     expect(services.known("toString")).toBe(false);
   });
 });
+
+describe("router aliases (SATL-48)", () => {
+  test("an aliased router's samples feed the service from the store, and a stray router does not", async () => {
+    await insertSamples(db, [
+      { subject: "alpha@docker", metric: "requests", ts: FRESH, value: 10 },
+      { subject: "alpha-public@file", metric: "requests", ts: FRESH, value: 4 },
+      { subject: "alpha-public@file", metric: "latency_p95_ms", ts: FRESH, value: 300 },
+      { subject: "stray@file", metric: "requests", ts: FRESH, value: 99 },
+    ]);
+    const collectors = { ...noCollectors, list: async () => allOk };
+    const aliased = createServices({
+      db,
+      collectors,
+      targets: TARGETS,
+      routerAliases: new Map([["alpha-public", "alpha"]]),
+    });
+    const t = (await aliased.get("alpha", "prod")).prod!.traffic;
+    expect(t.requestRate).toMatchObject({ kind: "value", value: { perMinute: 14 } });
+    expect(t.p95).toMatchObject({ kind: "value", value: { ms: 300 } });
+    const hourly = value<Array<{ requestRate: { kind: string; perMinute?: number } }>>(t.series24h);
+    expect(hourly[23]!.requestRate).toMatchObject({ kind: "value", perMinute: 14 });
+
+    // the same data with no table: only the exact-name router counts
+    const plain = createServices({ db, collectors, targets: TARGETS, routerAliases: new Map() });
+    const p = (await plain.get("alpha", "prod")).prod!.traffic;
+    expect(p.requestRate).toMatchObject({ kind: "value", value: { perMinute: 10 } });
+    expect(p.p95).toMatchObject({ kind: "unavailable" });
+  });
+});

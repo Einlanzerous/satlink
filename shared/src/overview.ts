@@ -245,12 +245,22 @@ export interface OverviewKpis {
   evals: NotWired;
 }
 
+/** How the Traefik routers seen in the last day map to services (SATL-48). */
+export interface TrafficAttribution {
+  /** Distinct routers with samples in the read window. */
+  routers: number;
+  /** Of those, routers that are no target's name and are not in the alias table: their traffic feeds no row. */
+  unattributed: number;
+}
+
 export interface OverviewResponse {
   generatedAt: string;
   env: OverviewEnv;
   /** Counts of the services whose probe is in `env` (prod targets, dev targets, or both). */
   banner: Reading<Banner>;
   kpis: OverviewKpis;
+  /** Unattributed-router count: unavailable, never 0, when the access-log collector has nothing readable. */
+  traffic: Reading<TrafficAttribution>;
   /** Attention first (unreachable, unhealthy, no data, unprobed, healthy), then by name. */
   services: ServiceRow[];
   box: BoxCard;

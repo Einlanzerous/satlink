@@ -6,6 +6,7 @@
   "scripts": {
     "start": "bun src/index.ts",
     "db:generate": "drizzle-kit generate",
+    "verify:router-aliases": "bun src/overview/verify-router-aliases.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test:unit": "bun test --timeout 20000 test/lib/",
     "test:integration": "bun test --parallel=1 --timeout 20000 --preload ./test/db-guard.ts test/integration/"

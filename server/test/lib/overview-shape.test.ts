@@ -71,6 +71,7 @@ const snapshot = (over: Partial<Snapshot>): Snapshot => ({
   latest: new Map(),
   probeHistory: [],
   traffic: [],
+  routerAliases: new Map(),
   ledger: null,
   diskDaily: new Map(),
   ...over,

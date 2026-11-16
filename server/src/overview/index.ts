@@ -6,6 +6,7 @@ import type { Env } from "../env.js";
 import { coalesced } from "../lib/coalesced.js";
 import type { Db } from "../store/types.js";
 import { clock } from "../store/types.js";
+import { ROUTER_ALIASES, type RouterAliases } from "./router-aliases.js";
 import { buildOverview } from "./build.js";
 import { readSnapshot } from "./read.js";
 
@@ -34,6 +35,8 @@ export interface OverviewDeps {
   targets: readonly string[];
   /** The disk collectors' mounts (`HOST_DISK_MOUNTS`). */
   mounts: readonly string[];
+  /** Router name to target; the checked-in table unless a test supplies its own. */
+  routerAliases?: RouterAliases;
   /** How long a built response is served again; a parameter only so tests can move it. */
   cacheTtlMs?: number;
 }
@@ -64,6 +67,7 @@ export function createOverview(deps: OverviewDeps): OverviewSource {
         statuses: new Map(list.map((c) => [c.name, c])),
         targets: deps.targets,
         mounts: deps.mounts,
+        routerAliases: deps.routerAliases ?? ROUTER_ALIASES,
         ...read,
       },
       env,

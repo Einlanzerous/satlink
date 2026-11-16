@@ -48,6 +48,8 @@ export interface Snapshot {
   latest: Latest;
   probeHistory: ProbeHour[];
   traffic: TrafficRow[];
+  /** The checked-in router alias table (`router-aliases.json`). */
+  routerAliases: ReadonlyMap<string, string>;
   /** The newest ledger run, or null when no ledger sample exists in the window. */
   ledger: { ts: Date; rows: LedgerRow[] } | null;
   diskDaily: ReadonlyMap<string, DailyDiskPoint[]>;

@@ -3,13 +3,15 @@ import {
   type EnvBlock,
   type Reading,
   type StatusReading,
+  type TrafficAttribution,
   type Unavailable,
 } from "@satlink/shared";
 import { METRICS as LEDGER_METRIC } from "../collector/collectors/ledger/matrix.js";
 import { STALE_AFTER_INTERVALS } from "../collector/status.js";
 import { METRIC } from "../store/types.js";
 import { noSamples, provenance, type Gate } from "./gate.js";
-import { routerName, stateOfCode } from "./shape.js";
+import { attributedTo, routerName, stateOfCode } from "./shape.js";
+import type { RouterAliases } from "./router-aliases.js";
 import type { LatestSample, Snapshot, TrafficRow } from "./types.js";
 
 // Readings of one service that both the Overview and the Service drill-down show. They live here
@@ -81,9 +83,10 @@ export function trafficReadings(
   traffic: readonly TrafficRow[],
   target: string,
   now: Date,
+  aliases: RouterAliases,
 ): { p95: EnvBlock["p95"]; requestRate: EnvBlock["requestRate"] } {
   if (!traefik.open) return { p95: traefik.reading, requestRate: traefik.reading };
-  const rows = traffic.filter((r) => routerName(r.subject) === target);
+  const rows = traffic.filter((r) => attributedTo(r.subject, aliases) === target);
   if (rows.length === 0) {
     const none = noSamples(traefik, "not_in_source");
     return { p95: none, requestRate: none };
@@ -123,6 +126,33 @@ export function trafficReadings(
               windowMinutes: Math.max(...requests.map((r) => r.n)),
             },
           },
+  };
+}
+
+/**
+ * How many of the routers seen in the read window feed no target (not a target's own name, not in
+ * the alias table), so a new router shows up instead of silently adding to nobody. Their traffic
+ * is attributed to no row and is not counted as zero anywhere.
+ */
+export function unattributedRouters(
+  traefik: Gate,
+  traffic: readonly TrafficRow[],
+  targets: readonly string[],
+  aliases: RouterAliases,
+  now: Date,
+): Reading<TrafficAttribution> {
+  if (!traefik.open) return traefik.reading;
+  const routers = new Set(traffic.map((r) => routerName(r.subject)));
+  if (routers.size === 0) return noSamples(traefik);
+  const known = new Set(targets);
+  const newest = new Date(Math.max(...traffic.map((r) => r.last.getTime())));
+  return {
+    kind: "value",
+    ...provenance(traefik, newest, now),
+    value: {
+      routers: routers.size,
+      unattributed: [...routers].filter((r) => !known.has(attributedTo(r, aliases))).length,
+    },
   };
 }
 

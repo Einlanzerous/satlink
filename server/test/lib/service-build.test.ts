@@ -33,6 +33,7 @@ const snap = (over: Partial<ServiceSnapshot> = {}): ServiceSnapshot => ({
   ]),
   probeHistory: new Map(),
   traffic: [],
+  routerAliases: new Map(),
   trafficHours: [],
   ledger: null,
   reportedDeploys: [],
