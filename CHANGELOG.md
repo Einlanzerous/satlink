@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0](https://github.com/Einlanzerous/satlink/compare/v0.5.1...v0.6.0) (2026-11-16)
+
+
+### Features
+
+* **overview:** alias table for routers not named after a service (SATL-48) ([#49](https://github.com/Einlanzerous/satlink/issues/49)) ([2394245](https://github.com/Einlanzerous/satlink/commit/239424551e90b81c572086b85ff1a57da1ca023a))
+* **ui:** show the running version in the app and the API (SATL-87) ([#48](https://github.com/Einlanzerous/satlink/issues/48)) ([d31d66a](https://github.com/Einlanzerous/satlink/commit/d31d66ac73c35b60aa2d7bdbae840d30ca6a35ec))
+
 ## [0.5.1](https://github.com/Einlanzerous/satlink/compare/v0.5.0...v0.5.1) (2026-11-15)
 
 
