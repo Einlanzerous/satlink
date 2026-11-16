@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, provide, ref, watch } from "vue";
 import { useRoute } from "vue-router";
+import { getVersion } from "./api/client";
 import { appTitle } from "./app";
 import SideNav from "./components/SideNav.vue";
 import { HEADER_SLOT } from "./header-slot";
@@ -13,6 +14,8 @@ const theme = useTheme();
 const phone = window.matchMedia(PHONE);
 // A phone starts on the rail so the page content is what you see first.
 const collapsed = ref(phone.matches);
+// null until the read answers and after a failed one: the nav says "unknown", never a guess.
+const version = ref<string | null>(null);
 
 // Boards teleport their scope and refresh controls into the header through this element.
 const headerSlot = ref<HTMLElement | null>(null);
@@ -38,6 +41,9 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 onMounted(() => {
+  void getVersion().then((r) => {
+    version.value = r.ok ? r.data : null;
+  });
   phone.addEventListener("change", onViewportChange);
   document.addEventListener("keydown", onKeydown);
 });
@@ -49,7 +55,12 @@ onUnmounted(() => {
 
 <template>
   <div class="shell">
-    <SideNav v-model:collapsed="collapsed" v-model:theme="theme" :title="appTitle" />
+    <SideNav
+      v-model:collapsed="collapsed"
+      v-model:theme="theme"
+      :title="appTitle"
+      :version="version"
+    />
     <main>
       <header>
         <h1>{{ route.meta.title }}</h1>

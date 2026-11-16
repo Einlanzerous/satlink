@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { getOverview } from "../src/api/client";
+import { getOverview, getVersion } from "../src/api/client";
 import { syntheticOverview } from "../dev/seed";
 
 const fetchMock = vi.fn();
@@ -78,5 +78,25 @@ describe("API base", () => {
       reply(200, syntheticOverview("prod"));
       expect((await getOverview("prod")).ok).toBe(true);
     }
+  });
+});
+
+describe("getVersion", () => {
+  test("returns the reported version, `dev` included", async () => {
+    reply(200, { version: "dev" });
+    expect(await getVersion()).toEqual({ ok: true, data: "dev" });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/version");
+  });
+
+  test("a body without a usable version is `invalid`, never a made-up one", async () => {
+    for (const body of [{}, { version: "" }, { version: 3 }, null, []]) {
+      reply(200, body);
+      expect(await getVersion()).toEqual({ ok: false, error: "invalid" });
+    }
+  });
+
+  test("403 is `unauthorized`", async () => {
+    reply(403, { error: "forbidden" });
+    expect(await getVersion()).toEqual({ ok: false, error: "unauthorized" });
   });
 });

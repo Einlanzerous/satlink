@@ -280,3 +280,22 @@ describe("theme", () => {
     }
   });
 });
+
+describe("version footer", () => {
+  test("shows the version the API reports", async () => {
+    vi.stubGlobal("fetch", (url: string) =>
+      String(url) === "/api/version"
+        ? Promise.resolve(new Response(JSON.stringify({ version: "1.2.3" }), { status: 200 }))
+        : Promise.reject(new TypeError("offline")),
+    );
+    const { wrapper } = await mountAt("/practices");
+    await flushPromises();
+    expect(wrapper.find(".version").text()).toBe("Version 1.2.3");
+  });
+
+  test("a failed read says unknown, not a version", async () => {
+    const { wrapper } = await mountAt("/practices");
+    await flushPromises();
+    expect(wrapper.find(".version").text()).toBe("Version unknown");
+  });
+});

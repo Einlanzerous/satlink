@@ -34,6 +34,7 @@ Bun.serve({
       storage = name;
       return new Response(storage);
     }
+    if (url.pathname === "/api/version") return Response.json({ version: "1.4.2" });
     if (url.pathname === "/api/practices") return Response.json(syntheticPractices(scenario));
     const service = /^\/api\/services\/([^/]+)$/.exec(url.pathname);
     if (url.pathname !== "/api/overview" && service === null) {

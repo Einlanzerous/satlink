@@ -5,6 +5,13 @@ Everything except `GET /healthz` sits behind the fail-closed Cloudflare Access c
 invalid assertion, or an email off the allowlist, is `403` with no detail. `GET /healthz` is the
 one open route. A new route goes under `/api` and inherits the gate.
 
+## `GET /api/version` (SATL-87)
+
+`{ "version": "<string>" }`: the running build's version, from the same `resolveBuildIdentity` as
+`/healthz` (set at image build, CLAUDE.md invariant 6), so the two always agree. Behind the Access gate like
+every `/api` route. An unstamped or non-semver build reports `"dev"`, never a repaired or guessed value. The
+sha is not here; it stays on `/healthz`.
+
 ## `GET /api/collectors`
 
 Each registered collector's latest run and whether it is stale. See `docs/design.md`.

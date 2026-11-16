@@ -7,6 +7,7 @@ import type { ServiceSource } from "./services/index.js";
 import { mountServices } from "./routes/services.js";
 import type { PracticesSource } from "./practices/index.js";
 import { mountPractices } from "./routes/practices.js";
+import { mountVersion } from "./routes/version.js";
 import { mountStatic } from "./routes/static.js";
 import { mountHealth, type HealthDeps } from "./routes/health.js";
 
@@ -32,6 +33,7 @@ export function createApp(deps: AppDeps): Hono {
   // `GET /healthz` through and nothing else, so a route added later inherits it.
   app.use("*", deps.access);
   mountHealth(app, { ...deps, collectors: deps.collectors.summary });
+  mountVersion(app, deps.identity);
   mountCollectors(app, deps.collectors);
   mountOverview(app, deps.overview);
   mountServices(app, deps.services);
