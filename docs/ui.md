@@ -169,3 +169,10 @@ rules in `lib/storage.ts`, thresholds and `storageTone` in `shared/src/host.ts`)
 The box card's "Container memory" item (SATL-45) lists the largest containers (eight, then "and N more"):
 name, used over limit with a meter, or "(no limit)" and no meter when the container has none. Every reading
 kind goes through `ReadingView`, so an unreadable source is the usual `unavailable` text, never 0 B.
+
+# Version footer (SATL-87)
+
+The sidebar's foot draws one quiet line, "Version <x>", read once on load from `GET /api/version`
+(`getVersion` in `api/client.ts`, drawn by `SideNav.vue`). `dev` is drawn as reported. A failed or malformed
+read, and the moment before it answers, draw "Version unknown", never a guess. It is hidden on the collapsed
+rail (the `lbl` class). The mock serves a synthetic `1.4.2`.

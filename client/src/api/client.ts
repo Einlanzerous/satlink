@@ -112,3 +112,20 @@ export function getService(
     signal,
   );
 }
+
+/**
+ * The running build's version (`GET /api/version`). `dev` is a real answer (an unstamped build);
+ * anything that is not a non-empty string is `invalid`, so the footer never draws a made-up one.
+ */
+export function getVersion(signal?: AbortSignal): Promise<ApiResult<string>> {
+  return apiGet(
+    "/version",
+    (body) => {
+      const v =
+        typeof body === "object" && body !== null ? (body as { version?: unknown }).version : null;
+      return typeof v === "string" && v !== "" ? v : null;
+    },
+    {},
+    signal,
+  );
+}

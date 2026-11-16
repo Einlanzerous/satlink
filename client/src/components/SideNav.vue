@@ -5,7 +5,7 @@ import ThemeSwitch from "./ThemeSwitch.vue";
 
 const collapsed = defineModel<boolean>("collapsed", { required: true });
 const theme = defineModel<ThemeChoice>("theme", { required: true });
-defineProps<{ title: string }>();
+defineProps<{ title: string; version: string | null }>();
 </script>
 
 <template>
@@ -48,6 +48,9 @@ defineProps<{ title: string }>();
       </li>
     </ul>
     <div class="foot">
+      <div class="version lbl">
+        {{ version === null ? "Version unknown" : `Version ${version}` }}
+      </div>
       <ThemeSwitch v-model="theme" />
       <button
         type="button"
@@ -100,6 +103,14 @@ defineProps<{ title: string }>();
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.version {
+  font-size: 11px;
+  color: var(--text-nav);
+  opacity: 0.8;
+  padding: 0 4px;
+  font-variant-numeric: tabular-nums;
 }
 
 .collapsed .foot {
