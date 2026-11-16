@@ -176,10 +176,27 @@ the target without that suffix. Joins are by exact string equality:
 | ledger  | the matrix service name equals the service name (the prod target's name; the `dev` environment is its dev face)                      |
 
 Traefik subjects are the router name exactly as logged, `@provider` suffix included (`traefik-rollup`,
-docs/collectors/traefik.md), and only the exact name joins: a variant router of a service (a `-public` or
-`-auth` router) or a router that is no service is attributed to no row. Against a real access log 8 of 20
-routers matched a target and 12 matched none, 7 of them name variants of a service; an explicit alias
-table would attribute them and is a follow-up, not guessed from prefixes.
+docs/collectors/traefik.md). A router joins a target by exact name, or through the alias table
+(SATL-48): `server/src/overview/router-aliases.json`, checked in, rows of `{router, service, reason}`.
+`router` is the name before `@` (any provider), `service` is a probe target name, `reason` is required.
+An aliased router is combined with the target's own routers (max p95, summed rate), on the Overview and
+on the Service drill-down alike. Nothing else is attributed: a router in neither the table nor the
+target list (a variant nobody listed, a router that is no service) feeds no row and is never folded
+into one by prefix. The table is edited by pull request, like `targets.json`.
+
+`GET /api/overview` reports those routers as `traffic`, a reading of `{routers, unattributed}`: the
+distinct routers with samples in the 24 h read window and how many of them feed no target, so a new
+router is visible. `unattributed: 0` is a measurement (routers were observed, all attributed); with no
+router samples the reading is `unavailable`, and a failing or unregistered Traefik collector hides it
+like every other reading. The count is a number only; router names are not returned.
+
+The table cannot drift silently: `bun run verify:router-aliases` (in `server/`) reads the edge's
+file-provider router config (default `~/construct-server/config/traefik/dynamic/routers.yml`, or the
+path given) and fails when an alias names a router the config no longer has or maps it to a service
+other than the one it forwards to; it lists the routers that feed no target. CI has no estate checkout,
+so it is run by hand when the edge's routers change; the unit tier pins the table's own shape (every
+service is a registered target, no alias shadows an exact-name router, no duplicates, a reason on every
+row).
 
 A service present in one source and missing from another keeps its row; the missing sections are
 `unavailable` with `not_in_source` (no container, router or ledger entry), or `not_comparable` for a

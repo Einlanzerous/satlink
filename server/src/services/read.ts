@@ -9,6 +9,7 @@ import {
   readTraffic,
   READ_WINDOW_MS,
 } from "../overview/read.js";
+import { routersFeeding, type RouterAliases } from "../overview/router-aliases.js";
 import { DAY_MS, HOUR_MS, METRIC, type Db } from "../store/types.js";
 import type { ProbeHistory, ServiceSnapshot, TrafficHour } from "./types.js";
 
@@ -138,14 +139,16 @@ export async function readServiceSnapshot(
   now: Date,
   name: string,
   targets: ServiceSnapshot["targets"],
-): Promise<Omit<ServiceSnapshot, "now" | "statuses" | "name" | "targets">> {
+  aliases: RouterAliases,
+): Promise<Omit<ServiceSnapshot, "now" | "statuses" | "name" | "targets" | "routerAliases">> {
   const names = [targets.prod, targets.dev].filter((t): t is string => t !== undefined);
+  const routers = routersFeeding(names, aliases);
   const from = new Date(now.getTime() - READ_WINDOW_MS);
   const [latest, probeHistory, traffic, trafficHours, ledger, reportedDeploys] = await Promise.all([
     readLatest(db, from, names),
     readProbeHistory(db, now, names),
-    readTraffic(db, from, names),
-    readTrafficHours(db, now, names),
+    readTraffic(db, from, routers),
+    readTrafficHours(db, now, routers),
     readLedger(db, from),
     readReportedDeploys(db, now, name),
   ]);

@@ -419,7 +419,29 @@ describe("known answers over seeded samples", () => {
       "services[1].devChip.value.releasesAhead",
       "services[1].prod.requestRate.value.perMinute",
       "services[4].prod.restarts.value",
+      // both seeded routers are targets: zero unattributed of two is a measurement
+      "traffic.value.unattributed",
     ]);
+  });
+
+  test("a router in neither the table nor the target list is counted, and an aliased one is not", async () => {
+    await seed();
+    await insertSamples(db, [
+      s("alpha-public@file", "requests", ago(2 * MIN), 4),
+      s("stray@file", "requests", ago(2 * MIN), 1),
+    ]);
+    const collectors = { ...noCollectors, list: async () => allOk };
+    const overview = createOverview({
+      db,
+      collectors,
+      targets: TARGETS,
+      mounts: MOUNTS,
+      routerAliases: new Map([["alpha-public", "alpha"]]),
+    });
+    expect((await overview("prod")).traffic).toMatchObject({
+      kind: "value",
+      value: { routers: 4, unattributed: 1 },
+    });
   });
 });
 

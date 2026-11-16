@@ -1,6 +1,7 @@
 import { OVERVIEW_ENVS, type OverviewEnv, type ServiceResponse } from "@satlink/shared";
 import type { CollectorStatusSource } from "../collector/status.js";
 import { coalesced } from "../lib/coalesced.js";
+import { ROUTER_ALIASES, type RouterAliases } from "../overview/router-aliases.js";
 import { splitTarget } from "../overview/shape.js";
 import { clock, type Db } from "../store/types.js";
 import { buildService } from "./build.js";
@@ -29,6 +30,8 @@ export interface ServiceDeps {
   collectors: Pick<CollectorStatusSource, "list">;
   /** The probe's target list: the registered services are exactly the names in it, `-dev` stripped. */
   targets: readonly string[];
+  /** Router name to target; the checked-in table unless a test supplies its own. */
+  routerAliases?: RouterAliases;
   /** How long a built response is served again; a parameter only so tests can move it. */
   cacheTtlMs?: number;
 }
@@ -39,6 +42,7 @@ export interface ServiceDeps {
  * not by what clients ask for: the route turns an unknown name away before it gets here.
  */
 export function createServices(deps: ServiceDeps): ServiceSource {
+  const aliases = deps.routerAliases ?? ROUTER_ALIASES;
   const faces = new Map<string, { prod?: string; dev?: string }>();
   for (const target of deps.targets) {
     const { service, env } = splitTarget(target);
@@ -59,10 +63,17 @@ export function createServices(deps: ServiceDeps): ServiceSource {
       const now = clock.now();
       const [list, read] = await Promise.all([
         deps.collectors.list(),
-        readServiceSnapshot(deps.db, now, name, targets),
+        readServiceSnapshot(deps.db, now, name, targets, aliases),
       ]);
       return buildService(
-        { now, statuses: new Map(list.map((c) => [c.name, c])), name, targets, ...read },
+        {
+          now,
+          statuses: new Map(list.map((c) => [c.name, c])),
+          name,
+          targets,
+          routerAliases: aliases,
+          ...read,
+        },
         env,
       );
     },

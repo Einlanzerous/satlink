@@ -14,6 +14,7 @@ export interface ProbeHistory {
 
 /** One router's samples of one metric in one UTC hour. */
 export interface TrafficHour {
+  /** The router name (before the `@`), which `attributedTo` maps to a target. */
   target: string;
   metric: string;
   /** Whole hours since the epoch (UTC). */
@@ -39,6 +40,7 @@ export interface ServiceSnapshot {
   probeHistory: ReadonlyMap<string, ProbeHistory>;
   /** The last hour of each of the service's routers (the Overview's current reading). */
   traffic: TrafficRow[];
+  routerAliases: ReadonlyMap<string, string>;
   /** The service's routers by hour over the last 24 h. */
   trafficHours: TrafficHour[];
   ledger: Snapshot["ledger"];

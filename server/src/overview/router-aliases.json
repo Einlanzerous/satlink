@@ -1,0 +1,57 @@
+[
+  {
+    "router": "argosy-auth",
+    "service": "argosy",
+    "reason": "the authenticated path to the argosy backend"
+  },
+  {
+    "router": "lyceum-public",
+    "service": "lyceum",
+    "reason": "the direct public path to the lyceum backend"
+  },
+  {
+    "router": "lyceum-public-auth",
+    "service": "lyceum",
+    "reason": "the authenticated public path to the lyceum backend"
+  },
+  {
+    "router": "chronicle-public",
+    "service": "chronicle",
+    "reason": "the direct public path to the chronicle backend"
+  },
+  {
+    "router": "chronicle-public-auth",
+    "service": "chronicle",
+    "reason": "the authenticated public path to the chronicle backend"
+  },
+  {
+    "router": "catenary-public",
+    "service": "catenary",
+    "reason": "the direct public path to the catenary backend"
+  },
+  {
+    "router": "catenary-public-auth",
+    "service": "catenary",
+    "reason": "the authenticated public path to the catenary backend"
+  },
+  {
+    "router": "cook-login",
+    "service": "cook_book",
+    "reason": "the login path of the cook_book backend (the router is not named after the compose service)"
+  },
+  {
+    "router": "cook-public",
+    "service": "cook_book",
+    "reason": "the public path of the cook_book backend (the router is not named after the compose service)"
+  },
+  {
+    "router": "switchyard-github-webhook",
+    "service": "switchyard",
+    "reason": "the GitHub webhook path to the switchyard backend"
+  },
+  {
+    "router": "trestle-media",
+    "service": "trestle",
+    "reason": "the media path of the trestle backend"
+  }
+]

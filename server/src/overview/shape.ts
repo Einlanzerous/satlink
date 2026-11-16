@@ -22,6 +22,15 @@ export function splitTarget(target: string): { service: string; env: "prod" | "d
 /** A Traefik router is named `<name>@<provider>`; the name is the join key. */
 export const routerName = (subject: string): string => subject.split("@")[0]!;
 
+/**
+ * The target a router's traffic belongs to: its alias when the checked-in table names one,
+ * otherwise its own name. Never a prefix guess; a router that is neither stays unattributed.
+ */
+export const attributedTo = (subject: string, aliases: ReadonlyMap<string, string>): string => {
+  const name = routerName(subject);
+  return aliases.get(name) ?? name;
+};
+
 export type CodedState = ProbedState | "unprobed";
 const STATE_BY_CODE = new Map<number, CodedState>(
   Object.entries(PROBE_STATE_CODES).map(([state, code]) => [code, state as CodedState]),

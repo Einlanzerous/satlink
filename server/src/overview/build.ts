@@ -32,6 +32,7 @@ import {
   indexLedger,
   statusReading,
   trafficReadings,
+  unattributedRouters,
   unrecognised,
 } from "./readings.js";
 import {
@@ -248,7 +249,13 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
 
   const blockOf = (target: string, blockEnv: "prod" | "dev"): EnvBlock => {
     const smp = sample(target, PROBE_METRIC.state);
-    const { p95, requestRate } = trafficReadings(traefik, s.traffic, target, s.now);
+    const { p95, requestRate } = trafficReadings(
+      traefik,
+      s.traffic,
+      target,
+      s.now,
+      s.routerAliases,
+    );
     const dockerOf = <T>(metric: string, map: (v: number) => T) =>
       dockerReading(docker, sample(target, metric), s.now, map);
     return {
@@ -476,6 +483,7 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
       practices: notWired("SATL-35", "the practices snapshot job is not built"),
       evals: notWired("SATL-37", "the evals board has no data source yet"),
     },
+    traffic: unattributedRouters(traefik, s.traffic, s.targets, s.routerAliases, s.now),
     services: rows,
     box: {
       disks,

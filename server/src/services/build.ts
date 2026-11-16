@@ -34,7 +34,7 @@ import {
   trafficReadings,
   unrecognised,
 } from "../overview/readings.js";
-import { hourOf, latestKey, stateOfCode } from "../overview/shape.js";
+import { attributedTo, hourOf, latestKey, stateOfCode } from "../overview/shape.js";
 import type { LatestSample } from "../overview/types.js";
 import { DAY_MS, HOUR_MS, METRIC } from "../store/types.js";
 import type { ProbeHistory, ServiceSnapshot, TrafficHour } from "./types.js";
@@ -169,8 +169,8 @@ export function buildService(s: ServiceSnapshot, env: OverviewEnv): ServiceRespo
 
   // --- traffic ---------------------------------------------------------------------------------
   const trafficOf = (target: string): Traffic => {
-    const current = trafficReadings(traefik, s.traffic, target, s.now);
-    const rows = s.trafficHours.filter((r) => r.target === target);
+    const current = trafficReadings(traefik, s.traffic, target, s.now, s.routerAliases);
+    const rows = s.trafficHours.filter((r) => attributedTo(r.target, s.routerAliases) === target);
     const of = (metric: string, hourIdx: number): TrafficHour[] =>
       rows.filter((r) => r.metric === metric && r.hourIdx === hourIdx);
 
