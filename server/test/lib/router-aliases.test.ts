@@ -197,6 +197,43 @@ describe("the Service drill-down", () => {
     expect(points[23]!.requestRate.perMinute).toBe(14);
   });
 
+  test("an alias to a -dev target feeds the dev face, and both faces can carry aliases", () => {
+    const aliases = new Map([
+      ["alpha-public", "alpha"],
+      ["alpha-dev-public", "alpha-dev"],
+    ]);
+    const r = buildService(
+      snap({
+        targets: { prod: "alpha", dev: "alpha-dev" },
+        routerAliases: aliases,
+        traffic: [
+          row("alpha@docker", "requests", { sum: 600 }),
+          row("alpha-public@file", "requests", { sum: 240 }),
+          row("alpha-dev-public@file", "requests", { sum: 120 }),
+        ],
+        trafficHours: [
+          hour("alpha", nowHour, "requests", 600),
+          hour("alpha-public", nowHour, "requests", 240),
+          hour("alpha-dev-public", nowHour, "requests", 120),
+        ],
+      }),
+      "both",
+    );
+    const last = (t: { series24h: unknown }) =>
+      (t.series24h as { value: Array<{ requestRate: { perMinute: number } }> }).value[23]!
+        .requestRate.perMinute;
+    expect(r.prod!.traffic.requestRate).toMatchObject({ value: { perMinute: 14 } });
+    expect(last(r.prod!.traffic)).toBe(14);
+    expect(r.dev!.traffic.requestRate).toMatchObject({ value: { perMinute: 2 } });
+    expect(last(r.dev!.traffic)).toBe(2);
+    expect(routersFeeding(["alpha", "alpha-dev"], aliases).sort()).toEqual([
+      "alpha",
+      "alpha-dev",
+      "alpha-dev-public",
+      "alpha-public",
+    ]);
+  });
+
   test("routersFeeding adds exactly the aliases of the asked names", () => {
     const aliases = new Map([
       ["alpha-public", "alpha"],
@@ -223,6 +260,12 @@ describe("the checked-in table", () => {
 
   test("no alias router is itself a target name (the exact join already attributes it)", () => {
     for (const r of aliasRows) expect(names.has(r.router)).toBe(false);
+  });
+
+  test("an alias keyed by a target's own name is refused at parse time", () => {
+    const row = { router: "alpha", service: "beta", reason: "x" };
+    expect(() => parseRouterAliases([row], ["alpha", "beta"])).toThrow(/own name/);
+    expect(parseRouterAliases([row], ["beta"]).get("alpha")).toBe("beta");
   });
 
   test("the loaded table is the file, and a router listed twice or with a suffix is refused", () => {
@@ -262,6 +305,35 @@ describe("the router config check", () => {
       { name: "alpha-admin", service: "blackhole" },
       { name: "stray", service: "stray" },
     ]);
+  });
+
+  test("a comment or blank line inside the routers block does not end it", () => {
+    const y = `http:
+  routers:
+    one:
+      service: one
+  # a comment at section indent
+
+    two:
+      service: two
+  services:
+    one:
+      service: not-a-router
+`;
+    expect(readConfigRouters(y).map((r) => r.name)).toEqual(["one", "two"]);
+  });
+
+  test("a router entry the scan cannot read fails loudly, never attaches to the previous router", () => {
+    const y = `  routers:
+    one:
+      service: one
+    "dotted.name":
+      service: two
+`;
+    expect(() => readConfigRouters(y)).toThrow(/unreadable router entry/);
+    expect(() => readConfigRouters("  routers:\n    a.b:\n      service: x\n")).toThrow(
+      /unreadable/,
+    );
   });
 
   test("a stale alias, a wrong service and the unattributed routers are reported", () => {

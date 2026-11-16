@@ -438,9 +438,13 @@ describe("known answers over seeded samples", () => {
       mounts: MOUNTS,
       routerAliases: new Map([["alpha-public", "alpha"]]),
     });
+    // The seed's own routers are whatever it wrote; only the two added here are this test's claim.
+    const [counted] = await sql<{ n: number }[]>`
+      select count(distinct split_part(subject, '@', 1))::int as n from samples
+      where metric in ('requests', 'latency_p95_ms') and subject not in ('alpha-public@file', 'stray@file')`;
     expect((await overview("prod")).traffic).toMatchObject({
       kind: "value",
-      value: { routers: 4, unattributed: 1 },
+      value: { routers: counted!.n + 2, unattributed: 1 },
     });
   });
 });

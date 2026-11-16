@@ -125,6 +125,10 @@ the latest run, so a row whose `status` is `unavailable` can still show its earl
   un-promoted version), and `openAlerts`, `mtta`, `activeUsers`, `practices`, `evals` as `not_wired`
   naming SATL-9, SATL-32, SATL-35 and SATL-37. The Users column and Users-online KPI of the design
   are cut.
+- `traffic`: `{routers, unattributed}`, the distinct Traefik routers with samples in the 24 h read
+  window and how many feed no target (not a target's name, not in the alias table; see "Service
+  identity and the joins"). Counts only, never router names. A `value`; `unavailable` with no router
+  samples or a failing collector, `not_wired` when the collector is not registered (SATL-21).
 - `services`: one row per service, attention first (unreachable, unhealthy, no data, unprobed,
   healthy), then by name. Per requested env (`prod`, `dev`): `status`, `identity` (`version` and
   `sha` exactly as reported: a `v` prefix stays, nothing is repaired, an unsent field is null),
