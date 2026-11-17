@@ -46,7 +46,9 @@ const CONTRACT_PATH = "/healthz";
 
 // The one repo this project ships. Its compose block has no healthcheck (the image's own
 // HEALTHCHECK checks the body, and an override would not) and no published port, so the
-// generic derive cannot probe it. A named exception, not a rule: no other service gets it.
+// generic derive cannot probe it. A named exception, not a rule: it needs BOTH the satlink
+// image and the service name `satlink`, so a worker or second instance on the same image
+// stays an ordinary candidate.
 export const SELF_REPO = "satlink";
 
 interface Block {
@@ -143,7 +145,9 @@ export interface Candidate {
   hostPort: number | null;
   /** The path its compose healthcheck dials, when that is an HTTP one. */
   healthPath: string | null;
-  /** True for the SELF_REPO block: this project's own service (see SELF_REPO). */
+  /** Where `port` came from, so a self row's basis does not claim more than the code did. */
+  portSource: "healthcheck" | "published" | "environment" | null;
+  /** True only for the service named SELF_REPO on the SELF_REPO image (see SELF_REPO). */
   self: boolean;
 }
 
@@ -160,13 +164,22 @@ export function readCandidates(compose: string, repoNames: ReadonlySet<string>):
     const firstPublished = /:(\d+)$/.exec(
       (b.ports[0] ?? "").replace(/\$\{[A-Z0-9_]+:-(\d+)\}/g, "$1"),
     );
-    const self = repo === SELF_REPO;
-    const port = hc?.port ?? (firstPublished ? Number(firstPublished[1]) : self ? b.envPort : null);
+    const self = repo === SELF_REPO && b.name === SELF_REPO;
+    const published = firstPublished ? Number(firstPublished[1]) : null;
+    const portSource: Candidate["portSource"] = hc
+      ? "healthcheck"
+      : published !== null
+        ? "published"
+        : self && b.envPort !== null
+          ? "environment"
+          : null;
+    const port = hc?.port ?? published ?? (self ? b.envPort : null);
     out.push({
       name: b.name,
       port,
       hostPort: port === null ? null : publishedPort(b.ports, port),
       healthPath: hc?.path ?? null,
+      portSource,
       self,
     });
   }
@@ -195,7 +208,13 @@ export function toTarget(c: Candidate, verified: Verification | null): DerivedTa
   if (c.healthPath === CONTRACT_PATH) return target(url, "compose healthcheck on /healthz");
   // Our own code, whose /healthz is invariant 6, and a service with no host port to dial. This
   // proves the contract answered at asOf, never liveness: only an outside observer can.
-  if (c.self) return target(url, "self: port from compose PORT, not verified at derivation");
+  if (c.self) {
+    const from = { healthcheck: "healthcheck", published: "published port", environment: "PORT" };
+    return target(
+      url,
+      `self: port from compose ${from[c.portSource!]}, not verified at derivation`,
+    );
+  }
   if (verified === "contract") return target(url, "contract verified at derivation");
   if (c.hostPort === null) return target(null, "no published port to verify");
   if (verified === "other")

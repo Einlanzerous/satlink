@@ -323,14 +323,63 @@ ${env}
         basis: "self: no PORT in compose",
       });
     });
-    test("the exception is only for satlink: another service's PORT is not read", () => {
-      const compose = satlinkBlock("      - PORT=4018").replace(/satlink:/g, "amber:");
-      const [cand] = readCandidates(compose, names);
-      expect(cand).toMatchObject({ name: "amber", self: false, port: null });
-      expect(toTarget(cand!, null)).toMatchObject({
-        url: null,
-        basis: "no HTTP port in compose",
+    test("the exception is only for the satlink service on the satlink image", () => {
+      const block = satlinkBlock("      - PORT=4018");
+      const asAmberImage = block.replace("einlanzerous/satlink:", "einlanzerous/amber:");
+      const worker = block.replace("  satlink:", "  satlink-worker:");
+      const cases = [
+        ["an amber-image service named satlink", asAmberImage, "satlink"],
+        ["a differently named service on the satlink image", worker, "satlink-worker"],
+        [
+          "a dev instance on the satlink image",
+          block.replace("  satlink:", "  satlink-dev:"),
+          "satlink-dev",
+        ],
+      ] as const;
+      for (const [label, compose, name] of cases) {
+        const [cand] = readCandidates(compose, names);
+        expect(cand, label).toMatchObject({ self: false, port: null });
+        expect(cand!.name).toBe(name);
+        expect(toTarget(cand!, null), label).toMatchObject({
+          url: null,
+          basis: "no HTTP port in compose",
+        });
+      }
+    });
+    test("the basis names where the port came from", () => {
+      const published = satlinkBlock("      - PORT=4018").replace(
+        "    expose:",
+        '    ports:\n      - "127.0.0.1:4019:4019"\n    expose:',
+      );
+      const [pub] = readCandidates(published, names);
+      expect(toTarget(pub!, null)).toMatchObject({
+        url: "http://satlink:4019/healthz",
+        basis: "self: port from compose published port, not verified at derivation",
       });
+      const hc = satlinkBlock("      - PORT=4018").replace(
+        "    expose:",
+        '    healthcheck:\n      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:4020/readyz"]\n    expose:',
+      );
+      const [h] = readCandidates(hc, names);
+      expect(toTarget(h!, null)).toMatchObject({
+        url: "http://satlink:4020/healthz",
+        basis: "self: port from compose healthcheck, not verified at derivation",
+      });
+    });
+    test("PORT forms the reader does not parse fail honest: no port, never a guess", () => {
+      for (const env of [
+        "      PORT: 4018",
+        "      - PORT=${PORT:-4018}",
+        '      - PORT="4018"',
+        "  - PORT=4018",
+      ]) {
+        const [cand] = readCandidates(satlinkBlock(env), names);
+        expect(cand, env).toMatchObject({ self: true, port: null });
+        expect(toTarget(cand!, null), env).toMatchObject({
+          url: null,
+          basis: "self: no PORT in compose",
+        });
+      }
     });
     test("the checked-in list has the satlink self row", () => {
       expect(targetsJson.find((t) => t.name === "satlink")).toEqual({
