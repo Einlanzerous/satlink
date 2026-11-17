@@ -70,18 +70,8 @@
     "reason": "public catch-all: every unmatched host is denied by design, forwards to the blackhole backend"
   },
   {
-    "router": "arcus",
-    "intentional": "arcus",
-    "reason": "dashboard app being decommissioned: its router goes away soon; delete this row in the same change that removes the router (SATL-98)"
-  },
-  {
-    "router": "genzo",
-    "intentional": "genzo",
-    "reason": "no probe target yet, tracked by SATL-98"
-  },
-  {
     "router": "wiki",
     "intentional": "wiki",
-    "reason": "no probe target yet, tracked by SATL-98"
+    "reason": "an Access-gated internal-entrypoint app with a real backend and no probe target yet, tracked by SATL-98"
   }
 ]

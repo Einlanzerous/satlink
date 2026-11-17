@@ -208,6 +208,9 @@ router) is also `intentional`, by a rule in code that sits below both attributio
 changes an attribution. Classification is per subject; counting is per router name, and when one name
 spans providers the stricter result wins (unmapped, then intentional, then attributed).
 
+This changes the reading: `unattributed` narrows (it used to be every router feeding no target; it is now
+those that feed no target and are not declared intentional) and `intentional` is additive (a new field).
+
 `GET /api/overview` reports those routers as `traffic`, a reading of `{routers, unattributed,
 intentional}`: the distinct routers with samples in the 24 h read window, how many feed no target and
 are not declared (so a new router is visible), and how many are declared intentional. `routers`

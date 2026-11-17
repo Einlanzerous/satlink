@@ -12,7 +12,7 @@ import {
   routersFeeding,
 } from "../../src/overview/router-aliases";
 import aliasRows from "../../src/overview/router-aliases.json";
-import { attributedTo, classifyRouter, latestKey, routerName } from "../../src/overview/shape";
+import { attributedTo, classifyRouter, latestKey } from "../../src/overview/shape";
 import type { Snapshot, TrafficRow } from "../../src/overview/types";
 import { buildService } from "../../src/services/build";
 import type { ServiceSnapshot, TrafficHour } from "../../src/services/types";
@@ -143,7 +143,9 @@ describe("the unattributed-router count", () => {
     expect(attributed + 2 + 2).toBe(7);
   });
 
-  test("the identity routers = attributed + intentional + unattributed holds on a mixed fixture", () => {
+  test("a second mixed fixture gives hard-coded known answers and the identity holds", () => {
+    // Distinct names: alpha, alpha-public, beta (attributed 3); lockout declared, api by the
+    // internal rule (intentional 2); ghost, ghost2 (unmapped 2). lockout spans two providers.
     const subjects = [
       "alpha@docker",
       "alpha-public@file",
@@ -154,20 +156,11 @@ describe("the unattributed-router count", () => {
       "ghost2@docker",
       "beta@file",
     ];
-    const known = new Set(["alpha", "beta"]);
-    const by = new Map<string, string>();
-    const order = { attributed: 0, intentional: 1, unmapped: 2 } as const;
-    for (const sub of subjects) {
-      const c = classifyRouter(sub, ALIASES, INTENTIONAL, known);
-      const prev = by.get(routerName(sub)) as keyof typeof order | undefined;
-      if (prev === undefined || order[c] > order[prev]) by.set(routerName(sub), c);
-    }
-    const n = (c: string) => [...by.values()].filter((v) => v === c).length;
     const r = overview(subjects.map((sub) => row(sub, "requests")));
     expect(r.traffic).toMatchObject({
-      value: { routers: by.size, unattributed: n("unmapped"), intentional: n("intentional") },
+      value: { routers: 7, unattributed: 2, intentional: 2 },
     });
-    expect(n("attributed") + n("intentional") + n("unmapped")).toBe(by.size);
+    expect(3 + 2 + 2).toBe(7);
   });
 
   test("zero is a measurement when every observed router is attributed or intentional", () => {
@@ -581,13 +574,34 @@ describe("the router config check", () => {
     expect(check.wrongService).toEqual(["noservice"]);
   });
 
-  test("the verifier exits 1 on an unmapped config router", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "routers-"));
-    const file = join(dir, "routers.yml");
-    writeFileSync(file, "http:\n  routers:\n    zzz-nobody:\n      service: nowhere\n");
+  describe("the verifier exit code over the real table", () => {
     const script = join(import.meta.dir, "../../src/overview/verify-router-aliases.ts");
-    const run = Bun.spawnSync(["bun", script, file], { stdout: "pipe", stderr: "pipe" });
-    expect(run.exitCode).toBe(1);
-    expect(run.stderr.toString()).toContain("unmapped: zzz-nobody");
+    // A config in which every router is accounted for: each real target, mapped alias and
+    // intentional row, forwarding where its row declares.
+    const accounted = (): string => {
+      const entries: Array<[string, string]> = [
+        ...targets.map((t): [string, string] => [t.name, t.name]),
+        ...[...ROUTER_ALIASES],
+        ...[...INTENTIONAL_ROUTERS],
+      ];
+      return `http:\n  routers:\n${entries.map(([n, svc]) => `    ${n}:\n      service: ${svc}\n`).join("")}`;
+    };
+    const run = (yaml: string) => {
+      const dir = mkdtempSync(join(tmpdir(), "routers-"));
+      const file = join(dir, "routers.yml");
+      writeFileSync(file, yaml);
+      const out = Bun.spawnSync(["bun", script, file], { stdout: "pipe", stderr: "pipe" });
+      return { code: out.exitCode, err: out.stderr.toString() };
+    };
+
+    test("a fully accounted config exits 0", () => {
+      expect(run(accounted())).toEqual({ code: 0, err: "" });
+    });
+
+    test("one extra unmapped router is the only reason for exit 1", () => {
+      const out = run(`${accounted()}    zzz-nobody:\n      service: nowhere\n`);
+      expect(out.code).toBe(1);
+      expect(out.err).toBe("unmapped: zzz-nobody is no target, alias or intentional row\n");
+    });
   });
 });
