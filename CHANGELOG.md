@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.0](https://github.com/Einlanzerous/satlink/compare/v0.6.0...v0.7.0) (2026-11-17)
+
+
+### Features
+
+* **overview:** intentional router rows and a three-number traffic reading (SATL-94) ([#52](https://github.com/Einlanzerous/satlink/issues/52)) ([3158c5a](https://github.com/Einlanzerous/satlink/commit/3158c5a43948db895377f5cd973c4b733f7bb14c))
+* **probe:** satlink self row in the services list (SATL-91) ([#51](https://github.com/Einlanzerous/satlink/issues/51)) ([66f66ac](https://github.com/Einlanzerous/satlink/commit/66f66aced31905f5222aa4bf42dc6e2c0a32cf71))
+
 ## [0.6.0](https://github.com/Einlanzerous/satlink/compare/v0.5.1...v0.6.0) (2026-11-16)
 
 
