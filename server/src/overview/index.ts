@@ -6,7 +6,12 @@ import type { Env } from "../env.js";
 import { coalesced } from "../lib/coalesced.js";
 import type { Db } from "../store/types.js";
 import { clock } from "../store/types.js";
-import { ROUTER_ALIASES, type RouterAliases } from "./router-aliases.js";
+import {
+  INTENTIONAL_ROUTERS,
+  ROUTER_ALIASES,
+  type IntentionalRouters,
+  type RouterAliases,
+} from "./router-aliases.js";
 import { buildOverview } from "./build.js";
 import { readSnapshot } from "./read.js";
 
@@ -37,6 +42,8 @@ export interface OverviewDeps {
   mounts: readonly string[];
   /** Router name to target; the checked-in table unless a test supplies its own. */
   routerAliases?: RouterAliases;
+  /** Router name to declared backend for deliberate non-targets; the checked-in map unless a test supplies its own. */
+  routerIntentional?: IntentionalRouters;
   /** How long a built response is served again; a parameter only so tests can move it. */
   cacheTtlMs?: number;
 }
@@ -68,6 +75,7 @@ export function createOverview(deps: OverviewDeps): OverviewSource {
         targets: deps.targets,
         mounts: deps.mounts,
         routerAliases: deps.routerAliases ?? ROUTER_ALIASES,
+        intentionalRouters: deps.routerIntentional ?? INTENTIONAL_ROUTERS,
         ...read,
       },
       env,

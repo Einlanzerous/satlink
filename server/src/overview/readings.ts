@@ -10,8 +10,14 @@ import { METRICS as LEDGER_METRIC } from "../collector/collectors/ledger/matrix.
 import { STALE_AFTER_INTERVALS } from "../collector/status.js";
 import { METRIC } from "../store/types.js";
 import { noSamples, provenance, type Gate } from "./gate.js";
-import { attributedTo, routerName, stateOfCode } from "./shape.js";
-import type { RouterAliases } from "./router-aliases.js";
+import {
+  attributedTo,
+  classifyRouter,
+  routerName,
+  stateOfCode,
+  type RouterClass,
+} from "./shape.js";
+import type { IntentionalRouters, RouterAliases } from "./router-aliases.js";
 import type { LatestSample, Snapshot, TrafficRow } from "./types.js";
 
 // Readings of one service that both the Overview and the Service drill-down show. They live here
@@ -129,29 +135,42 @@ export function trafficReadings(
   };
 }
 
+const STRICTNESS: Record<RouterClass, number> = { attributed: 0, intentional: 1, unmapped: 2 };
+
 /**
- * How many of the routers seen in the read window feed no target (not a target's own name, not in
- * the alias table), so a new router shows up instead of silently adding to nobody. Their traffic
- * is attributed to no row and is not counted as zero anywhere.
+ * The routers seen in the read window, counted by distinct name, in three ways: `unattributed`
+ * feeds no target and nobody declared why (a new router shows up here), `intentional` is declared
+ * (an intentional row, or Traefik's own `internal` provider). Classification is per subject; when
+ * one name spans providers the stricter result wins (unmapped beats intentional beats attributed).
+ * Their traffic is attributed to no row and is not counted as zero anywhere.
  */
 export function unattributedRouters(
   traefik: Gate,
   traffic: readonly TrafficRow[],
   targets: readonly string[],
   aliases: RouterAliases,
+  intentional: IntentionalRouters,
   now: Date,
 ): Reading<TrafficAttribution> {
   if (!traefik.open) return traefik.reading;
-  const routers = new Set(traffic.map((r) => routerName(r.subject)));
-  if (routers.size === 0) return noSamples(traefik);
   const known = new Set(targets);
+  const byName = new Map<string, RouterClass>();
+  for (const r of traffic) {
+    const name = routerName(r.subject);
+    const c = classifyRouter(r.subject, aliases, intentional, known);
+    const prev = byName.get(name);
+    if (prev === undefined || STRICTNESS[c] > STRICTNESS[prev]) byName.set(name, c);
+  }
+  if (byName.size === 0) return noSamples(traefik);
+  const count = (c: RouterClass) => [...byName.values()].filter((v) => v === c).length;
   const newest = new Date(Math.max(...traffic.map((r) => r.last.getTime())));
   return {
     kind: "value",
     ...provenance(traefik, newest, now),
     value: {
-      routers: routers.size,
-      unattributed: [...routers].filter((r) => !known.has(attributedTo(r, aliases))).length,
+      routers: byName.size,
+      unattributed: count("unmapped"),
+      intentional: count("intentional"),
     },
   };
 }

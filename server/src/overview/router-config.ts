@@ -1,4 +1,4 @@
-import type { RouterAliases } from "./router-aliases.js";
+import type { IntentionalRouters, RouterAliases } from "./router-aliases.js";
 
 /** A router of Traefik's file-provider config and the backend service it forwards to. */
 export interface ConfigRouter {
@@ -30,33 +30,36 @@ export function readConfigRouters(yaml: string): ConfigRouter[] {
 }
 
 export interface AliasCheck {
-  /** Aliases whose router is not in the config: the table has drifted from the edge. */
+  /** Rows (either kind) whose router is not in the config: the table has drifted from the edge. */
   stale: string[];
-  /** Aliases whose service differs from the one the router forwards to. */
+  /** Rows whose declared service (mapped) or backend (intentional) differs from the config's, including a router with no `service:` line. */
   wrongService: string[];
-  /** Config routers that feed no target (info: these are the honestly unattributed ones). */
-  unattributed: string[];
+  /** Config routers that are neither an exact target, mapped nor intentional: a failure. */
+  unmapped: string[];
 }
 
 export function checkAliases(
   routers: readonly ConfigRouter[],
   aliases: RouterAliases,
+  intentional: IntentionalRouters,
   targets: readonly string[],
 ): AliasCheck {
   const byName = new Map(routers.map((r) => [r.name, r]));
   const known = new Set(targets);
   const stale: string[] = [];
   const wrongService: string[] = [];
-  for (const [router, service] of aliases) {
-    const found = byName.get(router);
-    if (!found) stale.push(router);
-    else if (found.service !== service) wrongService.push(router);
+  for (const rows of [aliases, intentional]) {
+    for (const [router, declared] of rows) {
+      const found = byName.get(router);
+      if (!found) stale.push(router);
+      else if (found.service !== declared) wrongService.push(router);
+    }
   }
   return {
     stale,
     wrongService,
-    unattributed: routers
-      .filter((r) => !known.has(aliases.get(r.name) ?? r.name))
+    unmapped: routers
+      .filter((r) => !known.has(aliases.get(r.name) ?? r.name) && !intentional.has(r.name))
       .map((r) => r.name),
   };
 }

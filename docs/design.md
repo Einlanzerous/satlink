@@ -186,6 +186,23 @@ keyed by the probe target; the join keys and what a half-present service looks l
 `docs/api.md`. Each request is a handful of queries bounded by the BRIN index on `ts` (24 h window);
 concurrent requests per `env` share one in-flight build and a finished build is served for 10 s (a 6-million-row store made 50 parallel uncached requests take 8 s), never across an `env`, never a failure.
 
+### Traffic attribution (SATL-90)
+
+`traffic` is `{routers, unattributed, intentional}` so a new unmapped router moves `unattributed`
+from 0 to 1. A router that deliberately feeds no target (a deny/blackhole backend, a real backend
+nobody probes) has an intentional row in `router-aliases.json`, kept in its own map so the alias map
+and the drill-down joins are untouched. `intentional` names the backend the edge config forwards the
+router to, so the claim is checkable: `bun run verify:router-aliases` exits 1 on a stale row, a
+wrong declared service or backend, and any file-provider router that is neither a target, mapped nor
+intentional. Classification is per subject (`classifyRouter`: exact target, mapped alias, provider
+`internal`, intentional row, else unmapped; the provider is the last `@` segment), counting is per
+name with the stricter result winning. `unattributed` narrows what it meant; `intentional` is
+additive and mixes declared rows with the `internal` provider rule, which nothing verifies.
+Residual risks: the verifier is manual (SATL-96 schedules it), so between runs an edge change is
+unseen; a declared backend is checked by name only; the verifier covers the file provider only; and
+a removed or renamed router stays in the reading for `ROUTER_FORGET_MS` (7 days) plus the 24 h
+window, about 8 days, while the verifier demands its row be deleted at once.
+
 ## Collectors never write zero when a source is unreadable
 
 A source that cannot be read produces **no observation**, plus a recorded
