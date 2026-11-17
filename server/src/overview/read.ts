@@ -154,7 +154,9 @@ export async function readSnapshot(
   db: Db,
   now: Date,
   mounts: readonly string[],
-): Promise<Omit<Snapshot, "now" | "statuses" | "targets" | "mounts" | "routerAliases">> {
+): Promise<
+  Omit<Snapshot, "now" | "statuses" | "targets" | "mounts" | "routerAliases" | "intentionalRouters">
+> {
   const from = new Date(now.getTime() - READ_WINDOW_MS);
   const [latest, probeHistory, traffic, ledger, disks] = await Promise.all([
     readLatest(db, from),

@@ -249,8 +249,16 @@ export interface OverviewKpis {
 export interface TrafficAttribution {
   /** Distinct routers with samples in the read window. */
   routers: number;
-  /** Of those, routers that are no target's name and are not in the alias table: their traffic feeds no row. */
+  /**
+   * Of those, routers that feed no target and that nobody declared intentional: a new router
+   * shows up here. It narrows what it used to mean (feeds no target); `intentional` is additive.
+   */
   unattributed: number;
+  /**
+   * Of those, routers that feed no target by declaration: an intentional row of the checked-in
+   * table, or Traefik's own `internal` provider (a code rule nothing verifies). Counts only.
+   */
+  intentional: number;
 }
 
 export interface OverviewResponse {

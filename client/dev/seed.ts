@@ -358,7 +358,7 @@ export function syntheticOverview(
       practices: wired("SATL-35"),
       evals: wired("SATL-37"),
     },
-    traffic: value({ routers: 9, unattributed: 2 }, now, "traefik-rollup"),
+    traffic: value({ routers: 9, unattributed: 0, intentional: 2 }, now, "traefik-rollup"),
     services: SPECS.map((s) => row(s, env, now)),
     box: {
       disks: syntheticDisks(storage, now),

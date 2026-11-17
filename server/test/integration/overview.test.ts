@@ -419,7 +419,8 @@ describe("known answers over seeded samples", () => {
       "services[1].devChip.value.releasesAhead",
       "services[1].prod.requestRate.value.perMinute",
       "services[4].prod.restarts.value",
-      // both seeded routers are targets: zero unattributed of two is a measurement
+      // both seeded routers are targets: zero unattributed and zero intentional are measurements
+      "traffic.value.intentional",
       "traffic.value.unattributed",
     ]);
   });
@@ -446,6 +447,34 @@ describe("known answers over seeded samples", () => {
       kind: "value",
       value: { routers: counted!.n + 2, unattributed: 1 },
     });
+  });
+
+  test("an intentional router is counted apart from an unmapped one, and no name leaves the server", async () => {
+    await seed();
+    await insertSamples(db, [
+      s("lockout@file", "requests", ago(2 * MIN), 4),
+      s("stray@file", "requests", ago(2 * MIN), 1),
+    ]);
+    const collectors = { ...noCollectors, list: async () => allOk };
+    const overview = createOverview({
+      db,
+      collectors,
+      targets: TARGETS,
+      mounts: MOUNTS,
+      routerAliases: new Map(),
+      routerIntentional: new Map([["lockout", "blackhole-backend"]]),
+    });
+    const [counted] = await sql<{ n: number }[]>`
+      select count(distinct split_part(subject, '@', 1))::int as n from samples
+      where metric in ('requests', 'latency_p95_ms') and subject not in ('lockout@file', 'stray@file')`;
+    const res = await overview("prod");
+    expect(res.traffic).toMatchObject({
+      kind: "value",
+      value: { routers: counted!.n + 2, unattributed: 1, intentional: 1 },
+    });
+    const json = JSON.stringify(res);
+    expect(json).not.toContain("lockout");
+    expect(json).not.toContain("blackhole-backend");
   });
 });
 

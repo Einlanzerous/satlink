@@ -483,7 +483,14 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
       practices: notWired("SATL-35", "the practices snapshot job is not built"),
       evals: notWired("SATL-37", "the evals board has no data source yet"),
     },
-    traffic: unattributedRouters(traefik, s.traffic, s.targets, s.routerAliases, s.now),
+    traffic: unattributedRouters(
+      traefik,
+      s.traffic,
+      s.targets,
+      s.routerAliases,
+      s.intentionalRouters,
+      s.now,
+    ),
     services: rows,
     box: {
       disks,

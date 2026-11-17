@@ -31,6 +31,35 @@ export const attributedTo = (subject: string, aliases: ReadonlyMap<string, strin
   return aliases.get(name) ?? name;
 };
 
+/** The provider of a router subject: the LAST `@` segment (`x@internal@file` is provider `file`), or null. */
+export const routerProvider = (subject: string): string | null => {
+  const i = subject.lastIndexOf("@");
+  return i < 0 ? null : subject.slice(i + 1);
+};
+
+/** Traefik's own routers (the dashboard and API) carry this provider; only Traefik creates them. */
+export const INTERNAL_PROVIDER = "internal";
+
+export type RouterClass = "attributed" | "intentional" | "unmapped";
+
+/**
+ * What one router subject (`name@provider`) is. First match wins: an exact target name, a mapped
+ * alias, provider `internal` (a code rule, below both attribution steps so it never changes an
+ * attribution), a row in the intentional map, otherwise unmapped.
+ */
+export function classifyRouter(
+  subject: string,
+  aliases: ReadonlyMap<string, string>,
+  intentional: ReadonlyMap<string, string>,
+  targets: ReadonlySet<string>,
+): RouterClass {
+  const name = routerName(subject);
+  if (targets.has(name)) return "attributed";
+  if (targets.has(aliases.get(name) ?? name)) return "attributed";
+  if (routerProvider(subject) === INTERNAL_PROVIDER) return "intentional";
+  return intentional.has(name) ? "intentional" : "unmapped";
+}
+
 export type CodedState = ProbedState | "unprobed";
 const STATE_BY_CODE = new Map<number, CodedState>(
   Object.entries(PROBE_STATE_CODES).map(([state, code]) => [code, state as CodedState]),

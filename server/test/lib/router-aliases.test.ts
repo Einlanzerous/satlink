@@ -1,13 +1,18 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import targets from "../../src/collector/collectors/probe-docker/targets.json";
 import { buildOverview } from "../../src/overview/build";
 import {
+  INTENTIONAL_ROUTERS,
   parseRouterAliases,
+  parseRouterTable,
   ROUTER_ALIASES,
   routersFeeding,
 } from "../../src/overview/router-aliases";
 import aliasRows from "../../src/overview/router-aliases.json";
-import { attributedTo, latestKey } from "../../src/overview/shape";
+import { attributedTo, classifyRouter, latestKey, routerName } from "../../src/overview/shape";
 import type { Snapshot, TrafficRow } from "../../src/overview/types";
 import { buildService } from "../../src/services/build";
 import type { ServiceSnapshot, TrafficHour } from "../../src/services/types";
@@ -19,6 +24,10 @@ import { collectorStatus } from "../support";
 const NOW = new Date("2026-06-01T12:30:00Z");
 const FRESH = new Date(NOW.getTime() - 30_000);
 const ALIASES = new Map([["alpha-public", "alpha"]]);
+const INTENTIONAL = new Map([
+  ["lockout", "blackhole"],
+  ["catchall", "blackhole"],
+]);
 
 const statuses = (...names: string[]) =>
   new Map(names.map((n) => [n, collectorStatus(n, { intervalMs: 60_000 })]));
@@ -37,6 +46,7 @@ const overview = (
   traffic: TrafficRow[],
   aliases = ALIASES,
   st = statuses("probe", "traefik-rollup"),
+  intentional: ReadonlyMap<string, string> = INTENTIONAL,
 ) =>
   buildOverview(
     {
@@ -48,6 +58,7 @@ const overview = (
       probeHistory: [],
       traffic,
       routerAliases: aliases,
+      intentionalRouters: intentional,
       ledger: null,
       diskDaily: new Map(),
     } satisfies Snapshot,
@@ -113,8 +124,111 @@ describe("the unattributed-router count", () => {
     expect(r.traffic).toMatchObject({
       kind: "value",
       source: "traefik-rollup",
-      value: { routers: 5, unattributed: 2 },
+      value: { routers: 5, unattributed: 2, intentional: 0 },
     });
+  });
+
+  test("known answer: 7 routers, 2 unattributed, 2 intentional, 3 attributed counted independently", () => {
+    const names = ["alpha", "beta", "alpha-public", "lockout", "catchall", "stray", "stray2"];
+    const r = overview(names.map((n) => row(`${n}@file`, "requests")));
+    expect(r.traffic).toMatchObject({
+      kind: "value",
+      value: { routers: 7, unattributed: 2, intentional: 2 },
+    });
+    const known = new Set(["alpha", "beta"]);
+    const attributed = names.filter(
+      (n) => classifyRouter(`${n}@file`, ALIASES, INTENTIONAL, known) === "attributed",
+    ).length;
+    expect(attributed).toBe(3);
+    expect(attributed + 2 + 2).toBe(7);
+  });
+
+  test("the identity routers = attributed + intentional + unattributed holds on a mixed fixture", () => {
+    const subjects = [
+      "alpha@docker",
+      "alpha-public@file",
+      "lockout@file",
+      "lockout@docker",
+      "api@internal",
+      "ghost@file",
+      "ghost2@docker",
+      "beta@file",
+    ];
+    const known = new Set(["alpha", "beta"]);
+    const by = new Map<string, string>();
+    const order = { attributed: 0, intentional: 1, unmapped: 2 } as const;
+    for (const sub of subjects) {
+      const c = classifyRouter(sub, ALIASES, INTENTIONAL, known);
+      const prev = by.get(routerName(sub)) as keyof typeof order | undefined;
+      if (prev === undefined || order[c] > order[prev]) by.set(routerName(sub), c);
+    }
+    const n = (c: string) => [...by.values()].filter((v) => v === c).length;
+    const r = overview(subjects.map((sub) => row(sub, "requests")));
+    expect(r.traffic).toMatchObject({
+      value: { routers: by.size, unattributed: n("unmapped"), intentional: n("intentional") },
+    });
+    expect(n("attributed") + n("intentional") + n("unmapped")).toBe(by.size);
+  });
+
+  test("zero is a measurement when every observed router is attributed or intentional", () => {
+    const r = overview([row("lockout@file", "requests"), row("alpha@docker", "requests")]);
+    expect(r.traffic).toMatchObject({
+      kind: "value",
+      value: { routers: 2, unattributed: 0, intentional: 1 },
+    });
+  });
+
+  test("an intentional table with no observed routers is unavailable, not 0", () => {
+    expect(overview([]).traffic).toMatchObject({ kind: "unavailable", reason: "no_samples" });
+  });
+
+  test("an unknown router is unmapped however many intentional rows exist; the provider is not part of a row key", () => {
+    const r = overview([
+      row("unknown@file", "requests"),
+      row("lockout@file", "requests"),
+      row("lockout@docker", "requests"),
+    ]);
+    expect(r.traffic).toMatchObject({ value: { routers: 2, unattributed: 1, intentional: 1 } });
+  });
+
+  test("provider internal is intentional by rule, extracted from the last @ segment", () => {
+    const known = new Set(["alpha"]);
+    const c = (sub: string) => classifyRouter(sub, ALIASES, INTENTIONAL, known);
+    expect(c("api@internal")).toBe("intentional");
+    expect(c("api@file")).toBe("unmapped");
+    expect(c("api@internal@file")).toBe("unmapped");
+    expect(c("alpha@internal")).toBe("attributed");
+    expect(c("alpha-public@internal")).toBe("attributed");
+  });
+
+  test("one name on two providers counts once and the stricter result wins, in either order", () => {
+    const a = row("ghost@internal", "requests");
+    const b = row("ghost@file", "requests");
+    for (const traffic of [
+      [a, b],
+      [b, a],
+    ]) {
+      expect(overview(traffic).traffic).toMatchObject({
+        value: { routers: 1, unattributed: 1, intentional: 0 },
+      });
+    }
+    const declared = overview([
+      row("lockout@internal", "requests"),
+      row("lockout@file", "requests"),
+    ]);
+    expect(declared.traffic).toMatchObject({
+      value: { routers: 1, unattributed: 0, intentional: 1 },
+    });
+  });
+
+  test("an intentional router feeds no service: the Overview rate and p95 are unchanged", () => {
+    const base = [row("alpha@docker", "requests", { sum: 600 })];
+    const withIntentional = [...base, row("lockout@file", "requests", { sum: 6000 })];
+    expect(alphaBlock(overview(withIntentional)).requestRate).toEqual(
+      alphaBlock(overview(base)).requestRate,
+    );
+    const beta = overview(withIntentional).services.find((s) => s.name === "beta")!.prod!;
+    expect(beta.requestRate).toMatchObject({ kind: "unavailable", reason: "not_in_source" });
   });
 
   test("zero unattributed is a measured value when routers were observed", () => {
@@ -234,6 +348,26 @@ describe("the Service drill-down", () => {
     ]);
   });
 
+  test("an intentional router feeds no target's drill-down rate or hourly series", () => {
+    const r = buildService(
+      snap({
+        traffic: [
+          row("alpha@docker", "requests", { sum: 600 }),
+          row("lockout@file", "requests", { sum: 6000 }),
+        ],
+        trafficHours: [
+          hour("alpha", nowHour, "requests", 600),
+          hour("lockout", nowHour, "requests", 6000),
+        ],
+      }),
+      "prod",
+    );
+    const t = r.prod!.traffic;
+    expect(t.requestRate).toMatchObject({ kind: "value", value: { perMinute: 10 } });
+    const points = (t.series24h as { value: Array<{ requestRate: { perMinute: number } }> }).value;
+    expect(points[23]!.requestRate.perMinute).toBe(10);
+  });
+
   test("routersFeeding adds exactly the aliases of the asked names", () => {
     const aliases = new Map([
       ["alpha-public", "alpha"],
@@ -253,8 +387,17 @@ describe("the checked-in table", () => {
 
   test("every alias names a registered target and has a reason", () => {
     for (const r of aliasRows) {
-      expect(names.has(r.service)).toBe(true);
+      if ("service" in r) expect(names.has(r.service)).toBe(true);
       expect(r.reason.length).toBeGreaterThan(0);
+    }
+  });
+
+  test("the real table loads against the real targets: no intentional row names a target as router or backend", () => {
+    const loaded = parseRouterTable(aliasRows, [...names]);
+    expect(loaded.aliases.size + loaded.intentional.size).toBe(aliasRows.length);
+    for (const [router, backend] of INTENTIONAL_ROUTERS) {
+      expect(names.has(router)).toBe(false);
+      expect(names.has(backend)).toBe(false);
     }
   });
 
@@ -269,11 +412,49 @@ describe("the checked-in table", () => {
   });
 
   test("the loaded table is the file, and a router listed twice or with a suffix is refused", () => {
-    expect(ROUTER_ALIASES.size).toBe(aliasRows.length);
+    expect(ROUTER_ALIASES.size + INTENTIONAL_ROUTERS.size).toBe(aliasRows.length);
     const dup = { router: "a", service: "b", reason: "c" };
     expect(() => parseRouterAliases([dup, dup])).toThrow(/duplicate/);
     expect(() => parseRouterAliases([{ ...dup, router: "a@file" }])).toThrow();
     expect(() => parseRouterAliases([{ ...dup, reason: "" }])).toThrow();
+  });
+});
+
+describe("intentional rows", () => {
+  const ok = { router: "lockout", intentional: "blackhole", reason: "denied by design" };
+  const targets = ["alpha", "beta"];
+
+  test("a valid row loads into its own map, not the alias map", () => {
+    const t = parseRouterTable(
+      [ok, { router: "alpha-public", service: "alpha", reason: "x" }],
+      targets,
+    );
+    expect(t.intentional.get("lockout")).toBe("blackhole");
+    expect(t.aliases.has("lockout")).toBe(false);
+    expect(t.aliases.get("alpha-public")).toBe("alpha");
+    expect(t.intentional.has("alpha-public")).toBe(false);
+  });
+
+  test("a row with both service and intentional is refused with an explicit message", () => {
+    expect(() => parseRouterTable([{ ...ok, service: "alpha" }], targets)).toThrow(
+      /either mapped \(service\) or intentional, not both/,
+    );
+  });
+
+  test("refusals: a target's own name, a target as backend, duplicates across kinds, no reason, @, unknown key", () => {
+    expect(() => parseRouterTable([{ ...ok, router: "alpha" }], targets)).toThrow(/own name/);
+    expect(() => parseRouterTable([{ ...ok, intentional: "beta" }], targets)).toThrow(
+      /is a target/,
+    );
+    expect(() => parseRouterTable([ok, ok], targets)).toThrow(/duplicate/);
+    expect(() =>
+      parseRouterTable([ok, { router: "lockout", service: "alpha", reason: "x" }], targets),
+    ).toThrow(/duplicate/);
+    expect(() => parseRouterTable([{ ...ok, reason: "" }], targets)).toThrow();
+    const { reason: _reason, ...noReason } = ok;
+    expect(() => parseRouterTable([noReason], targets)).toThrow();
+    expect(() => parseRouterTable([{ ...ok, router: "lockout@file" }], targets)).toThrow();
+    expect(() => parseRouterTable([{ ...ok, extra: 1 }], targets)).toThrow();
   });
 });
 
@@ -338,17 +519,75 @@ describe("the router config check", () => {
 
   test("a stale alias, a wrong service and the unattributed routers are reported", () => {
     const routers = readConfigRouters(yaml);
-    const ok = checkAliases(routers, new Map([["alpha-public", "alpha"]]), ["alpha"]);
-    expect(ok).toEqual({ stale: [], wrongService: [], unattributed: ["alpha-admin", "stray"] });
+    const ok = checkAliases(routers, new Map([["alpha-public", "alpha"]]), new Map(), ["alpha"]);
+    expect(ok).toEqual({ stale: [], wrongService: [], unmapped: ["alpha-admin", "stray"] });
     const bad = checkAliases(
       routers,
       new Map([
         ["gone", "alpha"],
         ["alpha-admin", "alpha"],
       ]),
+      new Map(),
       ["alpha"],
     );
     expect(bad.stale).toEqual(["gone"]);
     expect(bad.wrongService).toEqual(["alpha-admin"]);
+  });
+
+  const aliases = new Map([["alpha-public", "alpha"]]);
+  const accounted = new Map([
+    ["alpha-admin", "blackhole"],
+    ["stray", "stray"],
+  ]);
+
+  test("a fully accounted config passes", () => {
+    expect(checkAliases(readConfigRouters(yaml), aliases, accounted, ["alpha"])).toEqual({
+      stale: [],
+      wrongService: [],
+      unmapped: [],
+    });
+  });
+
+  test("a stale intentional row, a wrong declared backend and an unmapped router each fail", () => {
+    const routers = readConfigRouters(yaml);
+    expect(
+      checkAliases(routers, aliases, new Map([...accounted, ["gone", "blackhole"]]), ["alpha"])
+        .stale,
+    ).toEqual(["gone"]);
+    const wrong = checkAliases(
+      routers,
+      aliases,
+      new Map([
+        ["alpha-admin", "elsewhere"],
+        ["stray", "stray"],
+      ]),
+      ["alpha"],
+    );
+    expect(wrong.wrongService).toEqual(["alpha-admin"]);
+    const unmapped = checkAliases(routers, aliases, new Map([["alpha-admin", "blackhole"]]), [
+      "alpha",
+    ]);
+    expect(unmapped.unmapped).toEqual(["stray"]);
+  });
+
+  test("a router with no service: line fails safe against a declared backend", () => {
+    const y = "  routers:\n    noservice:\n      rule: x\n";
+    const check = checkAliases(
+      readConfigRouters(y),
+      new Map(),
+      new Map([["noservice", "blackhole"]]),
+      [],
+    );
+    expect(check.wrongService).toEqual(["noservice"]);
+  });
+
+  test("the verifier exits 1 on an unmapped config router", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "routers-"));
+    const file = join(dir, "routers.yml");
+    writeFileSync(file, "http:\n  routers:\n    zzz-nobody:\n      service: nowhere\n");
+    const script = join(import.meta.dir, "../../src/overview/verify-router-aliases.ts");
+    const run = Bun.spawnSync(["bun", script, file], { stdout: "pipe", stderr: "pipe" });
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr.toString()).toContain("unmapped: zzz-nobody");
   });
 });

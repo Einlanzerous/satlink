@@ -132,10 +132,13 @@ the latest run, so a row whose `status` is `unavailable` can still show its earl
   un-promoted version), and `openAlerts`, `mtta`, `activeUsers`, `practices`, `evals` as `not_wired`
   naming SATL-9, SATL-32, SATL-35 and SATL-37. The Users column and Users-online KPI of the design
   are cut.
-- `traffic`: `{routers, unattributed}`, the distinct Traefik routers with samples in the 24 h read
-  window and how many feed no target (not a target's name, not in the alias table; see "Service
-  identity and the joins"). Counts only, never router names. A `value`; `unavailable` with no router
-  samples or a failing collector, `not_wired` when the collector is not registered (SATL-21).
+- `traffic`: `{routers, unattributed, intentional}`, the distinct Traefik routers with samples in the
+  24 h read window; how many feed no target and nobody declared why (`unattributed`, the number that
+  should read 0); and how many feed no target by declaration (`intentional`; see "Service identity
+  and the joins"). `unattributed` narrows its earlier meaning (it used to be every router feeding no
+  target) and `intentional` is additive. Counts only, never router names. A `value`; `unavailable`
+  with no router samples or a failing collector, `not_wired` when the collector is not registered
+  (SATL-21).
 - `services`: one row per service, attention first (unreachable, unhealthy, no data, unprobed,
   healthy), then by name. Per requested env (`prod`, `dev`): `status`, `identity` (`version` and
   `sha` exactly as reported: a `v` prefix stays, nothing is repaired, an unsent field is null),
@@ -195,19 +198,38 @@ on the Service drill-down alike. Nothing else is attributed: a router in neither
 target list (a variant nobody listed, a router that is no service) feeds no row and is never folded
 into one by prefix. The table is edited by pull request, like `targets.json`.
 
-`GET /api/overview` reports those routers as `traffic`, a reading of `{routers, unattributed}`: the
-distinct routers with samples in the 24 h read window and how many of them feed no target, so a new
-router is visible. `unattributed: 0` is a measurement (routers were observed, all attributed); with no
+A router that deliberately feeds no target has an intentional row in the same file,
+`{router, intentional, reason}`: `intentional` names the config backend the router must forward to (a
+deny/blackhole backend, or a real backend nobody probes) and is never a probe target (that is an alias,
+not an exemption); a row carrying both `service` and `intentional` is refused. Intentional rows are
+kept in their own map and never attribute traffic to a target: the Overview and the Service drill-down
+ignore them. Provider `internal` (the last `@` segment of the subject; Traefik's own dashboard and API
+router) is also `intentional`, by a rule in code that sits below both attribution steps, so it never
+changes an attribution. Classification is per subject; counting is per router name, and when one name
+spans providers the stricter result wins (unmapped, then intentional, then attributed).
+
+`GET /api/overview` reports those routers as `traffic`, a reading of `{routers, unattributed,
+intentional}`: the distinct routers with samples in the 24 h read window, how many feed no target and
+are not declared (so a new router is visible), and how many are declared intentional. `routers`
+equals attributed plus `intentional` plus `unattributed`; `attributed` is not returned.
+`unattributed: 0` is a measurement (routers were observed, each attributed or intentional); with no
 router samples the reading is `unavailable`, and a failing or unregistered Traefik collector hides it
-like every other reading. The count is a number only; router names are not returned.
+like every other reading. `intentional` mixes declared rows (checked against the edge by the verifier)
+with the `internal` provider rule (which nothing verifies). The counts are numbers only; router names,
+backend names and reasons are not returned. A router removed or renamed at the edge ages out of the
+reading only after the rollup forgets it (`ROUTER_FORGET_MS`, 7 days) plus the 24 h window, about 8
+days, so for that long it still counts, as unmapped when its row is gone.
 
 The table cannot drift silently: `bun run verify:router-aliases` (in `server/`) reads the edge's
 file-provider router config (default `~/construct-server/config/traefik/dynamic/routers.yml`, or the
-path given) and fails when an alias names a router the config no longer has or maps it to a service
-other than the one it forwards to; it lists the routers that feed no target. CI has no estate checkout,
-so it is run by hand when the edge's routers change; the unit tier pins the table's own shape (every
-service is a registered target, no alias shadows an exact-name router, no duplicates, a reason on every
-row).
+path given) and exits 1 when a row of either kind names a router the config no longer has, when a row
+declares a service or backend other than the one the router forwards to (a router with no `service:`
+line included), or when a config router is neither an exact target, mapped nor intentional. It speaks
+for the file provider only. CI has no estate checkout, so it is run by hand when the edge's routers
+change (scheduling it is a follow-up, SATL-96); the unit tier pins the table's own shape (no alias or
+intentional row shadows an exact-name router, an intentional backend is not a target, no duplicates, a
+reason on every row). Residual conflict: after a router is removed or renamed the verifier demands its
+row be deleted at once, while the reading keeps counting that router (unmapped) for about 8 days.
 
 A service present in one source and missing from another keeps its row; the missing sections are
 `unavailable` with `not_in_source` (no container, router or ledger entry), or `not_comparable` for a
