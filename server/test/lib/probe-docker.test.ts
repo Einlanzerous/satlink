@@ -289,6 +289,58 @@ services:
       basis: "unreachable at derivation",
     });
   });
+  describe("self row (SATL-91)", () => {
+    // satlink's block as construct-server has it: expose, environment PORT, no ports, no healthcheck.
+    const satlinkBlock = (env: string) => `
+services:
+  satlink:
+    image: ghcr.io/einlanzerous/satlink:\${SATLINK_TAG:-latest}
+    container_name: satlink
+    restart: unless-stopped
+    environment:
+${env}
+      - DATABASE_URL=postgres://satlink:\${SATLINK_DB_PASSWORD}@postgres:5432/satlink
+    expose:
+      - "4018"
+`;
+    const names = new Set(["satlink", "amber"]);
+    test("the port comes from compose PORT; no host port, not verified at derivation", () => {
+      const [cand] = readCandidates(satlinkBlock("      - PORT=4018"), names);
+      expect(cand).toMatchObject({ name: "satlink", self: true, port: 4018 });
+      expect(toTarget(cand!, null)).toEqual({
+        name: "satlink",
+        url: "http://satlink:4018/healthz",
+        hostPort: null,
+        basis: "self: port from compose PORT, not verified at derivation",
+      });
+    });
+    test("with PORT removed the row is unprobed with its reason, not a guessed port", () => {
+      const [cand] = readCandidates(satlinkBlock("      - LOG_LEVEL=info"), names);
+      expect(toTarget(cand!, null)).toEqual({
+        name: "satlink",
+        url: null,
+        hostPort: null,
+        basis: "self: no PORT in compose",
+      });
+    });
+    test("the exception is only for satlink: another service's PORT is not read", () => {
+      const compose = satlinkBlock("      - PORT=4018").replace(/satlink:/g, "amber:");
+      const [cand] = readCandidates(compose, names);
+      expect(cand).toMatchObject({ name: "amber", self: false, port: null });
+      expect(toTarget(cand!, null)).toMatchObject({
+        url: null,
+        basis: "no HTTP port in compose",
+      });
+    });
+    test("the checked-in list has the satlink self row", () => {
+      expect(targetsJson.find((t) => t.name === "satlink")).toEqual({
+        name: "satlink",
+        url: "http://satlink:4018/healthz",
+        hostPort: null,
+        basis: "self: port from compose PORT, not verified at derivation",
+      });
+    });
+  });
   test("the checked-in list is valid override input and every target says why", () => {
     const list = targetsJson.map(({ name, url }) => ({ name, url }));
     expect(parseTargetOverride(JSON.stringify(list))).toHaveLength(targetsJson.length);

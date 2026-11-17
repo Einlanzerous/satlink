@@ -44,12 +44,19 @@ export interface DerivedTarget extends ProbeTarget {
 // container answers, not that /healthz exists, so it does not make a target probable.
 const CONTRACT_PATH = "/healthz";
 
+// The one repo this project ships. Its compose block has no healthcheck (the image's own
+// HEALTHCHECK checks the body, and an override would not) and no published port, so the
+// generic derive cannot probe it. A named exception, not a rule: no other service gets it.
+export const SELF_REPO = "satlink";
+
 interface Block {
   name: string;
   image: string | null;
   oneShot: boolean;
   ports: string[];
   healthcheck: string;
+  /** The `PORT=<n>` entry of `environment:`, when it is a plain number. */
+  envPort: number | null;
 }
 
 // A line scan, like practices/repo-scope.ts: the file is ours and a YAML parser would be
@@ -58,7 +65,7 @@ function readBlocks(compose: string): Block[] {
   const blocks: Block[] = [];
   let inServices = false;
   let cur: Block | null = null;
-  let section: "ports" | "healthcheck" | null = null;
+  let section: "ports" | "healthcheck" | "environment" | null = null;
   for (const line of compose.split("\n")) {
     if (/^\S/.test(line)) {
       inServices = /^services:\s*$/.test(line);
@@ -69,7 +76,14 @@ function readBlocks(compose: string): Block[] {
     if (!inServices) continue;
     const svc = /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(line);
     if (svc) {
-      cur = { name: svc[1]!, image: null, oneShot: false, ports: [], healthcheck: "" };
+      cur = {
+        name: svc[1]!,
+        image: null,
+        oneShot: false,
+        ports: [],
+        healthcheck: "",
+        envPort: null,
+      };
       blocks.push(cur);
       section = null;
       continue;
@@ -77,7 +91,8 @@ function readBlocks(compose: string): Block[] {
     if (!cur) continue;
     const key = /^ {4}([a-z_]+):(.*)$/.exec(line);
     if (key) {
-      section = key[1] === "ports" ? "ports" : key[1] === "healthcheck" ? "healthcheck" : null;
+      section =
+        key[1] === "ports" || key[1] === "healthcheck" || key[1] === "environment" ? key[1] : null;
       if (key[1] === "image")
         cur.image = key[2]!
           .trim()
@@ -89,6 +104,9 @@ function readBlocks(compose: string): Block[] {
     if (section === "ports") {
       const port = /^ {6}- ["']?([^"'\s#]+)/.exec(line);
       if (port) cur.ports.push(port[1]!);
+    } else if (section === "environment") {
+      const env = /^ {6}- ["']?PORT=(\d+)["']?\s*(?:#.*)?$/.exec(line);
+      if (env) cur.envPort = Number(env[1]);
     } else if (section === "healthcheck") cur.healthcheck += `${line}\n`;
   }
   return blocks;
@@ -125,6 +143,8 @@ export interface Candidate {
   hostPort: number | null;
   /** The path its compose healthcheck dials, when that is an HTTP one. */
   healthPath: string | null;
+  /** True for the SELF_REPO block: this project's own service (see SELF_REPO). */
+  self: boolean;
 }
 
 /**
@@ -140,12 +160,14 @@ export function readCandidates(compose: string, repoNames: ReadonlySet<string>):
     const firstPublished = /:(\d+)$/.exec(
       (b.ports[0] ?? "").replace(/\$\{[A-Z0-9_]+:-(\d+)\}/g, "$1"),
     );
-    const port = hc?.port ?? (firstPublished ? Number(firstPublished[1]) : null);
+    const self = repo === SELF_REPO;
+    const port = hc?.port ?? (firstPublished ? Number(firstPublished[1]) : self ? b.envPort : null);
     out.push({
       name: b.name,
       port,
       hostPort: port === null ? null : publishedPort(b.ports, port),
       healthPath: hc?.path ?? null,
+      self,
     });
   }
   return out;
@@ -167,9 +189,13 @@ export function toTarget(c: Candidate, verified: Verification | null): DerivedTa
     hostPort: url === null ? null : c.hostPort,
     basis,
   });
-  if (c.port === null) return target(null, "no HTTP port in compose");
+  if (c.port === null)
+    return target(null, c.self ? "self: no PORT in compose" : "no HTTP port in compose");
   const url = `http://${c.name}:${c.port}${CONTRACT_PATH}`;
   if (c.healthPath === CONTRACT_PATH) return target(url, "compose healthcheck on /healthz");
+  // Our own code, whose /healthz is invariant 6, and a service with no host port to dial. This
+  // proves the contract answered at asOf, never liveness: only an outside observer can.
+  if (c.self) return target(url, "self: port from compose PORT, not verified at derivation");
   if (verified === "contract") return target(url, "contract verified at derivation");
   if (c.hostPort === null) return target(null, "no published port to verify");
   if (verified === "other")

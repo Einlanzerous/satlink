@@ -14,7 +14,7 @@
     "cta-watch-serv-*",
     "arcus-aokana-unpack"
   ],
-  "count": 21,
+  "count": 24,
   "repos": [
     {
       "name": "amber",
@@ -34,6 +34,16 @@
         "compose service aperture-frontend runs ghcr.io/einlanzerous/aperture/frontend"
       ],
       "checkout": "~/projects/aperture",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
+    {
+      "name": "arcus",
+      "kind": "service",
+      "derivation": ["compose service arcus runs ghcr.io/einlanzerous/arcus"],
+      "checkout": null,
       "github": {
         "exists": true,
         "archived": false
@@ -120,6 +130,26 @@
       }
     },
     {
+      "name": "genzo",
+      "kind": "service",
+      "derivation": ["compose service genzo runs ghcr.io/einlanzerous/genzo"],
+      "checkout": "~/projects/genzo",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
+    {
+      "name": "heitan",
+      "kind": "service",
+      "derivation": ["compose service heitan runs ghcr.io/einlanzerous/heitan"],
+      "checkout": "~/projects/heitan",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
+    {
       "name": "interlock",
       "kind": "service",
       "derivation": [
@@ -195,7 +225,7 @@
     {
       "name": "satlink",
       "kind": "service",
-      "derivation": ["extra: this service; not in compose until it is deployed"],
+      "derivation": ["compose service satlink runs ghcr.io/einlanzerous/satlink"],
       "checkout": "~/projects/satlink",
       "github": {
         "exists": true,
@@ -239,7 +269,10 @@
     {
       "name": "trestle",
       "kind": "service",
-      "derivation": ["compose service trestle runs ghcr.io/einlanzerous/trestle"],
+      "derivation": [
+        "compose service trestle runs ghcr.io/einlanzerous/trestle",
+        "compose service trestle-genzo runs ghcr.io/einlanzerous/trestle"
+      ],
       "checkout": "~/projects/trestle",
       "github": {
         "exists": true,
@@ -249,24 +282,22 @@
   ],
   "excluded": [
     "arcus-aokana-unpack",
-    "argosy-wt-argy-273",
-    "argosy-wt-argy-287",
-    "argosy-wt-argy-289",
-    "argosy-wt-argy-290",
-    "catenary-e6",
     "catenary-e6-web",
     "catenary-wt",
-    "construct-server-wt",
-    "cs-router-split",
-    "cta-watch-serv-251",
-    "plimsoll-wt",
-    "purser-prsr-50",
-    "satlink-wt-satl-17",
-    "satlink-wt-satl-41",
+    "satlink-wt",
+    "satlink-wt-satl-36",
     "sextant-archive",
-    "sextant-pre-rewrite-2026-10-17.bundle",
-    "sextant-wt"
+    "sextant-pre-rewrite-2026-10-17.bundle"
   ],
-  "unlisted": ["cta-watch", "legislator-lookup-tool-cc"],
+  "unlisted": [
+    "arcus-bgi-unpack",
+    "arcus-cs2-unpack",
+    "arcus-pe-unpack",
+    "arcus-vn-unpack",
+    "cta-watch",
+    "legislator-lookup-tool-cc",
+    "satlink-satl91",
+    "satlink-satl94"
+  ],
   "localBuilds": ["cf-access-guard"]
 }
