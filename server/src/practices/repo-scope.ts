@@ -31,7 +31,6 @@ const EXTRA_REPOS: readonly { name: string; kind: RepoKind; why: string }[] = [
     why: "the stack definition itself; no image of its own",
   },
   { name: "signet", kind: "host", why: "a host daemon deployed outside compose" },
-  { name: "satlink", kind: "service", why: "this service; not in compose until it is deployed" },
   { name: "portfolio", kind: "site", why: "a static site deployed outside compose" },
 ];
 

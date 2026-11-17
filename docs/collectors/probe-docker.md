@@ -34,6 +34,16 @@ form). A first-party service with an HTTP port but no such healthcheck is checke
 host-published port for that container port (null if none) and is read only by `evidence.ts`.
 Review the diff when regenerating: a service that adds a `/healthz` healthcheck moves to probed.
 
+**The self row.** Satlink's own compose block has no healthcheck (the image's `HEALTHCHECK` checks the
+body, and an override would not) and no published port, so the generic rules cannot probe it. One named
+exception, keyed to `SELF_REPO = "satlink"` in `targets.ts` and not a general rule: the candidate is
+marked `self`, its port is the `PORT=` entry of its compose `environment:`, and it is not verified at
+derivation (basis `self: port from compose PORT, not verified at derivation`). With no `PORT=` it is
+`unprobed` (`self: no PORT in compose`), never a guessed port. It is an ordinary probed target with no
+new reading kind, so it follows invariants 4, 15 and 16. Honest copy: the self row proves the contract
+answered at `asOf`, not liveness, because a process cannot vouch for itself; liveness comes from the
+delivery reconciler once satlink is registered in Switchyard's inventory.
+
 `PROBE_TARGETS` (JSON array of `{name, url|null}`) replaces the list. Malformed or empty is
 `unavailable` with a reason, not a boot failure.
 

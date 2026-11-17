@@ -48,6 +48,12 @@
     "basis": "compose healthcheck on /healthz"
   },
   {
+    "name": "heitan",
+    "url": "http://heitan:4021/healthz",
+    "hostPort": null,
+    "basis": "compose healthcheck on /healthz"
+  },
+  {
     "name": "centrifuge-backend",
     "url": "http://centrifuge-backend:8080/healthz",
     "hostPort": 4003,
@@ -126,10 +132,34 @@
     "basis": "compose healthcheck on /healthz"
   },
   {
+    "name": "trestle-genzo",
+    "url": "http://trestle-genzo:4014/healthz",
+    "hostPort": null,
+    "basis": "compose healthcheck on /healthz"
+  },
+  {
+    "name": "genzo",
+    "url": "http://genzo:4019/healthz",
+    "hostPort": null,
+    "basis": "compose healthcheck on /healthz"
+  },
+  {
+    "name": "arcus",
+    "url": null,
+    "hostPort": null,
+    "basis": "/healthz did not answer the contract at derivation"
+  },
+  {
     "name": "sextant",
     "url": null,
     "hostPort": null,
     "basis": "no HTTP port in compose"
+  },
+  {
+    "name": "satlink",
+    "url": "http://satlink:4018/healthz",
+    "hostPort": null,
+    "basis": "self: port from compose PORT, not verified at derivation"
   },
   {
     "name": "eidolon",
