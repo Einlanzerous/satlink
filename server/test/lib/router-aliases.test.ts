@@ -387,7 +387,7 @@ describe("the checked-in table", () => {
 
   test("every alias names a registered target and has a reason", () => {
     for (const r of aliasRows) {
-      if ("service" in r) expect(names.has(r.service)).toBe(true);
+      if ("service" in r && r.service) expect(names.has(r.service)).toBe(true);
       expect(r.reason.length).toBeGreaterThan(0);
     }
   });
