@@ -80,8 +80,8 @@ const CONTAINER_ROWS = 8;
         <template #value="{ value }">
           <ul class="containers">
             <li v-for="c in value.containers.slice(0, CONTAINER_ROWS)" :key="c.name">
-              <span class="mono">{{ c.name }}</span>
-              <span class="mono"
+              <span class="mono name" :title="c.name">{{ c.name }}</span>
+              <span class="mono usage"
                 >{{ formatBytes(c.usedBytes)
                 }}<template v-if="c.limitBytes !== null">
                   / {{ formatBytes(c.limitBytes) }}</template
@@ -175,8 +175,20 @@ const CONTAINER_ROWS = 8;
 
 .containers li {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 2px 8px;
+}
+
+/* A CI container name is a long hash plus an image reference: the name gives way, the
+   memory figure and its "(no limit)" label never do. */
+.containers .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.containers .usage {
+  white-space: nowrap;
 }
 
 .containers li > :nth-child(3) {

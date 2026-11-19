@@ -281,10 +281,21 @@ describe("OverviewBoard", () => {
     fetchMock.mockResolvedValue(json(200, syntheticOverview("prod")));
     const w = await board();
     const rows = w.findAll(".containers li").map((li) => li.text());
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(4);
     expect(rows[1]).toContain("no limit");
     expect(rows[0]).toContain("/");
     expect(rows[1]).not.toContain("/");
+  });
+
+  test("container memory: a very long name truncates in place, full name on hover, usage stays whole", async () => {
+    fetchMock.mockResolvedValue(json(200, syntheticOverview("prod")));
+    const w = await board();
+    const row = w.findAll(".containers li")[3]!;
+    const name = row.find(".name");
+    expect(name.text()).toMatch(/^[0-9a-f]{64}-/);
+    expect(name.attributes("title")).toBe(name.text());
+    expect(row.find(".usage").text()).toBe("0.1 GB (no limit)");
+    expect(row.findAll(".mono")).toHaveLength(2);
   });
 
   test("shows the loading state, then 'updated <time>'", async () => {
