@@ -389,6 +389,11 @@ export function syntheticOverview(
             { name: "svc-alpha", usedBytes: Math.round(6.2 * GIB), limitBytes: 8 * GIB },
             { name: "svc-bravo", usedBytes: Math.round(1.4 * GIB), limitBytes: null },
             { name: "svc-charlie", usedBytes: 310 * 1024 ** 2, limitBytes: 512 * 1024 ** 2 },
+            {
+              name: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef-registry.example.test/team/synthetic-image:1.2.3",
+              usedBytes: 120 * 1024 ** 2,
+              limitBytes: null,
+            },
           ],
         },
         now,
