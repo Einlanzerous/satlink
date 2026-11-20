@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/Einlanzerous/satlink/compare/v0.7.0...v0.7.1) (2026-11-19)
+
+
+### Bug Fixes
+
+* **client:** truncate long container names on Overview (SATL-97) ([#54](https://github.com/Einlanzerous/satlink/issues/54)) ([2970501](https://github.com/Einlanzerous/satlink/commit/29705010ecea3cb1de552e5a4ecbdc7315c51873))
+
 ## [0.7.0](https://github.com/Einlanzerous/satlink/compare/v0.6.0...v0.7.0) (2026-11-17)
 
 
