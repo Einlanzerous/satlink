@@ -217,7 +217,14 @@ export function toTarget(c: Candidate, verified: Verification | null): DerivedTa
   }
   if (verified === "contract") return target(url, "contract verified at derivation");
   if (c.hostPort === null) return target(null, "no published port to verify");
+  // Say why: a healthcheck on another path means the service may never have had a /healthz,
+  // which a bare "did not answer" would leave a reader to guess. The path is compose's text.
   if (verified === "other")
-    return target(null, "/healthz did not answer the contract at derivation");
+    return target(
+      null,
+      c.healthPath === null
+        ? "/healthz did not answer the contract at derivation"
+        : `compose healthcheck dials ${c.healthPath}, not /healthz; /healthz did not answer the contract at derivation`,
+    );
   return target(null, "unreachable at derivation");
 }

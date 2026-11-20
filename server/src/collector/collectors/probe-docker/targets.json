@@ -63,7 +63,7 @@
     "name": "centrifuge-frontend",
     "url": null,
     "hostPort": null,
-    "basis": "/healthz did not answer the contract at derivation"
+    "basis": "compose healthcheck dials /, not /healthz; /healthz did not answer the contract at derivation"
   },
   {
     "name": "lyceum",
@@ -99,7 +99,7 @@
     "name": "interlock-web",
     "url": null,
     "hostPort": null,
-    "basis": "/healthz did not answer the contract at derivation"
+    "basis": "compose healthcheck dials /api/health, not /healthz; /healthz did not answer the contract at derivation"
   },
   {
     "name": "interlock-worker",
@@ -147,7 +147,7 @@
     "name": "arcus",
     "url": null,
     "hostPort": null,
-    "basis": "/healthz did not answer the contract at derivation"
+    "basis": "compose healthcheck dials /api/health, not /healthz; /healthz did not answer the contract at derivation"
   },
   {
     "name": "sextant",

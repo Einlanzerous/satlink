@@ -289,6 +289,29 @@ services:
       basis: "unreachable at derivation",
     });
   });
+  test("a service whose healthcheck is not on /healthz is left unprobed with that reason (SATL-101)", () => {
+    const [cand] = readCandidates(
+      'services:\n  x:\n    image: ghcr.io/einlanzerous/amber:1\n    ports:\n      - "9000:9000"\n    healthcheck:\n      test: ["CMD", "curl", "-f", "http://localhost:9000/api/health"]\n',
+      new Set(["amber"]),
+    );
+    const t = toTarget(cand!, "other");
+    expect(t.url).toBeNull();
+    expect(t.basis).toContain("/api/health, not /healthz");
+    expect(t.basis).not.toContain("verified at derivation");
+    expect(t.basis).toContain("did not answer the contract");
+  });
+  test("every unprobed target in targets.json carries a non-empty basis that never claims verification (SATL-101)", () => {
+    const unprobed = targetsJson.filter((t) => t.url === null);
+    expect(unprobed.length).toBeGreaterThan(0);
+    for (const t of unprobed) {
+      expect(t.basis.trim()).not.toBe("");
+      expect(t.basis).not.toMatch(/contract verified|compose healthcheck on \/healthz/);
+    }
+    // A non-/healthz healthcheck is named as the reason, not left as a bare "did not answer".
+    for (const t of unprobed.filter((x) => x.basis.includes("dials"))) {
+      expect(t.basis).toMatch(/^compose healthcheck dials \/\S*, not \/healthz; /);
+    }
+  });
   describe("self row (SATL-91)", () => {
     // satlink's block as construct-server has it: expose, environment PORT, no ports, no healthcheck.
     const satlinkBlock = (env: string) => `
