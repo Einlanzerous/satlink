@@ -1,11 +1,15 @@
 // Checks router-aliases.json against the edge's router config:
-// `bun server/src/overview/verify-router-aliases.ts` (the estate checkout is ~/construct-server;
-// pass another path as the first argument), or `bun run verify:router-aliases` from server/.
+// `bun run verify:router-aliases [routers.yml]` from server/. It runs daily on satlink-runner
+// (.github/workflows/router-aliases.yml, SATL-96) against the deploy-root file Traefik actually
+// serves, /opt/construct-server/config/traefik/dynamic/routers.yml. Run by hand, the default is the
+// ~/construct-server dev checkout, which can lag the deploy root: pass the deploy path to match CI.
 // Exits 1 when a row (mapped or intentional) names a router the config no longer has, when a row
 // declares a service or backend other than the one the router forwards to (a router with no
 // `service:` line included), or when a file-provider router is neither an exact target, mapped
-// nor intentional. CI has no estate checkout, so this is run by hand when the edge's routers
-// change. It speaks only for the file provider.
+// nor intentional. It speaks only for the file provider and checks the backend by name only. A
+// green run is not a statement about the live 24 h `unattributed` reading. Accepted gaps: a dead
+// runner or a disabled workflow means no run, which reads as unknown, not as no drift; deploy lag
+// against main is deploy.yml's concern, not this check's.
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";

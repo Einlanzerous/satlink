@@ -228,8 +228,10 @@ file-provider router config (default `~/construct-server/config/traefik/dynamic/
 path given) and exits 1 when a row of either kind names a router the config no longer has, when a row
 declares a service or backend other than the one the router forwards to (a router with no `service:`
 line included), or when a config router is neither an exact target, mapped nor intentional. It speaks
-for the file provider only. CI has no estate checkout, so it is run by hand when the edge's routers
-change (scheduling it is a follow-up, SATL-96); the unit tier pins the table's own shape (no alias or
+for the file provider only. `router-aliases.yml` (SATL-96) runs it daily on the runner against the deploy-root
+file `/opt/construct-server/config/traefik/dynamic/routers.yml` (a red run opens or updates the issue labelled
+`router-alias-drift`); by hand, pass that path, since the default is the dev checkout. No run means unknown, not no drift.
+The unit tier pins the table's own shape (no alias or
 intentional row shadows an exact-name router, an intentional backend is not a target, no duplicates, a
 reason on every row). Residual conflict: after a router is removed or renamed the verifier demands its
 row be deleted at once, while the reading keeps counting that router (unmapped) for about 8 days.
