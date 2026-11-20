@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.2](https://github.com/Einlanzerous/satlink/compare/v0.7.1...v0.7.2) (2026-11-20)
+
+
+### Bug Fixes
+
+* **probe:** state why a non-/healthz healthcheck target is unprobed (SATL-101) ([#56](https://github.com/Einlanzerous/satlink/issues/56)) ([c2ad61e](https://github.com/Einlanzerous/satlink/commit/c2ad61ed2e07ddcf7acf660473cee9e1f6875ccd))
+* **router-aliases:** run the verifier daily on the runner (SATL-96) ([#57](https://github.com/Einlanzerous/satlink/issues/57)) ([8309b5a](https://github.com/Einlanzerous/satlink/commit/8309b5a9bef4468af1710fdec4df2b5386b85e4e))
+
 ## [0.7.1](https://github.com/Einlanzerous/satlink/compare/v0.7.0...v0.7.1) (2026-11-19)
 
 
