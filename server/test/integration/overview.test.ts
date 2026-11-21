@@ -228,7 +228,11 @@ describe("known answers over seeded samples", () => {
       stale: false,
       value: { ahead: 1, comparable: 2, oldestAgeS: 6 * 86_400 + 60 },
     });
-    for (const k of ["openAlerts", "mtta", "activeUsers", "practices", "evals"] as const) {
+    // Neither active-users collector is in `allOk`, so both of its readings are not wired.
+    for (const k of ["argosy", "lyceum"] as const) {
+      expect(r.kpis.activeUsers[k]).toMatchObject({ kind: "not_wired", ticket: "SATL-32" });
+    }
+    for (const k of ["openAlerts", "mtta", "practices", "evals"] as const) {
       expect(r.kpis[k].kind).toBe("not_wired");
       expect(r.kpis[k]).toHaveProperty("ticket");
     }

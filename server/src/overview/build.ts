@@ -1,4 +1,5 @@
 import {
+  ACTIVE_USERS_METRIC,
   BACKUP_RESULT,
   CONTAINER_MEMORY_METRIC,
   DOCKER_METRIC,
@@ -26,6 +27,7 @@ import { summarizeAhead, type AheadInput } from "../ledger.js";
 import { STALE_AFTER_INTERVALS } from "../collector/status.js";
 import { COLLECTOR, gateFor, noSamples, provenance } from "./gate.js";
 import {
+  activeCountReading,
   devChipReading,
   dockerReading,
   identityReading,
@@ -76,6 +78,12 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
     if (name === COLLECTOR.traefik) {
       return s.traffic.reduce<Date | null>((b, r) => (b === null || r.last > b ? r.last : b), null);
     }
+    if (name === COLLECTOR.argosy) {
+      return newestOf((r) => r.metric === ACTIVE_USERS_METRIC.watchingNow);
+    }
+    if (name === COLLECTOR.lyceum) {
+      return newestOf((r) => r.metric === ACTIVE_USERS_METRIC.activeLast15m);
+    }
     if (name === COLLECTOR.memory) return newestOf((r) => r.subject === "host:memory");
     if (name === COLLECTOR.gpu) return newestOf((r) => r.subject.startsWith("host:gpu"));
     if (name === COLLECTOR.backup) return newestOf((r) => r.subject.startsWith("backup:"));
@@ -85,6 +93,8 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
   const gate = (name: string) => gateFor(s.statuses, name, lastGoodOf(name));
 
   const probe = gate(COLLECTOR.probe);
+  const argosyGate = gate(COLLECTOR.argosy);
+  const lyceumGate = gate(COLLECTOR.lyceum);
   const nowHour = hourOf(s.now);
 
   const sample = (subject: string, metric: string): LatestSample | undefined =>
@@ -479,7 +489,22 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
         "alert routing is not built; there is no alert state to count",
       ),
       mtta: notWired("SATL-9", "needs alerts, which are not wired"),
-      activeUsers: notWired("SATL-32", "the active-users reader is not built"),
+      // Two readings from two collectors, never summed: watching now and active in 15 minutes are
+      // different measures of different apps.
+      activeUsers: {
+        argosy: activeCountReading(
+          argosyGate,
+          sample("argosy", ACTIVE_USERS_METRIC.watchingNow),
+          "watching_now",
+          s.now,
+        ),
+        lyceum: activeCountReading(
+          lyceumGate,
+          sample("lyceum", ACTIVE_USERS_METRIC.activeLast15m),
+          "active_last_15m",
+          s.now,
+        ),
+      },
       practices: notWired("SATL-35", "the practices snapshot job is not built"),
       evals: notWired("SATL-37", "the evals board has no data source yet"),
     },

@@ -1,6 +1,8 @@
 import {
+  type ActiveCount,
   type DevChip,
   type EnvBlock,
+  type PeopleMeasure,
   type Reading,
   type StatusReading,
   type TrafficAttribution,
@@ -226,5 +228,27 @@ export function devChipReading(
       devVersion: idx.devVersion.get(service) ?? null,
       aheadSince: since === undefined ? null : new Date(since * 1000).toISOString(),
     },
+  };
+}
+
+/**
+ * One active-users count (SATL-32): Argosy's "watching now" or Lyceum's "active in the last 15
+ * minutes". A closed gate or a missing sample is never a number. A stored 0 IS a number: the app
+ * answered and nobody was on it, which the collector only writes after reading the source. A value
+ * that is not a whole non-negative number is a stored code this build does not know.
+ */
+export function activeCountReading(
+  gate: Gate,
+  smp: LatestSample | undefined,
+  measure: PeopleMeasure,
+  now: Date,
+): Reading<ActiveCount> {
+  if (!gate.open) return gate.reading;
+  if (!smp) return noSamples(gate);
+  if (!Number.isSafeInteger(smp.value) || smp.value < 0) return unrecognised(gate);
+  return {
+    kind: "value",
+    ...provenance(gate, smp.ts, now),
+    value: { measure, count: smp.value },
   };
 }

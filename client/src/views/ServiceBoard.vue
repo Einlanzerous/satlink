@@ -136,7 +136,7 @@ const unknown = computed(() => error.value === "not_found" && data.value === nul
         <ComparisonCard :comparison="data.comparison" />
         <DeliveryCard :delivery="data.delivery" :deploys="data.deploys" />
       </div>
-      <PeopleCard :people="data.people" />
+      <PeopleCard :service="data.name" :people="data.people" />
     </div>
   </div>
 </template>

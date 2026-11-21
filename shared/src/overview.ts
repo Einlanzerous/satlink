@@ -235,12 +235,44 @@ export interface BoxCard {
   containerMemory: Reading<{ containers: ContainerMemoryRow[] }>;
 }
 
+/** What each active-users count means. The label of each is one table on the client. */
+export const PEOPLE_MEASURES = ["watching_now", "active_last_15m"] as const;
+export type PeopleMeasure = (typeof PEOPLE_MEASURES)[number];
+
+/** The "active in" window of `active_last_15m`, in minutes: it is part of the measure's name. */
+export const ACTIVE_WINDOW_MINUTES = 15;
+
+/**
+ * Stored by the two active-users collectors (SATL-32). The subject is the app (`argosy`,
+ * `lyceum`), so the Service board finds its own series by the service name. A count is only ever
+ * a measurement: an unreadable app writes no sample (an `unavailable` run), never a 0.
+ */
+export const ACTIVE_USERS_METRIC = {
+  watchingNow: "active_watching_now",
+  activeLast15m: "active_last_15m",
+} as const;
+
+/** A count as the app itself reports it. Aggregates only: no names, no emails. */
+export interface ActiveCount {
+  measure: PeopleMeasure;
+  /** A real 0 is a measurement ("the app answered and nobody is on it"). */
+  count: number;
+}
+
+/** Argosy's and Lyceum's numbers: two readings, never summed (they are different measures). */
+export interface ActiveUsersKpi {
+  /** Argosy: playback sessions whose state is `playing`. */
+  argosy: Reading<ActiveCount>;
+  /** Lyceum: members whose last-seen is within the last 15 minutes. */
+  lyceum: Reading<ActiveCount>;
+}
+
 export interface OverviewKpis {
   servicesHealthy: Reading<ServicesHealthyKpi>;
   devAhead: Reading<DevAheadKpi>;
   openAlerts: NotWired;
   mtta: NotWired;
-  activeUsers: NotWired;
+  activeUsers: ActiveUsersKpi;
   practices: NotWired;
   evals: NotWired;
 }

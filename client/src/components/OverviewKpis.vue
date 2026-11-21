@@ -3,6 +3,7 @@ import type { OverviewKpis } from "@satlink/shared";
 import { formatDuration } from "../lib/format";
 import { trendPoints } from "../lib/reading";
 import KpiTile from "./KpiTile.vue";
+import PeopleCount from "./PeopleCount.vue";
 import ReadingView from "./ReadingView.vue";
 import TrendLine from "./TrendLine.vue";
 
@@ -28,7 +29,12 @@ defineProps<{ kpis: OverviewKpis }>();
       </ReadingView>
     </KpiTile>
 
-    <KpiTile label="Active users"><ReadingView :reading="kpis.activeUsers" /></KpiTile>
+    <KpiTile label="Active users">
+      <div class="people">
+        <PeopleCount :reading="kpis.activeUsers.argosy" measure="watching_now" />
+        <PeopleCount :reading="kpis.activeUsers.lyceum" measure="active_last_15m" />
+      </div>
+    </KpiTile>
 
     <KpiTile label="Open alerts">
       <ReadingView :reading="kpis.openAlerts" />
@@ -78,6 +84,12 @@ defineProps<{ kpis: OverviewKpis }>();
 .note {
   font-size: 12px;
   color: var(--text-muted);
+}
+
+.people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
 }
 
 .trend {

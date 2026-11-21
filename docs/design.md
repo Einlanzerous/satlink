@@ -443,6 +443,7 @@ The app shell and design tokens
 (SATL-14), secrets and runner onboarding (SATL-15), and the list of collectors.
 
 Collector docs live in `docs/collectors/` (the delivery ledger reader: `docs/collectors/ledger.md`).
+The active-users readers (Argosy watching now, Lyceum active in 15 minutes): `docs/collectors/active-users.md`.
 
 Host collectors (disk, memory, GPU, backup status) and the disk fill forecast: `docs/collectors/host.md`.
 

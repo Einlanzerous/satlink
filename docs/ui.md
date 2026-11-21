@@ -123,7 +123,7 @@ what both boards say about a failing read.
 - **Prod vs dev, Delivery, People.** The comparison is drawn only when the API says both sides are
   observed; otherwise `not_comparable` is shown as itself. The last reported deploy is one claim for the
   whole service, not split by environment. Delivery shows the ledger's state word per environment, the
-  drift and the reported deploys. People is a `not_wired` card naming SATL-32.
+  drift and the reported deploys. People (SATL-32) is one count captioned with what it measures: "watching now" on `argosy`, "active in the last 15 minutes" on `lyceum`. A zero is drawn as 0; unavailable and `not_wired` draw no number; any other service reads `not_in_source` and draws no number. No names.
 - **Cut from the design** (the API has no data for them): route, errors and via columns, the `arin`
   callout, migrations, the Bindery key and Access AUD rows, the Users/Delivery/Config/Logs tabs, the
   Practices-for-this-repo and "Self-report" cards. Prod / Dev / Compare became Prod / Dev / Both (the

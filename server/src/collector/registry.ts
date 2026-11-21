@@ -6,6 +6,7 @@ import { createTraefikCollector } from "./collectors/traefik";
 import type { Collector } from "./types";
 import { createProbeDockerCollectors } from "./collectors/probe-docker/index";
 import { createHostCollectors } from "./collectors/host/index.js";
+import { createActiveUsersCollectors } from "./collectors/active-users/index.js";
 
 export interface CollectorDeps {
   env: Env;
@@ -29,5 +30,6 @@ export function buildCollectors(deps: CollectorDeps): Collector[] {
     ...createHostCollectors(deps.env),
     createLedgerCollector({ env: deps.env }),
     createTraefikCollector(deps),
+    ...createActiveUsersCollectors(deps),
   ];
 }

@@ -3,6 +3,8 @@
 // this file may be uploaded and anything drawn from a real server may not.
 import {
   TRAFFIC_COVERAGE,
+  type ActiveCount,
+  type PeopleMeasure,
   type CoverageTrend,
   type PracticesColumn,
   type PracticesResponse,
@@ -209,6 +211,61 @@ function row(spec: Spec, env: OverviewEnv, now: Date): ServiceRow {
   };
 }
 
+// ---- Active users (SATL-32): invented counts only. ----
+
+/**
+ * `default` has both numbers, `zero` is a real 0 on both (the apps answered and nobody is on),
+ * `unavailable` is both collectors failing, `not_wired` is the collectors not registered. A zero
+ * and an unavailable reading must never look alike on the card.
+ */
+export type PeopleScenario = "default" | "zero" | "unavailable" | "not_wired";
+export const PEOPLE_SCENARIOS: readonly PeopleScenario[] = [
+  "default",
+  "zero",
+  "unavailable",
+  "not_wired",
+];
+
+export function syntheticActiveUsers(
+  scenario: PeopleScenario,
+  now: Date,
+): OverviewResponse["kpis"]["activeUsers"] {
+  const count = (measure: PeopleMeasure, n: number, source: string): Reading<ActiveCount> =>
+    value({ measure, count: n }, now, source);
+  const down = (source: string): Reading<ActiveCount> => ({
+    kind: "unavailable",
+    source,
+    reason: "collector_unavailable",
+    asOf: null,
+    stale: false,
+  });
+  const unwired: Reading<ActiveCount> = {
+    kind: "not_wired",
+    ticket: "SATL-32",
+    note: "The active-users collector is not registered.",
+  };
+  switch (scenario) {
+    case "default":
+      return {
+        argosy: count("watching_now", 3, "active-users-argosy"),
+        lyceum: count("active_last_15m", 2, "active-users-lyceum"),
+      };
+    case "zero":
+      return {
+        argosy: count("watching_now", 0, "active-users-argosy"),
+        lyceum: count("active_last_15m", 0, "active-users-lyceum"),
+      };
+    case "unavailable":
+      return { argosy: down("active-users-argosy"), lyceum: down("active-users-lyceum") };
+    case "not_wired":
+      return { argosy: unwired, lyceum: unwired };
+    default: {
+      const never: never = scenario;
+      throw new Error(`unhandled scenario: ${String(never)}`);
+    }
+  }
+}
+
 // ---- Storage (SATL-62): invented drive names and sizes only. ----
 
 /** `default` is the two-drive box; the others are screenshots of the storage tile's cases. */
@@ -301,6 +358,7 @@ export function syntheticOverview(
   env: OverviewEnv,
   now: Date = new Date(),
   storage: StorageScenario = "default",
+  people: PeopleScenario = "default",
 ): OverviewResponse {
   const wired = (ticket: string) => ({
     kind: "not_wired" as const,
@@ -354,7 +412,7 @@ export function syntheticOverview(
       devAhead: value({ ahead: 2, comparable: 3, oldestAgeS: 4 * 86_400 }, now, "ledger"),
       openAlerts: wired("SATL-9"),
       mtta: wired("SATL-9"),
-      activeUsers: wired("SATL-32"),
+      activeUsers: syntheticActiveUsers(people, now),
       practices: wired("SATL-35"),
       evals: wired("SATL-37"),
     },

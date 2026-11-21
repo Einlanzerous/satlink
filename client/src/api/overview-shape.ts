@@ -1,4 +1,9 @@
-import { UNAVAILABLE_REASONS, type OverviewEnv, type OverviewResponse } from "@satlink/shared";
+import {
+  PEOPLE_MEASURES,
+  UNAVAILABLE_REASONS,
+  type OverviewEnv,
+  type OverviewResponse,
+} from "@satlink/shared";
 
 // A structural check of exactly the parts the Overview board dereferences, so a payload with a
 // missing nested field is `invalid` at the boundary instead of a render error half way down the
@@ -51,6 +56,9 @@ const block = (b: unknown): boolean =>
   reading(b.requestRate, (v) => rec(v) && num(v.perMinute) && num(v.windowMinutes)) &&
   str(b.coverage) &&
   list(b.series24h, (c) => rec(c) && str(c.hour) && CELL_KINDS.includes(c.kind as string));
+
+export const activeCount = (v: unknown): boolean =>
+  rec(v) && PEOPLE_MEASURES.some((m) => m === v.measure) && num(v.count);
 
 const mem = (v: unknown): boolean => rec(v) && num(v.usedBytes) && num(v.totalBytes);
 
@@ -108,7 +116,10 @@ export function isOverview(body: unknown, env: OverviewEnv): body is OverviewRes
       (v) =>
         rec(v) && num(v.ahead) && num(v.comparable) && (v.oldestAgeS === null || num(v.oldestAgeS)),
     ) &&
-    ["openAlerts", "mtta", "activeUsers", "practices", "evals"].every((k) => reading(kpis[k])) &&
+    ["openAlerts", "mtta", "practices", "evals"].every((k) => reading(kpis[k])) &&
+    rec(kpis.activeUsers) &&
+    reading(kpis.activeUsers.argosy, activeCount) &&
+    reading(kpis.activeUsers.lyceum, activeCount) &&
     list(body.services, service) &&
     rec(box) &&
     list(box.disks, disk) &&

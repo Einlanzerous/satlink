@@ -393,7 +393,12 @@ describe("an all-unavailable overview", () => {
     return {
       ...seed,
       banner: u("probe"),
-      kpis: { ...seed.kpis, servicesHealthy: u("probe"), devAhead: u("ledger") },
+      kpis: {
+        ...seed.kpis,
+        servicesHealthy: u("probe"),
+        devAhead: u("ledger"),
+        activeUsers: { argosy: u("active-users-argosy"), lyceum: u("active-users-lyceum") },
+      },
       services: seed.services.map((s) => ({
         ...s,
         devChip: u("ledger"),

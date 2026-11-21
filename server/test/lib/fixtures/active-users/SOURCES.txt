@@ -1,0 +1,20 @@
+All files are SYNTHETIC, not recordings: the read-only credentials (SATL-31) do not exist yet, so no
+live response was taken. Ids are invented UUID-shaped strings and there are no real names or emails.
+
+argosy-sessions-mixed.json   DERIVED from argosy internal/library/sessions.go (listSessions) and the
+                             generated PlaybackSession model (internal/api/argosy.gen.go): a bare
+                             array, each with deviceId, itemId, lastSeen, positionSeconds, startedAt,
+                             state, userId (+ optional durationSeconds, encoder, method). Two sessions
+                             are "playing" (one with an encoder), one is "paused".
+argosy-sessions-empty.json   A successful call with no live sessions: a real 0.
+lyceum-members-mixed.json    DERIVED from lyceum internal/api/session.go (memberJSON), as the
+                             `admin:read` projection will return it: NO email, NO display name; the
+                             fields kept are id, is_owner, last_seen_at, invite_expires_at and
+                             session_count. Relative to NOW = 2026-11-10T12:00:00Z: seen 2 min ago,
+                             seen exactly 15 min ago (counted: the window is inclusive), seen 16 min
+                             ago, seen a day ago, never signed in (null).
+lyceum-members-empty.json    A household with no members: a real 0.
+
+When the credentials exist, replace these with recorded bodies (after scrubbing ids) and keep the
+synthetic edge cases. The endpoints themselves follow SATL-31's rulings: if they become count-only
+endpoints, only the parser and these fixtures change.
