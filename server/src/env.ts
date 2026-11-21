@@ -26,6 +26,17 @@ function parseBindHost(raw: string): string | null {
   return HOSTNAME.test(v) ? v.toLowerCase() : null;
 }
 
+const httpBaseUrl = () =>
+  z
+    .url({ protocol: /^https?$/, message: "must be an http(s) URL" })
+    .refine((v) => hasNoQueryOrFragment(v), { message: "must have no query or fragment" });
+
+const singleHost = () =>
+  z
+    .string()
+    .trim()
+    .regex(HOSTNAME, "must be a single bare hostname (no scheme, port, path, wildcard or list)");
+
 // Every var is one of the three cases in lib/env-blank.ts; a new one that is none
 // of them is a bug.
 const Env = z
@@ -158,6 +169,17 @@ const Env = z
     // token for this consumer alone (recorded in Signet under SATL-15/16). Unset means the scan task
     // reports `unavailable` and writes nothing. Never logged, never echoed.
     PRACTICES_GITHUB_TOKEN: blankAsUnset(z.string()),
+    // The active-users readers (SATL-32). All optional, no default: a collector with its URL or its
+    // token unset is still registered and reports `unavailable`. Each token is a read-only
+    // credential for this consumer alone (SATL-31), sent as a bearer header, so cleartext http is
+    // accepted only to loopback or to the one host named in the matching *_ALLOW_HTTP_HOST (checked
+    // across fields, below), and a query or fragment is refused because the path is appended.
+    ARGOSY_URL: blankAsUnset(httpBaseUrl()),
+    ARGOSY_ALLOW_HTTP_HOST: blankAsUnset(singleHost()),
+    SATLINK_ARGOSY_TOKEN: blankAsUnset(z.string()),
+    LYCEUM_URL: blankAsUnset(httpBaseUrl()),
+    LYCEUM_ALLOW_HTTP_HOST: blankAsUnset(singleHost()),
+    SATLINK_LYCEUM_TOKEN: blankAsUnset(z.string()),
   })
   .superRefine((env, ctx) => {
     if (env.DOCKER_STATE_FILE !== undefined && env.DOCKER_API_BASE !== undefined) {
@@ -167,27 +189,41 @@ const Env = z
         message: "must not be set together with DOCKER_API_BASE: the collector has one source",
       });
     }
-    // Cross-field: the URL's own check cannot see the allowed host. Already-invalid fields are
-    // reported by their own issues, so only a well-formed URL gets here.
-    const raw = env.SWITCHYARD_URL;
-    if (raw === undefined || !URL.canParse(raw)) return;
-    const u = new URL(raw);
-    if (u.protocol !== "http:") return;
-    const host = u.hostname.toLowerCase();
-    if (LOOPBACK.has(host)) return;
-    const allowed = env.SWITCHYARD_ALLOW_HTTP_HOST?.toLowerCase();
-    if (allowed !== undefined && host === allowed) return;
-    ctx.addIssue({
-      code: "custom",
-      path: ["SWITCHYARD_URL"],
-      message:
-        allowed === undefined
-          ? "http is allowed only for localhost, 127.0.0.1 or ::1 (or the host named in SWITCHYARD_ALLOW_HTTP_HOST); use https"
-          : "http host does not equal SWITCHYARD_ALLOW_HTTP_HOST and is not loopback; use https",
-    });
+    checkCleartext(ctx, "SWITCHYARD_URL", env.SWITCHYARD_URL, env.SWITCHYARD_ALLOW_HTTP_HOST);
+    checkCleartext(ctx, "ARGOSY_URL", env.ARGOSY_URL, env.ARGOSY_ALLOW_HTTP_HOST);
+    checkCleartext(ctx, "LYCEUM_URL", env.LYCEUM_URL, env.LYCEUM_ALLOW_HTTP_HOST);
   });
 
 export type Env = z.infer<typeof Env>;
+
+/**
+ * Cross-field: a URL's own check cannot see the allowed host. Already-invalid fields are reported
+ * by their own issues, so only a well-formed URL gets here. The allowed host stays ONE bare
+ * hostname per URL, never a list or a wildcard (CLAUDE.md invariant 8): a bearer token goes there.
+ */
+function checkCleartext(
+  ctx: z.RefinementCtx,
+  urlVar: string,
+  raw: string | undefined,
+  allowedRaw: string | undefined,
+): void {
+  if (raw === undefined || !URL.canParse(raw)) return;
+  const u = new URL(raw);
+  if (u.protocol !== "http:") return;
+  const host = u.hostname.toLowerCase();
+  if (LOOPBACK.has(host)) return;
+  const allowVar = urlVar.replace(/_URL$/, "_ALLOW_HTTP_HOST");
+  const allowed = allowedRaw?.toLowerCase();
+  if (allowed !== undefined && host === allowed) return;
+  ctx.addIssue({
+    code: "custom",
+    path: [urlVar],
+    message:
+      allowed === undefined
+        ? `http is allowed only for localhost, 127.0.0.1 or ::1 (or the host named in ${allowVar}); use https`
+        : `http host does not equal ${allowVar} and is not loopback; use https`,
+  });
+}
 
 /**
  * Parse an environment. Throws with every offending var named, so the process

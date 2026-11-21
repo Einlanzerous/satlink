@@ -1,4 +1,5 @@
 import {
+  ACTIVE_USERS_METRIC,
   AVAILABILITY_MIN_COVERAGE,
   AVAILABILITY_WINDOWS,
   DELIVERY_STATE_CODES,
@@ -13,7 +14,8 @@ import {
   type DeliveryPanel,
   type DeliveryState,
   type DeployMarkers,
-  type NotWired,
+  type ActiveCount,
+  type PeopleMeasure,
   type OverviewEnv,
   type Provenance,
   type Reading,
@@ -26,6 +28,7 @@ import {
 import { METRICS as LEDGER_METRIC } from "../collector/collectors/ledger/matrix.js";
 import { COLLECTOR, gateFor, noSamples, provenance, type Gate } from "../overview/gate.js";
 import {
+  activeCountReading,
   devChipReading,
   dockerReading,
   identityReading,
@@ -41,7 +44,30 @@ import type { ProbeHistory, ServiceSnapshot, TrafficHour } from "./types.js";
 
 const HOURS = 24;
 type Open = Extract<Gate, { open: true }>;
-const notWired = (ticket: string, note: string): NotWired => ({ kind: "not_wired", ticket, note });
+
+/** The service whose own app reports a count of people, and the collector and series behind it (SATL-32). */
+// A Map, not an object: the service name is a lookup key, and `constructor` must not find a source.
+const PEOPLE_SOURCES = new Map<
+  string,
+  { collector: string; metric: string; measure: PeopleMeasure }
+>([
+  [
+    "argosy",
+    {
+      collector: COLLECTOR.argosy,
+      metric: ACTIVE_USERS_METRIC.watchingNow,
+      measure: "watching_now",
+    },
+  ],
+  [
+    "lyceum",
+    {
+      collector: COLLECTOR.lyceum,
+      metric: ACTIVE_USERS_METRIC.activeLast15m,
+      measure: "active_last_15m",
+    },
+  ],
+]);
 
 const DELIVERY_STATE_BY_CODE = new Map<number, DeliveryState>(
   Object.entries(DELIVERY_STATE_CODES).map(([state, code]) => [code, state as DeliveryState]),
@@ -73,6 +99,8 @@ export function buildService(s: ServiceSnapshot, env: OverviewEnv): ServiceRespo
     }
     if (name === COLLECTOR.ledger) return s.ledger?.ts ?? null;
     if (name === COLLECTOR.traefik) return newest(s.traffic.map((r) => r.last));
+    const people = [...PEOPLE_SOURCES.values()].find((p) => p.collector === name);
+    if (people) return newest(latest.filter((r) => r.metric === people.metric).map((r) => r.ts));
     return null;
   };
   const gate = (name: string) => gateFor(s.statuses, name, lastGoodOf(name));
@@ -429,6 +457,22 @@ export function buildService(s: ServiceSnapshot, env: OverviewEnv): ServiceRespo
     };
   })();
 
+  // Only the two apps that report people have a number; naming the app after the service keeps this
+  // a lookup, not a guess. Any other service has no such source: `not_in_source`, never a 0.
+  const peopleReading = (): Reading<ActiveCount> => {
+    const src = PEOPLE_SOURCES.get(s.name);
+    if (src === undefined) {
+      return {
+        kind: "unavailable",
+        source: "active-users",
+        reason: "not_in_source",
+        asOf: null,
+        stale: false,
+      };
+    }
+    return activeCountReading(gate(src.collector), sample(s.name, src.metric), src.measure, s.now);
+  };
+
   const wanted = env === "both" ? (["prod", "dev"] as const) : ([env] as const);
   const blocks: Pick<ServiceResponse, "prod" | "dev"> = {};
   for (const e of wanted) {
@@ -444,6 +488,6 @@ export function buildService(s: ServiceSnapshot, env: OverviewEnv): ServiceRespo
     deploys,
     comparison,
     delivery,
-    people: notWired("SATL-32", "Argosy watching now and Lyceum last seen are not wired yet"),
+    people: peopleReading(),
   };
 }

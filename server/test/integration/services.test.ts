@@ -681,10 +681,10 @@ describe("no bare 0: a walker over the whole response", () => {
     expect(zeroPaths(await get(allOk, "eta", "?env=both"))).toEqual([]);
   });
 
-  test("the people section is not wired, and the cut columns are absent", async () => {
+  test("the people section has no source for this service, and the cut columns are absent", async () => {
     await seed();
     const r = await get(allOk, "alpha", "?env=both");
-    expect(r.people).toMatchObject({ kind: "not_wired", ticket: "SATL-32" });
+    expect(r.people).toMatchObject({ kind: "unavailable", reason: "not_in_source" });
     const text = JSON.stringify(r);
     for (const cut of ["route", "via", "migration", "bindery", "aud"]) {
       expect(text.toLowerCase()).not.toContain(`"${cut}"`);

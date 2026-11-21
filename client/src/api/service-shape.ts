@@ -4,7 +4,7 @@ import {
   type OverviewEnv,
   type ServiceResponse,
 } from "@satlink/shared";
-import { list, num, rec, reading, STATES, str, type Rec } from "./overview-shape";
+import { activeCount, list, num, rec, reading, STATES, str, type Rec } from "./overview-shape";
 
 // The Service board's boundary check, in the style of overview-shape.ts: it refuses a body the
 // board would crash on (a missing nested field) so that is the "unreadable" state, never half a
@@ -106,6 +106,6 @@ export function isService(body: unknown, name: string, env: OverviewEnv): body i
     ) &&
     reading(body.comparison, comparison) &&
     reading(body.delivery, delivery) &&
-    reading(body.people)
+    reading(body.people, activeCount)
   );
 }

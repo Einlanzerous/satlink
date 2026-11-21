@@ -3,7 +3,9 @@
 // (nothing in src/ imports it) and never talks to a real estate.
 import { OVERVIEW_ENVS, type OverviewEnv } from "@satlink/shared";
 import {
+  PEOPLE_SCENARIOS,
   STORAGE_SCENARIOS,
+  type PeopleScenario,
   syntheticOverview,
   syntheticPractices,
   type PracticesScenario,
@@ -15,6 +17,7 @@ import { syntheticService } from "./seed-service";
 let scenario: PracticesScenario = "ok";
 // GET /__storage/<default|levels|many> switches the Overview's storage tile the same way.
 let storage: StorageScenario = "default";
+let people: PeopleScenario = "default";
 
 const port = Number(process.env.MOCK_PORT ?? 4590);
 
@@ -34,6 +37,14 @@ Bun.serve({
       storage = name;
       return new Response(storage);
     }
+    // GET /__people/<default|zero|unavailable|not_wired> switches the active-users numbers.
+    if (url.pathname.startsWith("/__people/")) {
+      const name = url.pathname.slice("/__people/".length) as PeopleScenario;
+      if (!PEOPLE_SCENARIOS.includes(name))
+        return new Response("unknown scenario", { status: 404 });
+      people = name;
+      return new Response(people);
+    }
     if (url.pathname === "/api/version") return Response.json({ version: "1.4.2" });
     if (url.pathname === "/api/practices") return Response.json(syntheticPractices(scenario));
     const service = /^\/api\/services\/([^/]+)$/.exec(url.pathname);
@@ -45,8 +56,13 @@ Bun.serve({
       return Response.json({ error: "bad env" }, { status: 400 });
     }
     if (service === null)
-      return Response.json(syntheticOverview(env as OverviewEnv, new Date(), storage));
-    const body = syntheticService(decodeURIComponent(service[1] ?? ""), env as OverviewEnv);
+      return Response.json(syntheticOverview(env as OverviewEnv, new Date(), storage, people));
+    const body = syntheticService(
+      decodeURIComponent(service[1] ?? ""),
+      env as OverviewEnv,
+      new Date(),
+      people,
+    );
     return body === null
       ? Response.json({ error: "not found" }, { status: 404 })
       : Response.json(body);

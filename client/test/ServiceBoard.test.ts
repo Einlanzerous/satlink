@@ -198,10 +198,9 @@ describe("the comparison, delivery and people panels", () => {
     expect(w.text()).toContain("reported, for the whole service");
   });
 
-  test("People is a not_wired card naming SATL-32", () => {
-    const w = mount(PeopleCard, { props: { people: fixture().people } });
-    expect(w.text()).toContain("Not wired");
-    expect(w.text()).toContain("SATL-32");
+  test("People on a service with no source says so and draws no number", () => {
+    const w = mount(PeopleCard, { props: { service: "svc-alpha", people: fixture().people } });
+    expect(w.text()).toContain("The source has nothing for this service.");
   });
 });
 
@@ -358,7 +357,7 @@ describe("the board", () => {
     // Walk every text node. What remains after the fixed labels and the name must hold no digit:
     // any figure here would be a number the API never measured.
     const labels =
-      /svc-echo|SATL-32|\b24 h(?:ours)?\b|\b7 d\b|\b30 d\b|\b30 s\b|\d\d:\d\d:\d\d|\bp95\b|\b5xx\b|\bh2\b/g;
+      /svc-echo|\b24 h(?:ours)?\b|\b7 d\b|\b30 d\b|\b30 s\b|\d\d:\d\d:\d\d|\bp95\b|\b5xx\b|\bh2\b/g;
     const walker = document.createTreeWalker(w.element, NodeFilter.SHOW_TEXT);
     const numbers: string[] = [];
     for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {

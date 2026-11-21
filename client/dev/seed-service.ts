@@ -14,6 +14,8 @@ import {
   type Unavailable,
 } from "@satlink/shared";
 
+import { syntheticActiveUsers, type PeopleScenario } from "./seed";
+
 type Profile = "rich" | "degraded" | "empty" | "unprobed" | "spiky";
 
 const SERVICES: Record<string, { profile: Profile; hasDev: boolean }> = {
@@ -24,6 +26,8 @@ const SERVICES: Record<string, { profile: Profile; hasDev: boolean }> = {
   "svc-echo": { profile: "empty", hasDev: false },
   "svc-foxtrot": { profile: "rich", hasDev: false },
   "svc-golf": { profile: "spiky", hasDev: true },
+  argosy: { profile: "rich", hasDev: false },
+  lyceum: { profile: "rich", hasDev: false },
 };
 
 const HOUR = 3_600_000;
@@ -262,11 +266,20 @@ function block(profile: Profile, env: "prod" | "dev", name: string, now: Date): 
   };
 }
 
+/** Only `argosy` and `lyceum` have a count; any other service has no such source, never a 0. */
+function peopleOf(name: string, scenario: PeopleScenario, now: Date): ServiceResponse["people"] {
+  const kpi = syntheticActiveUsers(scenario, now);
+  if (name === "argosy") return kpi.argosy;
+  if (name === "lyceum") return kpi.lyceum;
+  return gap("active-users", "not_in_source");
+}
+
 /** The synthetic response, or null for a name that is not a synthetic service (the mock's 404). */
 export function syntheticService(
   name: string,
   env: OverviewEnv,
   now: Date = new Date(),
+  scenario: PeopleScenario = "default",
 ): ServiceResponse | null {
   // hasOwn: a plain lookup would find "constructor" and "__proto__" on the prototype.
   if (!Object.hasOwn(SERVICES, name)) return null;
@@ -353,10 +366,6 @@ export function syntheticService(
             now,
             "ledger",
           ),
-    people: {
-      kind: "not_wired",
-      ticket: "SATL-32",
-      note: "Nothing measures who is on this service yet.",
-    },
+    people: peopleOf(name, scenario, now),
   };
 }

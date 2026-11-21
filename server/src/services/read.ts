@@ -145,7 +145,9 @@ export async function readServiceSnapshot(
   const routers = routersFeeding(names, aliases);
   const from = new Date(now.getTime() - READ_WINDOW_MS);
   const [latest, probeHistory, traffic, trafficHours, ledger, reportedDeploys] = await Promise.all([
-    readLatest(db, from, names),
+    // The service's own name too: the people series are stored under `argosy` / `lyceum`, which a
+    // service seen only through a `-dev` target would otherwise not read.
+    readLatest(db, from, [...new Set([...names, name])]),
     readProbeHistory(db, now, names),
     readTraffic(db, from, routers),
     readTrafficHours(db, now, routers),

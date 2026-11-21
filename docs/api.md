@@ -129,9 +129,9 @@ the latest run, so a row whose `status` is `unavailable` can still show its earl
 - `kpis`: `servicesHealthy` (the counts and a 10-point hourly trend: healthy of probed services that
   hour, taking the worst state of the hour per service; an hour with no probe is `unavailable`),
   `devAhead` (ledger `summarizeAhead`: services ahead, services comparable, age of the oldest
-  un-promoted version), and `openAlerts`, `mtta`, `activeUsers`, `practices`, `evals` as `not_wired`
-  naming SATL-9, SATL-32, SATL-35 and SATL-37. The Users column and Users-online KPI of the design
-  are cut.
+  un-promoted version), `activeUsers` (SATL-32: `{argosy, lyceum}`, two readings of `{measure, count}`, `watching_now` and `active_last_15m`, never summed; see `docs/collectors/active-users.md`; `not_wired` only while a collector is not registered, a measured 0 is a `value`), and `openAlerts`, `mtta`, `practices`, `evals` as `not_wired`
+  naming SATL-9, SATL-35 and SATL-37. The per-service Users column of the design
+  is cut.
 - `traffic`: `{routers, unattributed, intentional}`, the distinct Traefik routers with samples in the
   24 h read window; how many feed no target and nobody declared why (`unattributed`, the number that
   should read 0); and how many feed no target by declaration (`intentional`; see "Service identity
@@ -312,5 +312,5 @@ most one entry per registered service and env (oldest out), a failed build is ne
 - `delivery`: the ledger's states per environment (`environments`, by key: the ledger's own state
   name, version and sha as reported) and `drift` (Switchyard's `releases_ahead` / `ahead_since`, as the
   Overview's dev chip, `not_comparable` unless both ends are observed). Present whatever `env` is.
-- `people`: `not_wired`, SATL-32. Cut, not built: route, errors and via columns, migrations, the
+- `people` (SATL-32): `Reading<{measure, count}>`. On `argosy` it is `watching_now` from `active-users-argosy`, on `lyceum` `active_last_15m` from `active-users-lyceum`, gated by that collector like the Overview (a failing collector hides the earlier count). Any other service has no source: `unavailable` / `not_in_source`, never 0. Cut, not built: route, errors and via columns, migrations, the
   Bindery key and the Access AUD rows (config checks, not metrics).

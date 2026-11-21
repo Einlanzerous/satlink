@@ -1,4 +1,10 @@
-import { CONTAINER_MEMORY_METRIC, DOCKER_METRIC, HOST_METRIC, PROBE_METRIC } from "@satlink/shared";
+import {
+  ACTIVE_USERS_METRIC,
+  CONTAINER_MEMORY_METRIC,
+  DOCKER_METRIC,
+  HOST_METRIC,
+  PROBE_METRIC,
+} from "@satlink/shared";
 import { sql } from "drizzle-orm";
 import { METRICS as LEDGER_METRIC } from "../collector/collectors/ledger/matrix.js";
 import { rollupRange } from "../store/rollup.js";
@@ -41,6 +47,8 @@ const LATEST_METRICS = [
   HOST_METRIC.gpuMemTotalBytes,
   HOST_METRIC.backupResult,
   HOST_METRIC.backupLastSuccessEpochS,
+  ACTIVE_USERS_METRIC.watchingNow,
+  ACTIVE_USERS_METRIC.activeLast15m,
 ];
 
 /** `subjects` narrows the read to those series' owners (the drill-down); omitted reads every subject. */

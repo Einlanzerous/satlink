@@ -6,8 +6,8 @@
 
 import type { DeliveryState } from "./index";
 import type {
+  ActiveCount,
   DevChip,
-  NotWired,
   OverviewEnv,
   ProbedState,
   Reading,
@@ -199,6 +199,9 @@ export interface ServiceResponse {
   deploys: Reading<DeployMarkers>;
   comparison: Reading<Comparison>;
   delivery: Reading<DeliveryPanel>;
-  /** Argosy watching now and Lyceum last seen arrive with SATL-32. */
-  people: NotWired;
+  /**
+   * Argosy's "watching now" on the `argosy` service, Lyceum's "active in the last 15 minutes" on
+   * `lyceum`; every other service has no such source (`not_in_source`, never 0).
+   */
+  people: Reading<ActiveCount>;
 }
