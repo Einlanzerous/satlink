@@ -23,14 +23,14 @@ response must have exactly these keys; one fewer, one more or a wrong type is un
   presence registry.
 - **Lyceum** `GET /admin/users/active` (no query) answers `{active, window_seconds, asOf}`, `active` an
   integer at least 0. `window_seconds` must be **900**: a changed window is unreadable, so it is never
-  presented as "last 15 min". A **503** is unavailable: `LYCEUM_AUTH` is off, so the count is unknown.
+  presented as "last 15 min". A **503** is unavailable: `LYCEUM_AUTH` is off, or Lyceum could not run the count (database unreachable), so there is no count.
 - `asOf` must be a non-empty string but is not used: the sample's `ts` is the store clock.
 
 ## Zero is a measurement, unreachable is not
 
 - `watchingNow: 0` or `active: 0` is a real **0**: the app answered.
 - Everything else is `unavailable` and writes no sample, never 0: URL or token unset (blank is unset),
-  401/403, a redirect, any other non-2xx (a 404 from Argosy and a 503 from Lyceum say why), timeout
+  401/403, a redirect, any other non-2xx (a 404 from Argosy and a 503 from Lyceum, for either cause, say why), timeout
   (10 s), network failure, a body over 1 MiB, a body that is not JSON, or JSON that is not exactly the
   shape above.
 - Reasons carry a status code or a fixed phrase, never a body, URL or token.

@@ -60,8 +60,8 @@ export function createLyceumCollector(deps: LyceumDeps): Collector {
         url: deps.env.LYCEUM_URL,
         token: deps.env.SATLINK_LYCEUM_TOKEN,
         path: "/admin/users/active",
-        // 503 is Lyceum with LYCEUM_AUTH off: it cannot say who is active, so there is no count.
-        statusReasons: { 503: "Lyceum has auth off, so no count exists (HTTP 503)" },
+        // 503 is LYCEUM_AUTH off or the count query failing (database unreachable): either way there is no count.
+        statusReasons: { 503: "Lyceum has no count (HTTP 503: auth off or database unreachable)" },
         doFetch: deps.fetch ?? fetch,
         signal,
       });

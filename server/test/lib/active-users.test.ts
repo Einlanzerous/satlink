@@ -199,9 +199,20 @@ describe("Lyceum: active in the last 15 minutes", () => {
     expect(await run(lyceum(() => json(body)).c)).toMatchObject({ samples: [{ value: 0 }] });
   });
 
-  test("503 (LYCEUM_AUTH off) is unavailable and names the cause, never 0", async () => {
-    const r = await unreadable(lyceum(() => json('{"error":"auth disabled"}', 503)).c);
-    expect(r.unavailable).toContain("auth off");
+  test("503 (text/plain, as Lyceum sends it) is unavailable and names both causes, never 0", async () => {
+    const r = await unreadable(
+      lyceum(
+        () =>
+          new Response(
+            "active-user count unavailable: LYCEUM_AUTH is off, so sessions are not tracked",
+            {
+              status: 503,
+              headers: { "content-type": "text/plain" },
+            },
+          ),
+      ).c,
+    );
+    expect(r.unavailable).toContain("auth off or database unreachable");
   });
 
   test("an UNREACHABLE service, 401, 403, 404, 500 and a redirect are unavailable", async () => {
