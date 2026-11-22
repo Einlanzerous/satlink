@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.8.0](https://github.com/Einlanzerous/satlink/compare/v0.7.2...v0.8.0) (2026-11-22)
+
+
+### Features
+
+* **overview:** Argosy watching now and Lyceum active in 15 minutes (SATL-32) ([#60](https://github.com/Einlanzerous/satlink/issues/60)) ([ceb2083](https://github.com/Einlanzerous/satlink/commit/ceb208302e4b0b7ed776df8401f7955a26c81c08))
+
+
+### Bug Fixes
+
+* **collector:** read the count-only active-users endpoints (SATL-107) ([#62](https://github.com/Einlanzerous/satlink/issues/62)) ([7139d39](https://github.com/Einlanzerous/satlink/commit/7139d39bc5fd2e2c25ec8985d9d28924b229649f))
+
 ## [0.7.2](https://github.com/Einlanzerous/satlink/compare/v0.7.1...v0.7.2) (2026-11-20)
 
 
