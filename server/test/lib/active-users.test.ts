@@ -1,9 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { ACTIVE_USERS_METRIC } from "@satlink/shared";
-import { createArgosyCollector } from "../../src/collector/collectors/active-users/argosy";
+import {
+  createArgosyCollector,
+  parseWatchingNow,
+} from "../../src/collector/collectors/active-users/argosy";
 import {
   createLyceumCollector,
-  countActive,
+  parseActive,
 } from "../../src/collector/collectors/active-users/lyceum";
 import { buildCollectors } from "../../src/collector/registry";
 import type { Collector } from "../../src/collector/types";
@@ -19,10 +22,8 @@ import { collectorStatus } from "../support";
 
 const fixture = (name: string) =>
   Bun.file(new URL(`./fixtures/active-users/${name}`, import.meta.url)).text();
-const argosyMixed = await fixture("argosy-sessions-mixed.json");
-const argosyEmpty = await fixture("argosy-sessions-empty.json");
-const lyceumMixed = await fixture("lyceum-members-mixed.json");
-const lyceumEmpty = await fixture("lyceum-members-empty.json");
+const argosySummary = await fixture("argosy-summary.json");
+const lyceumActive = await fixture("lyceum-active.json");
 
 const NOW = new Date("2026-11-10T12:00:00Z");
 const realNow = clock.now;
@@ -74,28 +75,41 @@ function lyceum(respond: (req: Request) => Response | Promise<Response> | Error,
 }
 const run = (c: Collector) => c.collect({ signal });
 
+const unreadable = async (c: Collector) => {
+  const r = await run(c);
+  expect(r).toHaveProperty("unavailable");
+  expect(r).not.toHaveProperty("samples");
+  return r as { unavailable: string };
+};
+
 describe("Argosy: watching now", () => {
-  test("GET /api/v1/sessions with the bearer token, redirects never followed", async () => {
-    const { c, calls } = argosy(() => json(argosyMixed));
+  test("GET /api/v1/sessions/summary with the bearer token, redirects never followed", async () => {
+    const { c, calls } = argosy(() => json(argosySummary));
     await run(c);
     expect(calls).toHaveLength(1);
     expect(calls[0]!.method).toBe("GET");
-    expect(calls[0]!.url).toBe("http://argosy.test/api/v1/sessions");
+    expect(calls[0]!.url).toBe("http://argosy.test/api/v1/sessions/summary");
     expect(calls[0]!.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+    expect(calls[0]!.redirect).toBe("manual");
   });
 
-  test("counts the sessions that are playing; a paused one is not watching", async () => {
-    const r = await run(argosy(() => json(argosyMixed)).c);
+  test("the count is the sample, stamped by the store clock, with no labels", async () => {
+    const r = await run(argosy(() => json(argosySummary)).c);
     expect(r).toEqual({
       samples: [{ subject: "argosy", metric: ACTIVE_USERS_METRIC.watchingNow, ts: NOW, value: 2 }],
     });
   });
 
-  test("an EMPTY session list is a real 0: the app answered and nobody is watching", async () => {
-    const r = await run(argosy(() => json(argosyEmpty)).c);
+  test("watchingNow 0 is a real 0: the app answered and nobody is watching", async () => {
+    const r = await run(argosy(() => json('{"watchingNow":0,"asOf":"2026-11-10T11:59:58Z"}')).c);
     expect(r).toEqual({
       samples: [{ subject: "argosy", metric: ACTIVE_USERS_METRIC.watchingNow, ts: NOW, value: 0 }],
     });
+  });
+
+  test("404 (no presence registry) is unavailable and names the cause, never 0", async () => {
+    const r = await unreadable(argosy(() => json("{}", 404)).c);
+    expect(r.unavailable).toContain("presence registry");
   });
 
   test("an UNREACHABLE service is unavailable and writes no sample, never 0", async () => {
@@ -103,13 +117,11 @@ describe("Argosy: watching now", () => {
       () => new TypeError("fetch failed"),
       () => Object.assign(new Error("t"), { name: "TimeoutError" }),
     ]) {
-      const r = await run(argosy(failure).c);
-      expect(r).toHaveProperty("unavailable");
-      expect(r).not.toHaveProperty("samples");
+      await unreadable(argosy(failure).c);
     }
   });
 
-  test("every non-2xx, a redirect, a non-JSON body and a wrong shape is unavailable", async () => {
+  test("401, 403, 500, 503, a redirect and a non-JSON body are unavailable", async () => {
     const bodies: Array<() => Response> = [
       () => json("{}", 401),
       () => json("{}", 403),
@@ -118,46 +130,63 @@ describe("Argosy: watching now", () => {
       () =>
         new Response(null, { status: 302, headers: { location: "https://login.example.test/" } }),
       () => json("<html>login</html>"),
-      () => json('{"sessions": []}'),
-      () => json('[{"userId": "x"}]'),
-      () => json('[{"state": 1}]'),
-      () => json("[null]"),
     ];
-    for (const res of bodies) {
-      const r = await run(argosy(res).c);
-      expect(r).toHaveProperty("unavailable");
-      expect(r).not.toHaveProperty("samples");
+    for (const res of bodies) await unreadable(argosy(res).c);
+  });
+
+  test("exactly {watchingNow, asOf}: any other key set or value is unreadable, never a count", () => {
+    const asOf = "2026-11-10T11:59:58Z";
+    expect(parseWatchingNow({ watchingNow: 3, asOf })).toBe(3);
+    expect(parseWatchingNow({ watchingNow: 0, asOf })).toBe(0);
+    for (const bad of [
+      { watchingNow: 3 },
+      { asOf },
+      { watching_now: 3, asOf },
+      { watchingNow: 3, asOf, extra: 1 },
+      { watchingNow: 3, asOf: 5 },
+      { watchingNow: 3, asOf: "" },
+      { watchingNow: -1, asOf },
+      { watchingNow: 1.5, asOf },
+      { watchingNow: "3", asOf },
+      { watchingNow: null, asOf },
+      { watchingNow: Number.NaN, asOf },
+      [],
+      [{ state: "playing" }],
+      null,
+      "3",
+    ]) {
+      expect(parseWatchingNow(bad)).toBeNull();
     }
   });
 
+  test("a wrong-shaped 200 writes no sample", async () => {
+    await unreadable(argosy(() => json('{"sessions":[]}')).c);
+    await unreadable(argosy(() => json("[]")).c);
+  });
+
   test("an unset URL or token is unavailable without a request, and reasons never carry the token", async () => {
-    const { c, calls } = argosy(() => json(argosyMixed), false);
+    const { c, calls } = argosy(() => json(argosySummary), false);
     const r = await run(c);
     expect(calls).toHaveLength(0);
     expect(r).toMatchObject({ unavailable: expect.stringContaining("ARGOSY_URL") });
     const refused = await run(argosy(() => json("{}", 401)).c);
     expect(JSON.stringify(refused)).not.toContain(TOKEN);
   });
-
-  test("the stored sample holds the count only: no ids, no labels", async () => {
-    const r = await run(argosy(() => json(argosyMixed)).c);
-    if (!("samples" in r)) throw new Error("expected samples");
-    expect(r.samples[0]!.labels).toBeUndefined();
-    expect(JSON.stringify(r)).not.toContain("00000000-0000");
-  });
 });
 
 describe("Lyceum: active in the last 15 minutes", () => {
-  test("GET /admin/users with the bearer token", async () => {
-    const { c, calls } = lyceum(() => json(lyceumMixed));
+  test("GET /admin/users/active with no query and the bearer token", async () => {
+    const { c, calls } = lyceum(() => json(lyceumActive));
     await run(c);
-    expect(calls[0]!.url).toBe("http://lyceum.test/admin/users");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.method).toBe("GET");
+    expect(calls[0]!.url).toBe("http://lyceum.test/admin/users/active");
     expect(calls[0]!.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+    expect(calls[0]!.redirect).toBe("manual");
   });
 
-  test("counts last-seen within 15 minutes of the store clock; the edge is inclusive; null is not active", async () => {
-    const r = await run(lyceum(() => json(lyceumMixed)).c);
-    // seen 2 min ago and exactly 15 min ago count; 16 min ago, a day ago and never do not.
+  test("the count is the sample, stamped by the store clock", async () => {
+    const r = await run(lyceum(() => json(lyceumActive)).c);
     expect(r).toEqual({
       samples: [
         { subject: "lyceum", metric: ACTIVE_USERS_METRIC.activeLast15m, ts: NOW, value: 2 },
@@ -165,45 +194,74 @@ describe("Lyceum: active in the last 15 minutes", () => {
     });
   });
 
-  test("the parser needs no email or name: the projection without them parses", () => {
-    const members = [{ last_seen_at: "2026-11-10T11:59:00Z" }, { last_seen_at: null }];
-    expect(JSON.stringify(JSON.parse(lyceumMixed))).not.toContain("email");
-    expect(countActive(members, NOW)).toBe(1);
+  test("active 0 is a real 0", async () => {
+    const body = '{"active":0,"window_seconds":900,"asOf":"2026-11-10T11:59:58Z"}';
+    expect(await run(lyceum(() => json(body)).c)).toMatchObject({ samples: [{ value: 0 }] });
   });
 
-  test("an EMPTY member list is a real 0, and so is a household where nobody is recent", async () => {
-    const r = await run(lyceum(() => json(lyceumEmpty)).c);
-    expect(r).toMatchObject({ samples: [{ value: 0 }] });
-    const idle = JSON.stringify([{ last_seen_at: "2026-11-01T00:00:00Z" }, { last_seen_at: null }]);
-    expect(await run(lyceum(() => json(idle)).c)).toMatchObject({ samples: [{ value: 0 }] });
+  test("503 (text/plain, as Lyceum sends it) is unavailable and names both causes, never 0", async () => {
+    const r = await unreadable(
+      lyceum(
+        () =>
+          new Response(
+            "active-user count unavailable: LYCEUM_AUTH is off, so sessions are not tracked",
+            {
+              status: 503,
+              headers: { "content-type": "text/plain" },
+            },
+          ),
+      ).c,
+    );
+    expect(r.unavailable).toContain("auth off or database unreachable");
   });
 
-  test("an UNREACHABLE service, and a 503 (Lyceum auth off), are unavailable, never 0", async () => {
+  test("an UNREACHABLE service, 401, 403, 404, 500 and a redirect are unavailable", async () => {
     for (const respond of [
       () => new TypeError("fetch failed"),
-      () => json('{"error":"auth disabled"}', 503),
       () => json("{}", 401),
       () => json("{}", 403),
+      () => json("{}", 404),
+      () => json("{}", 500),
+      () =>
+        new Response(null, { status: 302, headers: { location: "https://login.example.test/" } }),
     ]) {
-      const r = await run(lyceum(respond).c);
-      expect(r).toHaveProperty("unavailable");
-      expect(r).not.toHaveProperty("samples");
+      await unreadable(lyceum(respond).c);
     }
   });
 
-  test("a missing last_seen_at, a bad timestamp, a non-array and a far-future time are unreadable, never idle", () => {
-    expect(countActive([{ lastSeen: "2026-11-10T11:59:00Z" }], NOW)).toBeNull();
-    expect(countActive([{ last_seen_at: "yesterday" }], NOW)).toBeNull();
-    expect(countActive([{ last_seen_at: 5 }], NOW)).toBeNull();
-    expect(countActive({ members: [] }, NOW)).toBeNull();
-    expect(countActive(["x"], NOW)).toBeNull();
-    expect(countActive([{ last_seen_at: "2026-11-10T13:00:00Z" }], NOW)).toBeNull();
-    // A few seconds of drift ahead is normal, and counts.
-    expect(countActive([{ last_seen_at: "2026-11-10T12:00:30Z" }], NOW)).toBe(1);
+  test("exactly {active, window_seconds: 900, asOf}: a changed window or key set is unreadable", () => {
+    const asOf = "2026-11-10T11:59:58Z";
+    expect(parseActive({ active: 4, window_seconds: 900, asOf })).toBe(4);
+    expect(parseActive({ active: 0, window_seconds: 900, asOf })).toBe(0);
+    for (const bad of [
+      { active: 4, window_seconds: 600, asOf },
+      { active: 4, window_seconds: 1800, asOf },
+      { active: 4, window_seconds: "900", asOf },
+      { active: 4, asOf },
+      { active: 4, window_seconds: 900 },
+      { active: 4, window_seconds: 900, asOf: "" },
+      { count: 4, window_seconds: 900, asOf },
+      { active: 4, window_seconds: 900, asOf, extra: 1 },
+      { active: -1, window_seconds: 900, asOf },
+      { active: 1.5, window_seconds: 900, asOf },
+      { active: "4", window_seconds: 900, asOf },
+      { active: null, window_seconds: 900, asOf },
+      [],
+      [{ last_seen_at: null }],
+      null,
+    ]) {
+      expect(parseActive(bad)).toBeNull();
+    }
+  });
+
+  test("a wrong-window 200 writes no sample", async () => {
+    await unreadable(
+      lyceum(() => json('{"active":4,"window_seconds":600,"asOf":"2026-11-10T11:59:58Z"}')).c,
+    );
   });
 
   test("an unset token is unavailable without a request", async () => {
-    const { c, calls } = lyceum(() => json(lyceumMixed), false);
+    const { c, calls } = lyceum(() => json(lyceumActive), false);
     expect(await run(c)).toMatchObject({ unavailable: expect.stringContaining("LYCEUM_URL") });
     expect(calls).toHaveLength(0);
   });
@@ -220,7 +278,7 @@ describe("isolation and registration", () => {
 
   test("Lyceum failing does not touch Argosy's result", async () => {
     const [a, l] = await Promise.all([
-      run(argosy(() => json(argosyMixed)).c),
+      run(argosy(() => json(argosySummary)).c),
       run(lyceum(() => new TypeError("down")).c),
     ]);
     expect(a).toHaveProperty("samples");

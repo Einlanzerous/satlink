@@ -6,7 +6,7 @@
 export const REQUEST_TIMEOUT_MS = 10_000;
 /** The whole collect (one call). Well under the interval. */
 export const COLLECT_TIMEOUT_MS = 20_000;
-/** A session list or a household is far under 1 MiB; this only stops a runaway or hostile body. */
+/** A count document is a few dozen bytes; this only stops a runaway or hostile body. */
 const MAX_BODY_BYTES = 1024 * 1024;
 
 export interface SourceConfig {
@@ -19,6 +19,11 @@ export interface SourceConfig {
   token: string | undefined;
   /** Appended to the base URL. */
   path: string;
+  /**
+   * A status that means "this source has nothing to report" rather than "something broke": the
+   * reason names the cause. Still unavailable and still no sample; only the words differ.
+   */
+  statusReasons?: Record<number, string>;
   doFetch: typeof fetch;
   signal: AbortSignal;
 }
@@ -63,6 +68,8 @@ export async function readJson(cfg: SourceConfig): Promise<SourceResult> {
   if (res.status === 401 || res.status === 403) {
     return { unavailable: `${app} refused the token (HTTP ${res.status})` };
   }
+  const named = cfg.statusReasons?.[res.status];
+  if (named) return { unavailable: named };
   if (!res.ok) return { unavailable: `${app} answered HTTP ${res.status}` };
 
   let text: string | null;
