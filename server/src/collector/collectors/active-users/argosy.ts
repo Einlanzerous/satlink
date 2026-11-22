@@ -9,9 +9,6 @@ export const ARGOSY_COLLECTOR = "active-users-argosy";
 export const ARGOSY_SUBJECT = "argosy";
 const INTERVAL_MS = 60_000;
 
-/** Argosy's registry state of a session that is playing (internal/presence). Anything else is not counted. */
-const PLAYING = "playing";
-
 export interface ArgosyDeps {
   env: Pick<Env, "ARGOSY_URL" | "SATLINK_ARGOSY_TOKEN">;
   /** Injectable so tests never touch the network. */
@@ -19,25 +16,23 @@ export interface ArgosyDeps {
 }
 
 /**
- * `GET /api/v1/sessions` answers a bare JSON array of `PlaybackSession` (argosy
- * internal/library/sessions.go). "Watching now" is the sessions whose `state` is `playing`. A
- * session is one (user, device, item), so this counts sessions, not distinct people.
+ * `GET /api/v1/sessions/summary` answers exactly `{watchingNow, asOf}` (SATL-31 rev 2): a count
+ * across all accounts, computed by Argosy, so no session, user or device id ever reaches Satlink.
  *
- * An empty array is a real 0: the app answered and nothing is playing. Anything that is not an
- * array of objects each carrying a string `state` is null (unreadable), never a count: a renamed
- * field would otherwise read as "nobody is watching". Only `state` is read; the user, device and
- * item ids in the body are never kept.
+ * `watchingNow: 0` is a real 0: the app answered and nobody is watching. Anything that is not
+ * exactly these two keys, with a non-negative integer count and a string `asOf`, is null
+ * (unreadable), never a count: a renamed field would otherwise read as "nobody is watching".
  */
-export function countPlaying(body: unknown): number | null {
-  if (!Array.isArray(body)) return null;
-  let playing = 0;
-  for (const s of body as unknown[]) {
-    if (typeof s !== "object" || s === null) return null;
-    const state = (s as { state?: unknown }).state;
-    if (typeof state !== "string") return null;
-    if (state === PLAYING) playing += 1;
+export function parseWatchingNow(body: unknown): number | null {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return null;
+  const keys = Object.keys(body).sort();
+  if (keys.length !== 2 || keys[0] !== "asOf" || keys[1] !== "watchingNow") return null;
+  const { watchingNow, asOf } = body as { watchingNow: unknown; asOf: unknown };
+  if (typeof asOf !== "string" || asOf === "") return null;
+  if (typeof watchingNow !== "number" || !Number.isInteger(watchingNow) || watchingNow < 0) {
+    return null;
   }
-  return playing;
+  return watchingNow;
 }
 
 export function createArgosyCollector(deps: ArgosyDeps): Collector {
@@ -52,14 +47,16 @@ export function createArgosyCollector(deps: ArgosyDeps): Collector {
         tokenVar: "SATLINK_ARGOSY_TOKEN",
         url: deps.env.ARGOSY_URL,
         token: deps.env.SATLINK_ARGOSY_TOKEN,
-        path: "/api/v1/sessions",
+        path: "/api/v1/sessions/summary",
+        // The route is registered only when Argosy has a presence registry, so a 404 is "no count exists".
+        statusReasons: { 404: "Argosy has no presence registry (HTTP 404)" },
         doFetch: deps.fetch ?? fetch,
         signal,
       });
       if ("unavailable" in got) return got;
-      const playing = countPlaying(got.body);
-      if (playing === null) {
-        return { unavailable: "Argosy's session list did not have the expected shape" };
+      const watching = parseWatchingNow(got.body);
+      if (watching === null) {
+        return { unavailable: "Argosy's summary did not have the expected shape" };
       }
       return {
         samples: [
@@ -67,7 +64,7 @@ export function createArgosyCollector(deps: ArgosyDeps): Collector {
             subject: ARGOSY_SUBJECT,
             metric: ACTIVE_USERS_METRIC.watchingNow,
             ts: clock.now(),
-            value: playing,
+            value: watching,
           },
         ],
       };

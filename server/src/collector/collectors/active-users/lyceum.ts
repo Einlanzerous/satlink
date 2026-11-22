@@ -8,12 +8,8 @@ export const LYCEUM_COLLECTOR = "active-users-lyceum";
 /** The series subject: the service's own name, so the Service board finds it by that name. */
 export const LYCEUM_SUBJECT = "lyceum";
 const INTERVAL_MS = 60_000;
-const WINDOW_MS = ACTIVE_WINDOW_MINUTES * 60_000;
-/**
- * A last-seen this far ahead of the store clock is a skewed clock on one side, and counting it
- * would claim activity nobody can vouch for; the run is unreadable instead. Small drift is normal.
- */
-const FUTURE_TOLERANCE_MS = 5 * 60_000;
+/** The window Lyceum must report; a changed window must not be presented as "last 15 min". */
+const WINDOW_SECONDS = ACTIVE_WINDOW_MINUTES * 60;
 
 export interface LyceumDeps {
   env: Pick<Env, "LYCEUM_URL" | "SATLINK_LYCEUM_TOKEN">;
@@ -22,30 +18,32 @@ export interface LyceumDeps {
 }
 
 /**
- * `GET /admin/users` answers a bare JSON array of members, each with `last_seen_at` (RFC 3339, or
- * null for a member who never signed in; lyceum internal/api/session.go memberJSON). The `admin:read`
- * credential returns a projection WITHOUT email addresses (SATL-31), so nothing here reads email,
- * display name or id: the one field read is `last_seen_at`, and nothing else is kept.
+ * `GET /admin/users/active` answers exactly `{active, window_seconds, asOf}` (SATL-31 rev 2): the
+ * count is computed by Lyceum, so no member, email or last-seen time reaches Satlink.
  *
- * Active is a last-seen within 15 minutes of `now`, which the caller takes from the store clock. A
- * null last-seen is a real "not active"; a MISSING `last_seen_at` key, or one that is neither null
- * nor a parseable timestamp, makes the whole list unreadable (null), because a renamed field would
- * otherwise read as "everyone is idle". An empty list is a real 0 (a household with no members).
+ * `window_seconds` must be 900: any other window is null (unreadable), because the series is
+ * labelled "active in the last 15 minutes". `active: 0` is a real 0. Any other key set, a
+ * non-integer or negative count, or a missing `asOf` is null, never a count.
  */
-export function countActive(body: unknown, now: Date): number | null {
-  if (!Array.isArray(body)) return null;
-  let active = 0;
-  for (const m of body as unknown[]) {
-    if (typeof m !== "object" || m === null || !("last_seen_at" in m)) return null;
-    const seen = (m as { last_seen_at: unknown }).last_seen_at;
-    if (seen === null) continue;
-    if (typeof seen !== "string") return null;
-    const at = Date.parse(seen);
-    if (!Number.isFinite(at)) return null;
-    const age = now.getTime() - at;
-    if (age < -FUTURE_TOLERANCE_MS) return null;
-    if (age <= WINDOW_MS) active += 1;
+export function parseActive(body: unknown): number | null {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return null;
+  const keys = Object.keys(body).sort();
+  if (
+    keys.length !== 3 ||
+    keys[0] !== "active" ||
+    keys[1] !== "asOf" ||
+    keys[2] !== "window_seconds"
+  ) {
+    return null;
   }
+  const { active, window_seconds, asOf } = body as {
+    active: unknown;
+    window_seconds: unknown;
+    asOf: unknown;
+  };
+  if (typeof asOf !== "string" || asOf === "") return null;
+  if (window_seconds !== WINDOW_SECONDS) return null;
+  if (typeof active !== "number" || !Number.isInteger(active) || active < 0) return null;
   return active;
 }
 
@@ -61,23 +59,23 @@ export function createLyceumCollector(deps: LyceumDeps): Collector {
         tokenVar: "SATLINK_LYCEUM_TOKEN",
         url: deps.env.LYCEUM_URL,
         token: deps.env.SATLINK_LYCEUM_TOKEN,
-        path: "/admin/users",
+        path: "/admin/users/active",
+        // 503 is Lyceum with LYCEUM_AUTH off: it cannot say who is active, so there is no count.
+        statusReasons: { 503: "Lyceum has auth off, so no count exists (HTTP 503)" },
         doFetch: deps.fetch ?? fetch,
         signal,
       });
       if ("unavailable" in got) return got;
-      // One reading of the store clock: the window and the sample's time are the same instant.
-      const now = clock.now();
-      const active = countActive(got.body, now);
+      const active = parseActive(got.body);
       if (active === null) {
-        return { unavailable: "Lyceum's member list did not have the expected shape" };
+        return { unavailable: "Lyceum's active-users count did not have the expected shape" };
       }
       return {
         samples: [
           {
             subject: LYCEUM_SUBJECT,
             metric: ACTIVE_USERS_METRIC.activeLast15m,
-            ts: now,
+            ts: clock.now(),
             value: active,
           },
         ],
