@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.9.0](https://github.com/Einlanzerous/satlink/compare/v0.8.0...v0.9.0) (2026-11-23)
+
+
+### Features
+
+* **probe:** probe the estate wiki and drift-check its compose block (SATL-100) ([#65](https://github.com/Einlanzerous/satlink/issues/65)) ([ac9eb33](https://github.com/Einlanzerous/satlink/commit/ac9eb3338f2f69c41d690268e01ac0481412aaf8))
+
+
+### Bug Fixes
+
+* **client:** put the active-users caption beside its count (SATL-109) ([#66](https://github.com/Einlanzerous/satlink/issues/66)) ([60c95bb](https://github.com/Einlanzerous/satlink/commit/60c95bb0e86f5de6c5655244a30ba03460a4bd73))
+* **test:** wait for in-flight runs before stopping the scheduler (SATL-108) ([#63](https://github.com/Einlanzerous/satlink/issues/63)) ([94e4086](https://github.com/Einlanzerous/satlink/commit/94e40860b6aaeea3bc1caed9a4740419f5be467b))
+
 ## [0.8.0](https://github.com/Einlanzerous/satlink/compare/v0.7.2...v0.8.0) (2026-11-22)
 
 
