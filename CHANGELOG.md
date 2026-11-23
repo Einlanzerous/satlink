@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1](https://github.com/Einlanzerous/satlink/compare/v0.9.0...v0.9.1) (2026-11-23)
+
+
+### Bug Fixes
+
+* **web:** lazy routes, Firefox 160 floor, inert phone nav (SATL-111) ([#68](https://github.com/Einlanzerous/satlink/issues/68)) ([f80e329](https://github.com/Einlanzerous/satlink/commit/f80e329d22b2dd0612e2638bd09ccf3484004eb4))
+
 ## [0.9.0](https://github.com/Einlanzerous/satlink/compare/v0.8.0...v0.9.0) (2026-11-23)
 
 
