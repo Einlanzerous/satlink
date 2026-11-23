@@ -9,7 +9,7 @@ const BUILT = {
   practices: () => import("./views/PracticesBoard.vue"),
 };
 
-const RELOADED = "satlink:chunk-reload";
+const RELOADED = "satlink:chunk-reload:";
 
 export function createAppRouter(history: RouterHistory = createWebHistory()) {
   const router = createRouter({
@@ -37,13 +37,13 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
   });
 
   // A tab left open across a deploy asks for a chunk that no longer exists. One full load of the
-  // target fetches the new index; the sessionStorage flag stops a genuinely broken chunk looping.
+  // target fetches the new index; the window.name flag (the full load keeps it; sessionStorage is banned here) stops a genuinely broken chunk looping.
   router.onError((error, to) => {
     const stale = /dynamically imported module|Importing a module script failed/i.test(
       String(error?.message),
     );
-    if (!stale || sessionStorage.getItem(RELOADED) === to.fullPath) return;
-    sessionStorage.setItem(RELOADED, to.fullPath);
+    if (!stale || window.name === RELOADED + to.fullPath) return;
+    window.name = RELOADED + to.fullPath;
     location.assign(to.fullPath);
   });
   return router;
