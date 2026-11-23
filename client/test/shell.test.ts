@@ -180,6 +180,7 @@ describe("phone overlay", () => {
     await wrapper.get("button.toggle").trigger("click");
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     await flushPromises();
+    expect(wrapper.get("nav").classes()).toContain("collapsed");
     expect(wrapper.get("main").attributes("inert")).toBeUndefined();
     expect(wrapper.find("[data-testid=scrim]").exists()).toBe(false);
   });

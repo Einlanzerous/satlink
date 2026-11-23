@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, provide, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { getVersion } from "./api/client";
 import { appTitle } from "./app";
@@ -28,9 +28,18 @@ provide(HEADER_SLOT, headerSlot);
 watch(
   () => route.path,
   () => {
-    if (phone.matches) collapsed.value = true;
+    if (isPhone.value) collapsed.value = true;
   },
 );
+
+// Closing by scrim tap leaves focus on <body>; put it back on the nav toggle like Escape does.
+watch(overlayOpen, async (open) => {
+  if (open) return;
+  await nextTick();
+  if (document.activeElement === document.body) {
+    document.querySelector<HTMLElement>("#primary-nav .toggle")?.focus();
+  }
+});
 
 // Shrinking into phone width (rotation, window resize) must not leave the
 // overlay open over the content.
@@ -41,7 +50,7 @@ function onViewportChange(event: MediaQueryListEvent) {
 
 // Escape closes the floating phone nav; on a wide screen nothing floats.
 function onKeydown(event: KeyboardEvent) {
-  if (event.key === "Escape" && phone.matches) collapsed.value = true;
+  if (event.key === "Escape" && isPhone.value) collapsed.value = true;
 }
 
 onMounted(() => {
