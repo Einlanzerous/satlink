@@ -115,3 +115,35 @@ describe("PeopleCount", () => {
     expect(w.find(".big").text()).toBe("7");
   });
 });
+
+describe("PeopleCount layout", () => {
+  test("a value keeps the caption beside the number; an absence puts it first", () => {
+    const value = mount(PeopleCount, {
+      props: {
+        measure: "watching_now",
+        reading: {
+          kind: "value",
+          source: "x",
+          asOf: NOW.toISOString(),
+          stale: false,
+          value: { measure: "watching_now", count: 7 },
+        },
+      },
+    });
+    expect(value.classes()).not.toContain("absent");
+    const down = mount(PeopleCount, {
+      props: {
+        measure: "watching_now",
+        reading: {
+          kind: "unavailable",
+          source: "x",
+          reason: "collector_unavailable",
+          asOf: null,
+          stale: false,
+        },
+      },
+    });
+    expect(down.classes()).toContain("absent");
+    expect(down.find(".caption").text()).toContain("watching now");
+  });
+});

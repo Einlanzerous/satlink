@@ -3,15 +3,16 @@ import type { ActiveCount, PeopleMeasure, Reading } from "@satlink/shared";
 import { MEASURE_APP, MEASURE_LABEL } from "../lib/people";
 import ReadingView from "./ReadingView.vue";
 
-// One app's count with its caption beneath, so a bare number never stands alone and a reading with
-// no value (unavailable, not wired) still says what it would have measured. `measure` is what this
-// row is for; the server never mixes them up (Argosy's series is only ever `watching_now`).
+// One app's count with its caption beside it on the baseline, like the other KPI tiles' units, so a
+// bare number never stands alone and a reading with no value (unavailable, not wired) still says
+// what it would have measured. `measure` is what this row is for; the server never mixes them up
+// (Argosy's series is only ever `watching_now`).
 // Aggregates only: no names.
 defineProps<{ reading: Reading<ActiveCount>; measure: PeopleMeasure }>();
 </script>
 
 <template>
-  <div class="people-count" :data-measure="measure">
+  <div class="people-count" :class="{ absent: reading.kind !== 'value' }" :data-measure="measure">
     <ReadingView :reading="reading">
       <template #value="{ value }">
         <span class="big">{{ value.count }}</span>
@@ -26,8 +27,9 @@ defineProps<{ reading: Reading<ActiveCount>; measure: PeopleMeasure }>();
 <style scoped>
 .people-count {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
   min-width: 0;
 }
 
@@ -41,6 +43,13 @@ defineProps<{ reading: Reading<ActiveCount>; measure: PeopleMeasure }>();
 .caption {
   font-size: 13px;
   color: var(--text-muted);
+}
+
+/* With no number to sit beside, the caption heads the row so it stays next to the chip and its
+   detail instead of floating past a full-width detail line. */
+.absent .caption {
+  order: -1;
+  flex-basis: 100%;
 }
 
 .app {
