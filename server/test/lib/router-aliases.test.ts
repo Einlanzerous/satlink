@@ -590,7 +590,14 @@ describe("the router config check", () => {
       const dir = mkdtempSync(join(tmpdir(), "routers-"));
       const file = join(dir, "routers.yml");
       writeFileSync(file, yaml);
-      const out = Bun.spawnSync(["bun", script, file], { stdout: "pipe", stderr: "pipe" });
+      // The wiki drift check needs a compose block and the conf it mounts; synthetic, as above.
+      const compose = join(dir, "docker-compose.yml");
+      writeFileSync(
+        compose,
+        "services:\n  wiki:\n    image: nginx:1\n    volumes:\n      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro\n",
+      );
+      writeFileSync(join(dir, "nginx.conf"), "server {\n    listen 80;\n}\n");
+      const out = Bun.spawnSync(["bun", script, file, compose], { stdout: "pipe", stderr: "pipe" });
       return { code: out.exitCode, err: out.stderr.toString() };
     };
 

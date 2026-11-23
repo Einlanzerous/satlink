@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -28,11 +28,31 @@ function render(m: ReadonlyMap<string, string>): string {
   return `http:\n  routers:\n${rows.join("")}  services:\n    x:\n      loadBalancer: {}\n`;
 }
 
-async function verify(content: string) {
+// A synthetic estate root: the wiki block and conf are written here, never copied from the estate.
+const WIKI_COMPOSE = `services:
+  wiki:
+    image: nginx:1.30-alpine
+    volumes:
+      - ./config/wiki/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+`;
+const WIKI_CONF = "server {\n    listen 80;\n}\n";
+
+async function verify(
+  content: string,
+  opts: { compose?: string | null; conf?: string | null } = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), "router-aliases-"));
   const file = join(dir, "routers.yml");
   writeFileSync(file, content);
-  const p = Bun.spawn([process.execPath, VERIFIER, file], { stdout: "pipe", stderr: "pipe" });
+  const compose = join(dir, "docker-compose.yml");
+  if (opts.compose !== null) writeFileSync(compose, opts.compose ?? WIKI_COMPOSE);
+  mkdirSync(join(dir, "config/wiki"), { recursive: true });
+  if (opts.conf !== null)
+    writeFileSync(join(dir, "config/wiki/nginx.conf"), opts.conf ?? WIKI_CONF);
+  const p = Bun.spawn([process.execPath, VERIFIER, file, compose], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   const [stderr, code] = await Promise.all([new Response(p.stderr).text(), p.exited]);
   return { code, stderr };
 }
@@ -68,6 +88,37 @@ describe("verify-router-aliases CLI against a synthetic routers file", () => {
     const r = await verify(render(m));
     expect(r.code).toBe(1);
     expect(r.stderr).toContain("unmapped: stray-synthetic");
+  });
+
+  test("a wiki block and conf matching derive code exit 0", async () => {
+    const r = await verify(render(synthetic()));
+    expect(r.code).toBe(0);
+    expect(r.stderr).not.toContain("wiki drift");
+  });
+
+  test("a conf listening on another port exits 1 with wiki drift", async () => {
+    const r = await verify(render(synthetic()), { conf: "server {\n    listen 8080;\n}\n" });
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("wiki drift: nginx conf listens on 8080");
+  });
+
+  test("a renamed wiki service, a changed image, an unreadable conf and a missing compose all exit 1", async () => {
+    const renamed = await verify(render(synthetic()), {
+      compose: WIKI_COMPOSE.replace("  wiki:", "  docs:"),
+    });
+    expect(renamed.code).toBe(1);
+    expect(renamed.stderr).toContain("no service named wiki");
+    const image = await verify(render(synthetic()), {
+      compose: WIKI_COMPOSE.replace("nginx:1.30-alpine", "caddy:2"),
+    });
+    expect(image.code).toBe(1);
+    expect(image.stderr).toContain("image is caddy");
+    const noConf = await verify(render(synthetic()), { conf: null });
+    expect(noConf.code).toBe(1);
+    expect(noConf.stderr).toContain("could not be read");
+    const noCompose = await verify(render(synthetic()), { compose: null });
+    expect(noCompose.code).toBe(1);
+    expect(noCompose.stderr).toContain("compose file is not readable");
   });
 
   test("an empty file exits 1", async () => {
