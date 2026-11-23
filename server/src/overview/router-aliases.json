@@ -68,10 +68,5 @@
     "router": "public-catchall",
     "intentional": "blackhole",
     "reason": "public catch-all: every unmatched host is denied by design, forwards to the blackhole backend"
-  },
-  {
-    "router": "wiki",
-    "intentional": "wiki",
-    "reason": "an Access-gated internal-entrypoint app with a real backend and no probe target yet, tracked by SATL-98"
   }
 ]

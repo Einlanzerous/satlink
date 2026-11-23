@@ -44,6 +44,19 @@ new reading kind, so it follows invariants 4, 15 and 16. Honest copy: the self r
 answered at `asOf`, not liveness, because a process cannot vouch for itself; liveness comes from the
 delivery reconciler once satlink is registered in Switchyard's inventory.
 
+**The wiki row (SATL-98, SATL-100).** The estate wiki is a third-party `nginx` image, so no first-party
+rule reaches it, and its compose block has no port or healthcheck. A second named exception in
+`targets.ts` (`WIKI_SERVICE`, `WIKI_IMAGE`, `WIKI_PORT`), needing both the `nginx` image and the service
+name `wiki` and evaluated before the first-party filter, supplies port 80 and `/healthz` itself (basis
+`wiki: port and path fixed in derive code, not verified at derivation`); any other nginx or postgres
+service stays a non-candidate. Its `/healthz` answers the PRINCIPLES section 4 JSON (construct-server
+SERV-343): 200 `ok` is healthy, 503 is unhealthy (`http-503`), and `version` is the literal `static`, not
+semver, which the probe stores as sent. The probe is unchanged, so an HTML 200 or an oversize body is
+`unreachable` for the wiki as for every other target. The hard-coded port and name are checked against
+compose and the mounted nginx conf by `bun run verify:router-aliases [routers.yml] [docker-compose.yml]`
+(the daily runner job reads the deploy root; by hand before merging a construct-server PR that touches
+the wiki block or `config/wiki/`).
+
 `PROBE_TARGETS` (JSON array of `{name, url|null}`) replaces the list. Malformed or empty is
 `unavailable` with a reason, not a boot failure.
 

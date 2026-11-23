@@ -162,6 +162,12 @@
     "basis": "self: port from compose PORT, not verified at derivation"
   },
   {
+    "name": "wiki",
+    "url": "http://wiki:80/healthz",
+    "hostPort": null,
+    "basis": "wiki: port and path fixed in derive code, not verified at derivation"
+  },
+  {
     "name": "eidolon",
     "url": "http://eidolon:8095/healthz",
     "hostPort": 8095,

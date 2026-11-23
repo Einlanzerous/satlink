@@ -51,9 +51,21 @@ const CONTRACT_PATH = "/healthz";
 // stays an ordinary candidate.
 export const SELF_REPO = "satlink";
 
-interface Block {
+// The estate wiki (SATL-98): a third-party nginx image serving a generated static site, so no
+// first-party rule reaches it. Its compose block has no port or healthcheck, which is why the
+// port and path are fixed here and checked against compose by verify-router-aliases.ts. A named
+// exception needing BOTH the nginx image and the service name `wiki`, so another nginx service
+// stays a non-candidate. Its /healthz answers the contract (construct-server SERV-343), with
+// version "static" (a static site has no semver; the probe only needs a string).
+export const WIKI_SERVICE = "wiki";
+export const WIKI_IMAGE = "nginx";
+export const WIKI_PORT = 80;
+
+export interface Block {
   name: string;
   image: string | null;
+  /** The `volumes:` entries, raw, so the drift check can find the mounted nginx conf. */
+  volumes: string[];
   oneShot: boolean;
   ports: string[];
   healthcheck: string;
@@ -63,11 +75,11 @@ interface Block {
 
 // A line scan, like practices/repo-scope.ts: the file is ours and a YAML parser would be
 // the only new dependency. Keys sit at fixed indents; a healthcheck is read as raw text.
-function readBlocks(compose: string): Block[] {
+export function readBlocks(compose: string): Block[] {
   const blocks: Block[] = [];
   let inServices = false;
   let cur: Block | null = null;
-  let section: "ports" | "healthcheck" | "environment" | null = null;
+  let section: "ports" | "healthcheck" | "environment" | "volumes" | null = null;
   for (const line of compose.split("\n")) {
     if (/^\S/.test(line)) {
       inServices = /^services:\s*$/.test(line);
@@ -81,6 +93,7 @@ function readBlocks(compose: string): Block[] {
       cur = {
         name: svc[1]!,
         image: null,
+        volumes: [],
         oneShot: false,
         ports: [],
         healthcheck: "",
@@ -94,7 +107,12 @@ function readBlocks(compose: string): Block[] {
     const key = /^ {4}([a-z_]+):(.*)$/.exec(line);
     if (key) {
       section =
-        key[1] === "ports" || key[1] === "healthcheck" || key[1] === "environment" ? key[1] : null;
+        key[1] === "ports" ||
+        key[1] === "healthcheck" ||
+        key[1] === "environment" ||
+        key[1] === "volumes"
+          ? key[1]
+          : null;
       if (key[1] === "image")
         cur.image = key[2]!
           .trim()
@@ -106,6 +124,9 @@ function readBlocks(compose: string): Block[] {
     if (section === "ports") {
       const port = /^ {6}- ["']?([^"'\s#]+)/.exec(line);
       if (port) cur.ports.push(port[1]!);
+    } else if (section === "volumes") {
+      const vol = /^ {6}- ["']?([^"'\s#]+)/.exec(line);
+      if (vol) cur.volumes.push(vol[1]!);
     } else if (section === "environment") {
       const env = /^ {6}- ["']?PORT=(\d+)["']?\s*(?:#.*)?$/.exec(line);
       if (env) cur.envPort = Number(env[1]);
@@ -149,15 +170,30 @@ export interface Candidate {
   portSource: "healthcheck" | "published" | "environment" | null;
   /** True only for the service named SELF_REPO on the SELF_REPO image (see SELF_REPO). */
   self: boolean;
+  /** True only for the service named WIKI_SERVICE on the WIKI_IMAGE image (see WIKI_SERVICE). */
+  wiki: boolean;
 }
 
 /**
  * Candidates from compose text: first-party services only (image repo in `repoNames`, the
- * practices board's list), no one-shot containers.
+ * practices board's list), no one-shot containers, plus the one named wiki exception.
  */
 export function readCandidates(compose: string, repoNames: ReadonlySet<string>): Candidate[] {
   const out: Candidate[] = [];
   for (const b of readBlocks(compose)) {
+    // Evaluated before the first-party filter, which would drop the nginx image.
+    if (b.name === WIKI_SERVICE && b.image === WIKI_IMAGE && !b.oneShot) {
+      out.push({
+        name: b.name,
+        port: WIKI_PORT,
+        hostPort: null,
+        healthPath: null,
+        portSource: null,
+        self: false,
+        wiki: true,
+      });
+      continue;
+    }
     const repo = b.image ? repoForImage(b.image) : null;
     if (!repo || !repoNames.has(repo) || b.oneShot) continue;
     const hc = healthTarget(b.healthcheck);
@@ -181,6 +217,7 @@ export function readCandidates(compose: string, repoNames: ReadonlySet<string>):
       healthPath: hc?.path ?? null,
       portSource,
       self,
+      wiki: false,
     });
   }
   return out;
@@ -202,6 +239,14 @@ export function toTarget(c: Candidate, verified: Verification | null): DerivedTa
     hostPort: url === null ? null : c.hostPort,
     basis,
   });
+  // Never dialed at derivation (no host port): the contract is answered per probe, and an
+  // empty bundle reads unhealthy there, which is what registering it is for.
+  if (c.wiki) {
+    return target(
+      `http://${c.name}:${c.port}${CONTRACT_PATH}`,
+      "wiki: port and path fixed in derive code, not verified at derivation",
+    );
+  }
   if (c.port === null)
     return target(null, c.self ? "self: no PORT in compose" : "no HTTP port in compose");
   const url = `http://${c.name}:${c.port}${CONTRACT_PATH}`;

@@ -17,6 +17,7 @@ import {
 import {
   classifyResponse,
   createProbeCollector,
+  probeOne,
 } from "../../src/collector/collectors/probe-docker/probe";
 import {
   parseTargetOverride,
@@ -411,6 +412,86 @@ ${env}
         hostPort: null,
         basis: "self: port from compose PORT, not verified at derivation",
       });
+    });
+  });
+  describe("wiki exception (SATL-100)", () => {
+    const wikiBlock = (name: string, image: string) => `
+services:
+  ${name}:
+    image: ${image}
+    container_name: ${name}
+    volumes:
+      - ./config/wiki/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - construct_net
+`;
+    const names = new Set(["amber"]);
+    test("an nginx service named wiki is a target on port 80 /healthz, not verified at derivation", () => {
+      const cands = readCandidates(wikiBlock("wiki", "nginx:1.30-alpine@sha256:abc"), names);
+      expect(cands.map((c) => toTarget(c, null))).toEqual([
+        {
+          name: "wiki",
+          url: "http://wiki:80/healthz",
+          hostPort: null,
+          basis: "wiki: port and path fixed in derive code, not verified at derivation",
+        },
+      ]);
+    });
+    test("another non-first-party image is still not a candidate, whatever its name", () => {
+      expect(readCandidates(wikiBlock("wiki", "postgres:17"), names)).toEqual([]);
+      expect(readCandidates(wikiBlock("proxy", "nginx:1.30-alpine"), names)).toEqual([]);
+      expect(readCandidates(wikiBlock("db", "postgres:17"), names)).toEqual([]);
+    });
+    test("the checked-in list has the wiki target", () => {
+      expect(targetsJson.find((t) => t.name === "wiki")).toEqual({
+        name: "wiki",
+        url: "http://wiki:80/healthz",
+        hostPort: null,
+        basis: "wiki: port and path fixed in derive code, not verified at derivation",
+      });
+    });
+    // The wiki's /healthz (SERV-343) reports version "static", which is not semver: the probe
+    // only needs a string and stores it as sent.
+    const WIKI_SHA = "edaa1c1".padEnd(40, "0");
+    test("200 contract JSON is healthy, with version static and the sha as sent", () => {
+      const body = JSON.stringify({ status: "ok", version: "static", sha: WIKI_SHA });
+      expect(classifyResponse(200, "application/json", body)).toEqual({
+        state: "healthy",
+        version: "static",
+        sha: WIKI_SHA,
+      });
+    });
+    test("503 contract JSON with a null sha is unhealthy http-503, never healthy", () => {
+      const body = JSON.stringify({ status: "unavailable", version: "static", sha: null });
+      expect(classifyResponse(503, "application/json", body)).toEqual({
+        state: "unhealthy",
+        cause: "http-503",
+        version: "static",
+      });
+    });
+    test("an HTML 200 reads unreachable not-json for the wiki target and for any other", async () => {
+      const html = respond(200, "text/html", "<!doctype html><html></html>");
+      const { fetchImpl } = fakeFetch({
+        "http://wiki:80/healthz": html,
+        "http://amber:4008/healthz": html,
+      });
+      for (const url of ["http://wiki:80/healthz", "http://amber:4008/healthz"]) {
+        const { verdict } = await probeOne(url, AbortSignal.timeout(1000), fetchImpl);
+        expect(verdict).toEqual({ state: "unreachable", cause: "not-json" });
+      }
+    });
+    test("a timeout or connect error is unreachable, and a body over 64 KiB is body-too-large", async () => {
+      const { fetchImpl } = fakeFetch({
+        "http://wiki:80/healthz": respond(200, "application/json", "x".repeat(70_000)),
+      });
+      const big = await probeOne("http://wiki:80/healthz", AbortSignal.timeout(1000), fetchImpl);
+      expect(big.verdict).toEqual({ state: "unreachable", cause: "body-too-large" });
+      const refused = await probeOne(
+        "http://wiki:81/healthz",
+        AbortSignal.timeout(1000),
+        fetchImpl,
+      );
+      expect(refused.verdict).toEqual({ state: "unreachable", cause: "connect-error" });
     });
   });
   test("the checked-in list is valid override input and every target says why", () => {

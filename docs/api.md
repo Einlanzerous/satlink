@@ -227,7 +227,9 @@ The table cannot drift silently: `bun run verify:router-aliases` (in `server/`) 
 file-provider router config (default `~/construct-server/config/traefik/dynamic/routers.yml`, or the
 path given) and exits 1 when a row of either kind names a router the config no longer has, when a row
 declares a service or backend other than the one the router forwards to (a router with no `service:`
-line included), or when a config router is neither an exact target, mapped nor intentional. It speaks
+line included), when a config router is neither an exact target, mapped nor intentional, or when the wiki's
+hard-coded service name, image or port differs from the compose block and nginx conf it mounts (the
+compose file is the optional second argument, else the one three directories above the routers file; unreadable fails). It speaks
 for the file provider only. `router-aliases.yml` (SATL-96) runs it daily on the runner against the deploy-root
 file `/opt/construct-server/config/traefik/dynamic/routers.yml` (a red run opens or updates the issue labelled
 `router-alias-drift`); by hand, pass that path, since the default is the dev checkout. No run means unknown, not no drift.
