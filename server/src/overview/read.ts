@@ -163,7 +163,10 @@ export async function readSnapshot(
   now: Date,
   mounts: readonly string[],
 ): Promise<
-  Omit<Snapshot, "now" | "statuses" | "targets" | "mounts" | "routerAliases" | "intentionalRouters">
+  Omit<
+    Snapshot,
+    "now" | "statuses" | "targets" | "mounts" | "routerAliases" | "intentionalRouters" | "practices"
+  >
 > {
   const from = new Date(now.getTime() - READ_WINDOW_MS);
   const [latest, probeHistory, traffic, ledger, disks] = await Promise.all([

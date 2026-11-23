@@ -1,3 +1,4 @@
+import type { PracticesResponse } from "@satlink/shared";
 import type { CollectorStatus } from "../collector/status.js";
 import type { DailyDiskPoint } from "../forecast.js";
 
@@ -55,4 +56,6 @@ export interface Snapshot {
   /** The newest ledger run, or null when no ledger sample exists in the window. */
   ledger: { ts: Date; rows: LedgerRow[] } | null;
   diskDaily: ReadonlyMap<string, DailyDiskPoint[]>;
+  /** The practices board's own answer, so the tile cannot differ from it; null when its read failed. */
+  practices: PracticesResponse | null;
 }

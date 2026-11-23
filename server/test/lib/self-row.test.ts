@@ -37,6 +37,7 @@ const snap = (over: Partial<Snapshot>): Snapshot => ({
   intentionalRouters: new Map(),
   ledger: null,
   diskDaily: new Map(),
+  practices: null,
   ...over,
 });
 

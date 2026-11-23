@@ -39,7 +39,8 @@ clock: a skewed clock wrote it, so say that on the board and not "scanned just n
 board can say the newest attempt failed while an older scan is shown).
 
 **`columns`**: the registry's seven, in board order: `id`, `column`, `state` (`defined` | `not_defined` |
-`not_implemented`, read from the scan's cells), `missingCells` and `unreadableCells` (counts in that
+`not_implemented`, read from the scan's cells), `presentCells` and `applicableCells` (present, and present + stale + missing: the Overview's coverage row is
+`n/of`; unreadable cells are in neither), `missingCells` and `unreadableCells` (counts in that
 column: `biggestGap` ranks by known `missing` cells alone, so a mostly-unreadable column can lose it;
 show the unreadable count beside it), the registry's `fix` ({`path`, `wording`}, null while
 undefined) and `decidedBy`. Plan's column is "Plan doctrine". A scan stored before the Dispatch column was cut (SATL-52) still carries a `dispatch` cell in each row; no `columns` entry matches it and clients draw nothing for it.
@@ -129,9 +130,19 @@ the latest run, so a row whose `status` is `unavailable` can still show its earl
 - `kpis`: `servicesHealthy` (the counts and a 10-point hourly trend: healthy of probed services that
   hour, taking the worst state of the hour per service; an hour with no probe is `unavailable`),
   `devAhead` (ledger `summarizeAhead`: services ahead, services comparable, age of the oldest
-  un-promoted version), `activeUsers` (SATL-32: `{argosy, lyceum}`, two readings of `{measure, count}`, `watching_now` and `active_last_15m`, never summed; see `docs/collectors/active-users.md`; `not_wired` only while a collector is not registered, a measured 0 is a `value`), and `openAlerts`, `mtta`, `practices`, `evals` as `not_wired`
-  naming SATL-9, SATL-35 and SATL-37. The per-service Users column of the design
+  un-promoted version), `activeUsers` (SATL-32: `{argosy, lyceum}`, two readings of `{measure, count}`, `watching_now` and `active_last_15m`, never summed; see `docs/collectors/active-users.md`; `not_wired` only while a collector is not registered, a measured 0 is a `value`), and `openAlerts`, `mtta` as `not_wired`
+  naming SATL-9. The row is the design's four tiles; Practices and Evals are not KPI tiles but `panels`. The per-service Users column of the design
   is cut.
+- `panels` (SATL-110): `practiceCoverage` and `evals`. `practiceCoverage` is the Practices board's own
+  per-column figures for the latest scan (`columns[].presentCells` and `applicableCells` of `GET /api/practices`),
+  copied, never recounted: `{columns, scanStatus, reposUnreadable}`, one row per board column in board order.
+  A row is `value` (`present`, `of` >= 1, `unreadable` counted apart) or `not_measured` with `why`
+  (`not_defined` with its `decidedBy` ticket, `not_implemented`, `unreadable` or `not_applicable` when the
+  defined column has no applicable cell): a column is never 0 of 0. The reading is `value` with the scan's
+  `asOf` and `stale` (older than two scan intervals); `unavailable` when there is no scan yet, the task's
+  latest run failed (the earlier scan is hidden, named in `lastGoodAt`), no column has an applicable cell, or
+  the practices read failed (that costs the panel, not the response); `not_wired` only when the scan task is
+  not registered. `evals` is `not_wired` naming SATL-37.
 - `traffic`: `{routers, unattributed, intentional}`, the distinct Traefik routers with samples in the
   24 h read window; how many feed no target and nobody declared why (`unattributed`, the number that
   should read 0); and how many feed no target by declaration (`intentional`; see "Service identity

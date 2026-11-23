@@ -56,7 +56,9 @@ Bun.serve({
       return Response.json({ error: "bad env" }, { status: 400 });
     }
     if (service === null)
-      return Response.json(syntheticOverview(env as OverviewEnv, new Date(), storage, people));
+      return Response.json(
+        syntheticOverview(env as OverviewEnv, new Date(), storage, people, scenario),
+      );
     const body = syntheticService(
       decodeURIComponent(service[1] ?? ""),
       env as OverviewEnv,

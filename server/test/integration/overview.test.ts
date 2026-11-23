@@ -162,7 +162,7 @@ function appFor(statuses: CollectorStatus[], targets: readonly string[] = TARGET
     identity: { version: "dev", sha: null },
     probeDatabase: async () => true,
     collectors,
-    overview: createOverview({ db, collectors, targets, mounts: MOUNTS }),
+    overview: createOverview({ db, collectors, targets, mounts: MOUNTS, practices: noPractices }),
     services: noServices,
     practices: noPractices,
     access: ACCESS,
@@ -232,10 +232,25 @@ describe("known answers over seeded samples", () => {
     for (const k of ["argosy", "lyceum"] as const) {
       expect(r.kpis.activeUsers[k]).toMatchObject({ kind: "not_wired", ticket: "SATL-32" });
     }
-    for (const k of ["openAlerts", "mtta", "practices", "evals"] as const) {
+    for (const k of ["openAlerts", "mtta"] as const) {
       expect(r.kpis[k].kind).toBe("not_wired");
       expect(r.kpis[k]).toHaveProperty("ticket");
     }
+    // The design's KPI row has no Practices or Evals tile: they are panels.
+    expect(Object.keys(r.kpis).sort()).toEqual([
+      "activeUsers",
+      "devAhead",
+      "mtta",
+      "openAlerts",
+      "servicesHealthy",
+    ]);
+    expect(r.panels.evals).toMatchObject({ kind: "not_wired", ticket: "SATL-37" });
+    // The practices source here throws (not under test): the panel is unavailable, never a number.
+    expect(r.panels.practiceCoverage).toMatchObject({
+      kind: "unavailable",
+      source: "practices",
+      reason: "collector_error",
+    });
   });
 
   test("service rows: identity as reported, docker, traffic with coverage, cells, dev chip", async () => {
@@ -441,6 +456,7 @@ describe("known answers over seeded samples", () => {
       collectors,
       targets: TARGETS,
       mounts: MOUNTS,
+      practices: noPractices,
       routerAliases: new Map([["alpha-public", "alpha"]]),
     });
     // The seed's own routers are whatever it wrote; only the two added here are this test's claim.
@@ -465,6 +481,7 @@ describe("known answers over seeded samples", () => {
       collectors,
       targets: TARGETS,
       mounts: MOUNTS,
+      practices: noPractices,
       routerAliases: new Map(),
       routerIntentional: new Map([["lockout", "blackhole-backend"]]),
     });
@@ -763,7 +780,13 @@ describe("one build serves concurrent requests", () => {
     };
     return {
       builds: () => builds,
-      overview: createOverview({ db, collectors, targets: TARGETS, mounts: MOUNTS }),
+      overview: createOverview({
+        db,
+        collectors,
+        targets: TARGETS,
+        mounts: MOUNTS,
+        practices: noPractices,
+      }),
     };
   };
 

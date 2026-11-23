@@ -70,6 +70,10 @@ export interface PracticesColumn {
    */
   missingCells: number;
   unreadableCells: number;
+  /** Cells `present`: the numerator of this column's coverage. */
+  presentCells: number;
+  /** Cells that are a question with an answer (present, stale, missing): the denominator. */
+  applicableCells: number;
 }
 
 export interface PracticesCell {

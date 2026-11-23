@@ -16,6 +16,7 @@ import { CHECKS } from "../../src/practices/checks";
 import { createDatabase } from "../../src/db";
 import { runMigrations } from "../../src/lib/migrate";
 import type { GithubReader } from "../../src/practices/github";
+import { createOverview } from "../../src/overview/index";
 import { createPractices } from "../../src/practices";
 import type { RepoEntry } from "../../src/practices/repo-scope";
 import { PRACTICES } from "../../src/practices/registry";
@@ -635,5 +636,93 @@ describe("GET /api/practices", () => {
     const res = await get(broken);
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "practices unavailable" });
+  });
+});
+
+describe("the Overview's Practice coverage panel", () => {
+  const listing = (run: "ok" | "unavailable" | "error" | "absent") => ({
+    list: async () => (run === "absent" ? [] : [collectorStatus(SCAN_TASK, { run })]),
+    summary: async () => ({ total: 0, ok: 0, unavailable: 0, error: 0, stale: 0 }),
+  });
+  const both = (run: Parameters<typeof listing>[0] = "ok") => {
+    const collectors = listing(run);
+    const practices = createPractices({
+      db,
+      collectors,
+      repos: REPOS.map((name) => ({ name, kind: "service" as const })),
+      cacheTtlMs: 0,
+    });
+    return {
+      practices,
+      overview: createOverview({ db, collectors, targets: [], mounts: [], practices }),
+    };
+  };
+
+  test("reads the board's own per-column figures for the same stored scan", async () => {
+    // beta lacks one practice, so the figure is neither 0 nor all.
+    await scanAt(at(0), (repo, id) => (repo === "beta" && id === "wiki" ? "missing" : "present"));
+    clock.now = () => at(0, 1);
+    const { practices, overview } = both();
+    const board = await practices();
+    const tile = (await overview("prod")).panels.practiceCoverage;
+    if (board.kind !== "ok" || tile.kind !== "value") throw new Error("expected ok and value");
+    const pr = board.columns.find((c) => c.id === "wiki")!;
+    expect(pr).toMatchObject({ presentCells: 2, applicableCells: 3 });
+    // Every column's n/of is the board's own figure for the scan, in the board's order.
+    expect(tile.value.columns.map((c) => c.id)).toEqual(board.columns.map((c) => c.id));
+    for (const col of board.columns) {
+      expect(tile.value.columns.find((c) => c.id === col.id)).toMatchObject(
+        col.state === "defined"
+          ? { kind: "value", present: col.presentCells, of: col.applicableCells }
+          : { kind: "not_measured" },
+      );
+    }
+    expect(tile).toMatchObject({ source: "practices", asOf: board.scan.scannedAt, stale: false });
+  });
+
+  test("no scan yet is unavailable, a failed latest run hides the scan, an unregistered task is not_wired", async () => {
+    clock.now = () => at(0, 1);
+    expect((await both("ok").overview("prod")).panels.practiceCoverage).toMatchObject({
+      kind: "unavailable",
+      reason: "collector_not_run",
+    });
+    expect((await both("absent").overview("prod")).panels.practiceCoverage).toMatchObject({
+      kind: "not_wired",
+      ticket: "SATL-35",
+    });
+    await scanAt(at(0));
+    expect((await both("error").overview("prod")).panels.practiceCoverage).toMatchObject({
+      kind: "unavailable",
+      reason: "collector_error",
+      lastGoodAt: at(0).toISOString(),
+    });
+  });
+
+  test("a scan older than 2x the interval is still a value, flagged stale with its asOf", async () => {
+    await scanAt(at(0));
+    clock.now = () => new Date(at(0).getTime() + 2 * SCAN_INTERVAL_MS + 1);
+    expect((await both().overview("prod")).panels.practiceCoverage).toMatchObject({
+      kind: "value",
+      stale: true,
+      asOf: at(0).toISOString(),
+    });
+  });
+
+  test("a failed practices read costs the panel, not the Overview", async () => {
+    const overview = createOverview({
+      db,
+      collectors: listing("ok"),
+      targets: [],
+      mounts: [],
+      practices: async () => {
+        throw new Error("password authentication failed for user x");
+      },
+    });
+    const res = await overview("prod");
+    expect(res.panels.practiceCoverage).toMatchObject({
+      kind: "unavailable",
+      reason: "collector_error",
+    });
+    expect(JSON.stringify(res)).not.toContain("password");
   });
 });

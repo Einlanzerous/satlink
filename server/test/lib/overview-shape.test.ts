@@ -75,6 +75,7 @@ const snapshot = (over: Partial<Snapshot>): Snapshot => ({
   intentionalRouters: new Map(),
   ledger: null,
   diskDaily: new Map(),
+  practices: null,
   ...over,
 });
 const probeSample = (code: number) =>

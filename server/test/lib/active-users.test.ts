@@ -356,6 +356,7 @@ describe("the readings: absence is never a number (invariants 15 and 18)", () =>
     intentionalRouters: new Map(),
     ledger: null,
     diskDaily: new Map(),
+    practices: null,
     ...over,
   });
   const latest = (a: number, l: number) =>

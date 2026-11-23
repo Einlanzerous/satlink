@@ -26,6 +26,7 @@ import { forecastDiskFull } from "../forecast.js";
 import { summarizeAhead, type AheadInput } from "../ledger.js";
 import { STALE_AFTER_INTERVALS } from "../collector/status.js";
 import { COLLECTOR, gateFor, noSamples, provenance } from "./gate.js";
+import { practicesReading } from "./practices.js";
 import {
   activeCountReading,
   devChipReading,
@@ -505,7 +506,9 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
           s.now,
         ),
       },
-      practices: notWired("SATL-35", "the practices snapshot job is not built"),
+    },
+    panels: {
+      practiceCoverage: practicesReading(s.practices),
       evals: notWired("SATL-37", "the evals board has no data source yet"),
     },
     traffic: unattributedRouters(

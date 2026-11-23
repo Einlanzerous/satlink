@@ -474,6 +474,17 @@ never `missing`. The CHECK lists mirror `PRACTICE_STATES` and
 404 quietly behind the gate. A scan dated ahead of the clock is refused at
 write, never blocks scanning, and reads as stale.
 
+**The Overview's Practice coverage panel (SATL-110, invariant 15).**
+`createOverview` takes the same `PracticesSource` as the route, so the panel
+is the board's own answer (`overview/practices.ts` only picks the reading kind
+and copies each column's `presentCells` / `applicableCells`; it recounts
+nothing) and the two cannot disagree about a scan. The design has no Practices
+or Evals KPI tile: they are `panels`, next to the Alerts panel that is not
+built. A scan whose task's latest run failed is hidden like any failing
+collector's data, with `lastGoodAt`. A column with no applicable cell is
+`not_measured` and says why (never 0 of 0), and a scan with no applicable
+column is `unavailable`. A failed practices read costs the panel only.
+
 **Service drill-down (invariant 18).** The name is checked against the probe's
 target list (the service name is the target without `-dev`) before anything
 else: an unknown one is a fixed `404` that never echoes it and never reaches

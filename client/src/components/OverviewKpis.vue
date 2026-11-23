@@ -56,17 +56,26 @@ defineProps<{ kpis: OverviewKpis }>();
         </template>
       </ReadingView>
     </KpiTile>
-
-    <KpiTile label="Practices"><ReadingView :reading="kpis.practices" /></KpiTile>
-    <KpiTile label="Evals"><ReadingView :reading="kpis.evals" /></KpiTile>
   </section>
 </template>
 
 <style scoped>
 .kpis {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
+}
+
+@media (max-width: 1100px) {
+  .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .big {
