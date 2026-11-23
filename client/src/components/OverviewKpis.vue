@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import type { OverviewKpis } from "@satlink/shared";
+import type { OverviewKpis, PracticesTile } from "@satlink/shared";
 import { formatDuration } from "../lib/format";
+import { trendView } from "../lib/practices";
 import { trendPoints } from "../lib/reading";
 import KpiTile from "./KpiTile.vue";
 import PeopleCount from "./PeopleCount.vue";
@@ -8,6 +9,19 @@ import ReadingView from "./ReadingView.vue";
 import TrendLine from "./TrendLine.vue";
 
 defineProps<{ kpis: OverviewKpis }>();
+
+// Nothing is recomputed: the count is the board's, and the trend words are the board's too. An
+// unreadable cell is said beside the count, since "not covered" would be a claim about it.
+function practicesNote(v: PracticesTile): string {
+  const trend = trendView(v.coverageTrend);
+  const parts = [
+    trend.value === null ? `no trend yet: ${trend.note}` : `${trend.value} pts / 30 d`,
+  ];
+  if (v.fullyCovered.undetermined > 0) {
+    parts.push(`${v.fullyCovered.undetermined} undetermined (unreadable cells)`);
+  }
+  return parts.join("; ");
+}
 </script>
 
 <template>
@@ -57,7 +71,15 @@ defineProps<{ kpis: OverviewKpis }>();
       </ReadingView>
     </KpiTile>
 
-    <KpiTile label="Practices"><ReadingView :reading="kpis.practices" /></KpiTile>
+    <KpiTile label="Practices">
+      <ReadingView :reading="kpis.practices">
+        <template #value="{ value }">
+          <span class="big">{{ value.fullyCovered.count }}</span>
+          <span class="unit">of {{ value.fullyCovered.of }} repos fully covered</span>
+          <span class="note">{{ practicesNote(value) }}</span>
+        </template>
+      </ReadingView>
+    </KpiTile>
     <KpiTile label="Evals"><ReadingView :reading="kpis.evals" /></KpiTile>
   </section>
 </template>

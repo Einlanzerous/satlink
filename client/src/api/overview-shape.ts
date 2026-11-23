@@ -60,6 +60,28 @@ const block = (b: unknown): boolean =>
 export const activeCount = (v: unknown): boolean =>
   rec(v) && PEOPLE_MEASURES.some((m) => m === v.measure) && num(v.count);
 
+const dayPct = (d: unknown): boolean => rec(d) && str(d.day) && num(d.coveragePct);
+
+// trendView reads these fields by kind, so a body that lies about the kind is refused here.
+const trend = (t: unknown): boolean =>
+  rec(t) &&
+  ((t.kind === "value" && num(t.deltaPoints) && dayPct(t.from) && dayPct(t.to)) ||
+    (t.kind === "not_enough_history" &&
+      (t.reason === "short_history" || t.reason === "no_baseline_in_window") &&
+      num(t.daysOfHistory) &&
+      num(t.daysNeeded)));
+
+const practicesTile = (v: unknown): boolean =>
+  rec(v) &&
+  rec(v.fullyCovered) &&
+  num(v.fullyCovered.count) &&
+  num(v.fullyCovered.of) &&
+  num(v.fullyCovered.undetermined) &&
+  list(v.fullyCovered.excludedColumns, str) &&
+  trend(v.coverageTrend) &&
+  (v.scanStatus === "ok" || v.scanStatus === "partial") &&
+  num(v.reposUnreadable);
+
 const mem = (v: unknown): boolean => rec(v) && num(v.usedBytes) && num(v.totalBytes);
 
 const service = (s: unknown): boolean =>
@@ -116,7 +138,8 @@ export function isOverview(body: unknown, env: OverviewEnv): body is OverviewRes
       (v) =>
         rec(v) && num(v.ahead) && num(v.comparable) && (v.oldestAgeS === null || num(v.oldestAgeS)),
     ) &&
-    ["openAlerts", "mtta", "practices", "evals"].every((k) => reading(kpis[k])) &&
+    ["openAlerts", "mtta", "evals"].every((k) => reading(kpis[k])) &&
+    reading(kpis.practices, practicesTile) &&
     rec(kpis.activeUsers) &&
     reading(kpis.activeUsers.argosy, activeCount) &&
     reading(kpis.activeUsers.lyceum, activeCount) &&

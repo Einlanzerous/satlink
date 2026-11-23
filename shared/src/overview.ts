@@ -6,6 +6,7 @@
 // drawing a zero. Dates are ISO 8601 strings, durations seconds.
 
 import type { BACKUP_RESULT } from "./host";
+import type { CoverageTrend, PracticesKpis, PRACTICE_SCAN_STATUSES } from "./practices";
 
 export const OVERVIEW_ENVS = ["prod", "dev", "both"] as const;
 export type OverviewEnv = (typeof OVERVIEW_ENVS)[number];
@@ -267,13 +268,25 @@ export interface ActiveUsersKpi {
   lyceum: Reading<ActiveCount>;
 }
 
+/**
+ * The Overview's Practices figures, taken whole from the board's own KPIs (`GET /api/practices`),
+ * never recomputed: the same scan reads the same number on both.
+ */
+export interface PracticesTile {
+  fullyCovered: PracticesKpis["fullyCovered"];
+  coverageTrend: CoverageTrend;
+  /** `partial`: some cells were unreadable, so "fully covered" can undercount (`undetermined`). */
+  scanStatus: (typeof PRACTICE_SCAN_STATUSES)[number];
+  reposUnreadable: number;
+}
+
 export interface OverviewKpis {
   servicesHealthy: Reading<ServicesHealthyKpi>;
   devAhead: Reading<DevAheadKpi>;
   openAlerts: NotWired;
   mtta: NotWired;
   activeUsers: ActiveUsersKpi;
-  practices: NotWired;
+  practices: Reading<PracticesTile>;
   evals: NotWired;
 }
 

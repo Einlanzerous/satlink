@@ -30,7 +30,7 @@ other kind (`unprobed`, `not_wired`, `unavailable`) is drawn as itself.
 - p95 and request rate carry a "Traefik-routed only" label per cell and the API's full `coverage`
   text under the table.
 - Cut on purpose: the Users column, the time-range picker, "Ask Relay", the incident link, the alerts
-  list, the GPU 24 h chart. Practices and Evals are `not_wired` tiles, not boards.
+  list, the GPU 24 h chart. Evals is a `not_wired` tile, not a board. The Practices tile (SATL-110) is one `ReadingView`: the board's "fully covered N of M repos" and its 30-day trend wording (`trendView`), the same figures as the Practices board for the same scan; a stale scan keeps its number with a "stale, as of" mark, and unavailable or not wired draws words and no number.
 
 ## The Practices board (SATL-36)
 

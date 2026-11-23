@@ -61,6 +61,7 @@ const overview = (
       intentionalRouters: intentional,
       ledger: null,
       diskDaily: new Map(),
+      practices: null,
     } satisfies Snapshot,
     "prod",
   );

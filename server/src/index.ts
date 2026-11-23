@@ -86,6 +86,7 @@ async function main(): Promise<void> {
     aud: env.CF_ACCESS_AUD,
     allowedEmails: env.ACCESS_ALLOWED_EMAILS,
   });
+  const practices = createPractices({ db, collectors: status });
   const app = createApp({
     identity,
     probeDatabase: database.ping,
@@ -95,9 +96,10 @@ async function main(): Promise<void> {
       collectors: status,
       targets: probeTargetNames(env),
       mounts: env.HOST_DISK_MOUNTS,
+      practices,
     }),
     services: createServices({ db, collectors: status, targets: probeTargetNames(env) }),
-    practices: createPractices({ db, collectors: status }),
+    practices,
     access: access.middleware,
     staticRoot: CLIENT_DIST,
   });

@@ -8,6 +8,7 @@ import {
   type CoverageTrend,
   type PracticesColumn,
   type PracticesResponse,
+  type PracticesTile,
   type PracticesRow,
   type EnvBlock,
   type OverviewEnv,
@@ -359,6 +360,7 @@ export function syntheticOverview(
   now: Date = new Date(),
   storage: StorageScenario = "default",
   people: PeopleScenario = "default",
+  practices: PracticesScenario = "ok",
 ): OverviewResponse {
   const wired = (ticket: string) => ({
     kind: "not_wired" as const,
@@ -413,7 +415,7 @@ export function syntheticOverview(
       openAlerts: wired("SATL-9"),
       mtta: wired("SATL-9"),
       activeUsers: syntheticActiveUsers(people, now),
-      practices: wired("SATL-35"),
+      practices: syntheticPracticesTile(syntheticPractices(practices, now)),
       evals: wired("SATL-37"),
     },
     traffic: value({ routers: 9, unattributed: 0, intentional: 2 }, now, "traefik-rollup"),
@@ -646,6 +648,42 @@ export function syntheticPractices(
       staleCells: rows.reduce((n, r) => n + states(r).filter((s) => s === "stale").length, 0),
       unreadableCells: unreadable,
       coverageTrend: trend,
+    },
+  };
+}
+
+/**
+ * The Overview tile for the same synthetic scan the board shows: it takes the board's own KPIs, as
+ * the server does, so a screenshot cannot show two different figures for one scan.
+ */
+function syntheticPracticesTile(res: PracticesResponse): Reading<PracticesTile> {
+  if (res.kind === "not_wired") {
+    return {
+      kind: "not_wired",
+      ticket: res.ticket,
+      note: "The practices scan task is not registered.",
+    };
+  }
+  if (res.kind === "unavailable") {
+    return {
+      kind: "unavailable",
+      source: "practices",
+      reason: "collector_unavailable",
+      asOf: null,
+      stale: false,
+    };
+  }
+  const { scan, kpis } = res;
+  return {
+    kind: "value",
+    source: "practices",
+    asOf: scan.scannedAt,
+    stale: scan.stale,
+    value: {
+      fullyCovered: kpis.fullyCovered,
+      coverageTrend: kpis.coverageTrend,
+      scanStatus: scan.status,
+      reposUnreadable: scan.reposUnreadable,
     },
   };
 }

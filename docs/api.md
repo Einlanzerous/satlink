@@ -129,8 +129,8 @@ the latest run, so a row whose `status` is `unavailable` can still show its earl
 - `kpis`: `servicesHealthy` (the counts and a 10-point hourly trend: healthy of probed services that
   hour, taking the worst state of the hour per service; an hour with no probe is `unavailable`),
   `devAhead` (ledger `summarizeAhead`: services ahead, services comparable, age of the oldest
-  un-promoted version), `activeUsers` (SATL-32: `{argosy, lyceum}`, two readings of `{measure, count}`, `watching_now` and `active_last_15m`, never summed; see `docs/collectors/active-users.md`; `not_wired` only while a collector is not registered, a measured 0 is a `value`), and `openAlerts`, `mtta`, `practices`, `evals` as `not_wired`
-  naming SATL-9, SATL-35 and SATL-37. The per-service Users column of the design
+  un-promoted version), `activeUsers` (SATL-32: `{argosy, lyceum}`, two readings of `{measure, count}`, `watching_now` and `active_last_15m`, never summed; see `docs/collectors/active-users.md`; `not_wired` only while a collector is not registered, a measured 0 is a `value`), `practices` (SATL-110: the Practices board's own `kpis.fullyCovered` and `kpis.coverageTrend` from the latest scan, plus the scan's `status` and `reposUnreadable`, never recomputed; `value` with the scan's `asOf` and a `stale` flag when it is older than two scan intervals; `unavailable` when there is no scan yet, the task's latest run failed (the earlier scan is hidden and named in `lastGoodAt`), no cell was applicable (a 0 of N is a measurement only when a question was asked and answered), or the practices read failed; `not_wired` only when the scan task is not registered), and `openAlerts`, `mtta`, `evals` as `not_wired`
+  naming SATL-9 and SATL-37. The per-service Users column of the design
   is cut.
 - `traffic`: `{routers, unattributed, intentional}`, the distinct Traefik routers with samples in the
   24 h read window; how many feed no target and nobody declared why (`unattributed`, the number that

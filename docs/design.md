@@ -474,6 +474,14 @@ never `missing`. The CHECK lists mirror `PRACTICE_STATES` and
 404 quietly behind the gate. A scan dated ahead of the clock is refused at
 write, never blocks scanning, and reads as stale.
 
+**The Overview's Practices tile (SATL-110, invariant 15).** `createOverview`
+takes the same `PracticesSource` as the route, so the tile is the board's own
+answer (`overview/practices.ts` only picks the reading kind; it recomputes no
+figure) and the two cannot disagree about a scan. A scan whose task's latest run
+failed is hidden like any failing collector's data, with `lastGoodAt`; a scan
+with no applicable cell is `unavailable`, since "0 of N covered" would be a
+claim nothing was asked about. A failed practices read costs the tile only.
+
 **Service drill-down (invariant 18).** The name is checked against the probe's
 target list (the service name is the target without `-dev`) before anything
 else: an unknown one is a fixed `404` that never echoes it and never reaches
