@@ -36,8 +36,8 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
     ],
   });
 
-  // A tab left open across a deploy asks for a chunk that no longer exists. One full load of the
-  // target fetches the new index; the window.name flag (the full load keeps it; sessionStorage is banned here) stops a genuinely broken chunk looping.
+  // target fetches the new index; the window.name flag survives that load and stops a broken chunk
+  // looping.
   router.onError((error, to) => {
     const stale = /dynamically imported module|Importing a module script failed/i.test(
       String(error?.message),
