@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/Einlanzerous/satlink/compare/v0.9.1...v0.10.0) (2026-11-23)
+
+
+### Features
+
+* **overview:** replace the Practices and Evals KPI stubs with the design's panels (SATL-110) ([#67](https://github.com/Einlanzerous/satlink/issues/67)) ([fc9cadc](https://github.com/Einlanzerous/satlink/commit/fc9cadcbbf040623fb2626039e5105f05eeac15d))
+
 ## [0.9.1](https://github.com/Einlanzerous/satlink/compare/v0.9.0...v0.9.1) (2026-11-23)
 
 
