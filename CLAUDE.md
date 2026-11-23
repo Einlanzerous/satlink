@@ -20,6 +20,10 @@ in `docs/ui.md`. Commands are the scripts in `package.json`.
   only; `main` is protected by the `protect-main` ruleset.
 - Comments say why, not what. No half-finished features, no compat shims.
 
+## Browser target
+
+Firefox is the primary browser. Floor: Firefox 160 (the Firefox release when this was set; the quarterly `frontend-audit` run raises it). Anything newer is progressive enhancement behind `@supports` or feature detection. `client/vite.config.ts` `build.target` carries the floor; `client/e2e` smokes the built bundle in Firefox (`bun run test:e2e` in `client/`, run by the `client-build` job).
+
 ## Invariants
 
 Numbers are cited from code, docs and `REVIEW.md`; do not renumber.

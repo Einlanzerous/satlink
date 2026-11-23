@@ -7,6 +7,8 @@ const target = process.env.SATLINK_API_URL ?? "http://localhost:4015";
 
 export default defineConfig({
   plugins: [vue()],
+  // Firefox is the primary browser; 160 is the floor (CLAUDE.md, "Browser target").
+  build: { target: ["es2022", "firefox160", "chrome120", "safari17"] },
   server: {
     proxy: {
       "/api": { target },

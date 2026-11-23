@@ -164,6 +164,33 @@ describe("viewport", () => {
   });
 });
 
+describe("phone overlay", () => {
+  test("an open overlay makes the page inert behind a scrim; a tap on the scrim or Escape closes it", async () => {
+    stubViewport(true);
+    const { wrapper } = await mountAt("/");
+    expect(wrapper.find("[data-testid=scrim]").exists()).toBe(false);
+    expect(wrapper.get("main").attributes("inert")).toBeUndefined();
+
+    await wrapper.get("button.toggle").trigger("click");
+    expect(wrapper.get("main").attributes("inert")).toBeDefined();
+    await wrapper.get("[data-testid=scrim]").trigger("click");
+    expect(wrapper.get("nav").classes()).toContain("collapsed");
+    expect(wrapper.get("main").attributes("inert")).toBeUndefined();
+
+    await wrapper.get("button.toggle").trigger("click");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await flushPromises();
+    expect(wrapper.get("main").attributes("inert")).toBeUndefined();
+    expect(wrapper.find("[data-testid=scrim]").exists()).toBe(false);
+  });
+
+  test("a wide nav never makes the page inert", async () => {
+    const { wrapper } = await mountAt("/");
+    expect(wrapper.get("main").attributes("inert")).toBeUndefined();
+    expect(wrapper.find("[data-testid=scrim]").exists()).toBe(false);
+  });
+});
+
 describe("header controls", () => {
   test("scope and refresh render in the header and still drive the board", async () => {
     const calls: string[] = [];

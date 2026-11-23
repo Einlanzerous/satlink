@@ -24,3 +24,7 @@ coverage/
 *.log
 
 # NOT ignored, on purpose: bun.lock (reproducible installs), server/drizzle/ migrations
+
+# Playwright output
+test-results/
+playwright-report/

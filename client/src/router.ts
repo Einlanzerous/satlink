@@ -1,13 +1,13 @@
 import { createRouter, createWebHistory, type RouterHistory } from "vue-router";
-import NotWired from "./components/NotWired.vue";
 import { NAV_ITEMS } from "./nav";
-import OverviewBoard from "./views/OverviewBoard.vue";
-import PracticesBoard from "./views/PracticesBoard.vue";
-import ServiceBoard from "./views/ServiceBoard.vue";
 
 // A board is a placeholder until its data exists; the route table is the nav table so the
-// two cannot drift. Boards that are built are listed here and nowhere else.
-const BUILT = { overview: OverviewBoard, practices: PracticesBoard };
+// two cannot drift. Boards that are built are listed here and nowhere else. Each loads on
+// demand so the practices matrix and the charts stay out of the entry chunk.
+const BUILT = {
+  overview: () => import("./views/OverviewBoard.vue"),
+  practices: () => import("./views/PracticesBoard.vue"),
+};
 
 export function createAppRouter(history: RouterHistory = createWebHistory()) {
   return createRouter({
@@ -18,7 +18,7 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
         return {
           name: item.name,
           path: item.path,
-          component: built ?? NotWired,
+          component: built ?? (() => import("./components/NotWired.vue")),
           props: built === undefined ? { board: item.label } : false,
           meta: { title: item.label },
         };
@@ -28,7 +28,7 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
       {
         name: "service",
         path: "/services/:name",
-        component: ServiceBoard,
+        component: () => import("./views/ServiceBoard.vue"),
         meta: { title: "Service" },
       },
     ],
