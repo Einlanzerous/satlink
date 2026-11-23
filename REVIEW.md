@@ -54,6 +54,18 @@ one line and review the diff on its own terms.
 - **A visible change described in prose with no image.** A Nit: the fix is one
   Trestle upload.
 
+## Frontend (diffs touching `.vue` / `.css`)
+
+Firefox is the primary browser (CLAUDE.md, "Browser target"). Flag:
+
+- motion not gated on `prefers-reduced-motion`
+- a modal that is not a `<dialog>` opened with `showModal()` (the phone nav is a non-modal
+  overlay that makes the page `inert`; a real modal still uses `<dialog>`)
+- an Enter handler that does not guard `isComposing`
+- `outline: none` without a `:focus-visible` ring
+- a CSS feature Firefox 160 lacks, outside `@supports`
+- a `::-webkit-` rule without its standard property
+
 ## Reviewing a plan
 
 Everything above is about a PR. This section is about the document that comes

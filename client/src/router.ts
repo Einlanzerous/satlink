@@ -1,16 +1,18 @@
 import { createRouter, createWebHistory, type RouterHistory } from "vue-router";
-import NotWired from "./components/NotWired.vue";
 import { NAV_ITEMS } from "./nav";
-import OverviewBoard from "./views/OverviewBoard.vue";
-import PracticesBoard from "./views/PracticesBoard.vue";
-import ServiceBoard from "./views/ServiceBoard.vue";
 
 // A board is a placeholder until its data exists; the route table is the nav table so the
-// two cannot drift. Boards that are built are listed here and nowhere else.
-const BUILT = { overview: OverviewBoard, practices: PracticesBoard };
+// two cannot drift. Boards that are built are listed here and nowhere else. Each loads on
+// demand so the practices matrix and the charts stay out of the entry chunk.
+const BUILT = {
+  overview: () => import("./views/OverviewBoard.vue"),
+  practices: () => import("./views/PracticesBoard.vue"),
+};
+
+const RELOADED = "satlink:chunk-reload:";
 
 export function createAppRouter(history: RouterHistory = createWebHistory()) {
-  return createRouter({
+  const router = createRouter({
     history,
     routes: [
       ...NAV_ITEMS.map((item) => {
@@ -18,7 +20,7 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
         return {
           name: item.name,
           path: item.path,
-          component: built ?? NotWired,
+          component: built ?? (() => import("./components/NotWired.vue")),
           props: built === undefined ? { board: item.label } : false,
           meta: { title: item.label },
         };
@@ -28,9 +30,21 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
       {
         name: "service",
         path: "/services/:name",
-        component: ServiceBoard,
+        component: () => import("./views/ServiceBoard.vue"),
         meta: { title: "Service" },
       },
     ],
   });
+
+  // target fetches the new index; the window.name flag survives that load and stops a broken chunk
+  // looping.
+  router.onError((error, to) => {
+    const stale = /dynamically imported module|Importing a module script failed/i.test(
+      String(error?.message),
+    );
+    if (!stale || window.name === RELOADED + to.fullPath) return;
+    window.name = RELOADED + to.fullPath;
+    location.assign(to.fullPath);
+  });
+  return router;
 }

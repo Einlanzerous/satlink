@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, provide, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { getVersion } from "./api/client";
 import { appTitle } from "./app";
@@ -12,10 +12,13 @@ const PHONE = "(max-width: 900px)";
 const route = useRoute();
 const theme = useTheme();
 const phone = window.matchMedia(PHONE);
+const isPhone = ref(phone.matches);
 // A phone starts on the rail so the page content is what you see first.
 const collapsed = ref(phone.matches);
 // null until the read answers and after a failed one: the nav says "unknown", never a guess.
 const version = ref<string | null>(null);
+// Expanded on a phone the nav floats over the page: the page behind is inert and a scrim catches taps.
+const overlayOpen = computed(() => isPhone.value && !collapsed.value);
 
 // Boards teleport their scope and refresh controls into the header through this element.
 const headerSlot = ref<HTMLElement | null>(null);
@@ -25,19 +28,29 @@ provide(HEADER_SLOT, headerSlot);
 watch(
   () => route.path,
   () => {
-    if (phone.matches) collapsed.value = true;
+    if (isPhone.value) collapsed.value = true;
   },
 );
+
+// Closing by scrim tap leaves focus on <body>; put it back on the nav toggle like Escape does.
+watch(overlayOpen, async (open) => {
+  if (open) return;
+  await nextTick();
+  if (document.activeElement === document.body) {
+    document.querySelector<HTMLElement>("#primary-nav .toggle")?.focus();
+  }
+});
 
 // Shrinking into phone width (rotation, window resize) must not leave the
 // overlay open over the content.
 function onViewportChange(event: MediaQueryListEvent) {
+  isPhone.value = event.matches;
   if (event.matches) collapsed.value = true;
 }
 
 // Escape closes the floating phone nav; on a wide screen nothing floats.
 function onKeydown(event: KeyboardEvent) {
-  if (event.key === "Escape" && phone.matches) collapsed.value = true;
+  if (event.key === "Escape" && isPhone.value) collapsed.value = true;
 }
 
 onMounted(() => {
@@ -61,7 +74,14 @@ onUnmounted(() => {
       :title="appTitle"
       :version="version"
     />
-    <main>
+    <div
+      v-if="overlayOpen"
+      class="scrim"
+      data-testid="scrim"
+      aria-hidden="true"
+      @click="collapsed = true"
+    ></div>
+    <main :inert="overlayOpen">
       <header>
         <h1>{{ route.meta.title }}</h1>
         <div ref="headerSlot" class="header-slot"></div>
@@ -77,6 +97,13 @@ onUnmounted(() => {
   min-height: 100vh;
   display: flex;
   align-items: stretch;
+}
+
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  background: rgb(0 0 0 / 0.4);
 }
 
 main {

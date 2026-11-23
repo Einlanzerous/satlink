@@ -119,3 +119,8 @@ jobs:
         run: command -v bun && bun --version
       - run: bun install --frozen-lockfile
       - run: bun run build
+      # Firefox is the primary browser: smoke the built bundle in it (client/e2e, synthetic mock only).
+      - run: bunx playwright install firefox
+        working-directory: client
+      - run: bun run test:e2e
+        working-directory: client
