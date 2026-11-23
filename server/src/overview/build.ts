@@ -506,7 +506,9 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
           s.now,
         ),
       },
-      practices: practicesReading(s.practices),
+    },
+    panels: {
+      practiceCoverage: practicesReading(s.practices),
       evals: notWired("SATL-37", "the evals board has no data source yet"),
     },
     traffic: unattributedRouters(

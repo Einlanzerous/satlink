@@ -8,7 +8,8 @@ import {
   type CoverageTrend,
   type PracticesColumn,
   type PracticesResponse,
-  type PracticesTile,
+  type PracticeCoverage,
+  type PracticeCoverageRow,
   type PracticesRow,
   type EnvBlock,
   type OverviewEnv,
@@ -415,7 +416,9 @@ export function syntheticOverview(
       openAlerts: wired("SATL-9"),
       mtta: wired("SATL-9"),
       activeUsers: syntheticActiveUsers(people, now),
-      practices: syntheticPracticesTile(syntheticPractices(practices, now)),
+    },
+    panels: {
+      practiceCoverage: syntheticCoverage(syntheticPractices(practices, now)),
       evals: wired("SATL-37"),
     },
     traffic: value({ routers: 9, unattributed: 0, intentional: 2 }, now, "traefik-rollup"),
@@ -473,7 +476,9 @@ export type PracticesScenario =
   | "stale"
   | "future"
   | "unavailable"
-  | "not_wired";
+  | "not_wired"
+  /** The last column has no decided definition: its cells are not_defined and it has no figure. */
+  | "undecided";
 
 const COLUMNS: PracticesColumn[] = [
   [
@@ -521,6 +526,8 @@ const COLUMNS: PracticesColumn[] = [
   decidedBy: path === null ? "SATL-33" : null,
   missingCells: 0,
   unreadableCells: 0,
+  presentCells: 0,
+  applicableCells: 0,
 }));
 
 // One letter per column: y present, p stale, n missing, x not applicable, u unreadable, - undefined.
@@ -578,17 +585,23 @@ export function syntheticPractices(
     kind,
     cells: Object.fromEntries(
       COLUMNS.map((c, i) => {
-        const state = LETTER[pattern[i] as keyof typeof LETTER];
+        const undecided = scenario === "undecided" && c.id === "base_image";
+        const state = undecided ? "not_defined" : LETTER[pattern[i] as keyof typeof LETTER];
         return [c.id, { state, evidence: EVIDENCE[state] ?? "", observedAt: scannedAt }];
       }),
     ),
   }));
   const columns = COLUMNS.map((c) => {
     const states = rows.map((r) => r.cells[c.id]!.state);
+    const count = (...of: string[]) => states.filter((s) => of.includes(s)).length;
+    const undecided = scenario === "undecided" && c.id === "base_image";
     return {
       ...c,
-      missingCells: states.filter((s) => s === "missing").length,
-      unreadableCells: states.filter((s) => s === "unreadable").length,
+      ...(undecided ? { state: "not_defined" as const, fix: null, decidedBy: "SATL-33" } : {}),
+      missingCells: count("missing"),
+      unreadableCells: count("unreadable"),
+      presentCells: count("present"),
+      applicableCells: count("present", "stale", "missing"),
     };
   });
   const defined = columns.filter((c) => c.state === "defined");
@@ -653,10 +666,11 @@ export function syntheticPractices(
 }
 
 /**
- * The Overview tile for the same synthetic scan the board shows: it takes the board's own KPIs, as
- * the server does, so a screenshot cannot show two different figures for one scan.
+ * The Overview's Practice coverage panel for the same synthetic scan the board shows: it takes the
+ * board's own per-column figures, as the server does, so a screenshot cannot show two different
+ * figures for one scan.
  */
-function syntheticPracticesTile(res: PracticesResponse): Reading<PracticesTile> {
+function syntheticCoverage(res: PracticesResponse): Reading<PracticeCoverage> {
   if (res.kind === "not_wired") {
     return {
       kind: "not_wired",
@@ -673,15 +687,26 @@ function syntheticPracticesTile(res: PracticesResponse): Reading<PracticesTile> 
       stale: false,
     };
   }
-  const { scan, kpis } = res;
+  const { scan, columns } = res;
   return {
     kind: "value",
     source: "practices",
     asOf: scan.scannedAt,
     stale: scan.stale,
     value: {
-      fullyCovered: kpis.fullyCovered,
-      coverageTrend: kpis.coverageTrend,
+      columns: columns.map((c): PracticeCoverageRow => {
+        const id = { id: c.id, column: c.column };
+        if (c.state !== "defined") {
+          return { ...id, kind: "not_measured", why: c.state, decidedBy: c.decidedBy };
+        }
+        return {
+          ...id,
+          kind: "value",
+          present: c.presentCells,
+          of: c.applicableCells,
+          unreadable: c.unreadableCells,
+        };
+      }),
       scanStatus: scan.status,
       reposUnreadable: scan.reposUnreadable,
     },

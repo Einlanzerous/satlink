@@ -6,7 +6,7 @@
 // drawing a zero. Dates are ISO 8601 strings, durations seconds.
 
 import type { BACKUP_RESULT } from "./host";
-import type { CoverageTrend, PracticesKpis, PRACTICE_SCAN_STATUSES } from "./practices";
+import type { PRACTICE_SCAN_STATUSES } from "./practices";
 
 export const OVERVIEW_ENVS = ["prod", "dev", "both"] as const;
 export type OverviewEnv = (typeof OVERVIEW_ENVS)[number];
@@ -269,13 +269,32 @@ export interface ActiveUsersKpi {
 }
 
 /**
- * The Overview's Practices figures, taken whole from the board's own KPIs (`GET /api/practices`),
- * never recomputed: the same scan reads the same number on both.
+ * One row of the Overview's Practice coverage panel, from the board's own per-column figures
+ * (`PracticesColumn`) for the same scan. A column with no applicable cell is `not_measured` and
+ * says why: it is never 0 of 0 and never an empty bar.
  */
-export interface PracticesTile {
-  fullyCovered: PracticesKpis["fullyCovered"];
-  coverageTrend: CoverageTrend;
-  /** `partial`: some cells were unreadable, so "fully covered" can undercount (`undetermined`). */
+export type PracticeCoverageRow = { id: string; column: string } & (
+  | {
+      kind: "value";
+      /** Cells `present`. */
+      present: number;
+      /** Applicable cells (present, stale, missing): at least 1. Unreadable cells are not in it. */
+      of: number;
+      /** Unreadable cells in this column: not counted either way. */
+      unreadable: number;
+    }
+  | {
+      kind: "not_measured";
+      why: "not_defined" | "not_implemented" | "unreadable" | "not_applicable";
+      /** The ticket that decides an undefined practice. */
+      decidedBy: string | null;
+    }
+);
+
+export interface PracticeCoverage {
+  /** In board column order. */
+  columns: PracticeCoverageRow[];
+  /** `partial`: some cells were unreadable and are counted apart. */
   scanStatus: (typeof PRACTICE_SCAN_STATUSES)[number];
   reposUnreadable: number;
 }
@@ -286,7 +305,11 @@ export interface OverviewKpis {
   openAlerts: NotWired;
   mtta: NotWired;
   activeUsers: ActiveUsersKpi;
-  practices: Reading<PracticesTile>;
+}
+
+/** The lower row's panels (the design has no Practices or Evals KPI tile). */
+export interface OverviewPanels {
+  practiceCoverage: Reading<PracticeCoverage>;
   evals: NotWired;
 }
 
@@ -312,6 +335,7 @@ export interface OverviewResponse {
   /** Counts of the services whose probe is in `env` (prod targets, dev targets, or both). */
   banner: Reading<Banner>;
   kpis: OverviewKpis;
+  panels: OverviewPanels;
   /** Unattributed-router count: unavailable, never 0, when the access-log collector has nothing readable. */
   traffic: Reading<TrafficAttribution>;
   /** Attention first (unreachable, unhealthy, no data, unprobed, healthy), then by name. */

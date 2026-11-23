@@ -60,25 +60,21 @@ const block = (b: unknown): boolean =>
 export const activeCount = (v: unknown): boolean =>
   rec(v) && PEOPLE_MEASURES.some((m) => m === v.measure) && num(v.count);
 
-const dayPct = (d: unknown): boolean => rec(d) && str(d.day) && num(d.coveragePct);
+// The panel draws each row by its kind, so a body that lies about the kind is refused here.
+const coverageRow = (r: unknown): boolean =>
+  rec(r) &&
+  str(r.id) &&
+  str(r.column) &&
+  ((r.kind === "value" && num(r.present) && num(r.of) && r.of > 0 && num(r.unreadable)) ||
+    (r.kind === "not_measured" &&
+      ["not_defined", "not_implemented", "unreadable", "not_applicable"].includes(
+        r.why as string,
+      ) &&
+      (r.decidedBy === null || str(r.decidedBy))));
 
-// trendView reads these fields by kind, so a body that lies about the kind is refused here.
-const trend = (t: unknown): boolean =>
-  rec(t) &&
-  ((t.kind === "value" && num(t.deltaPoints) && dayPct(t.from) && dayPct(t.to)) ||
-    (t.kind === "not_enough_history" &&
-      (t.reason === "short_history" || t.reason === "no_baseline_in_window") &&
-      num(t.daysOfHistory) &&
-      num(t.daysNeeded)));
-
-const practicesTile = (v: unknown): boolean =>
+const coverage = (v: unknown): boolean =>
   rec(v) &&
-  rec(v.fullyCovered) &&
-  num(v.fullyCovered.count) &&
-  num(v.fullyCovered.of) &&
-  num(v.fullyCovered.undetermined) &&
-  list(v.fullyCovered.excludedColumns, str) &&
-  trend(v.coverageTrend) &&
+  list(v.columns, coverageRow) &&
   (v.scanStatus === "ok" || v.scanStatus === "partial") &&
   num(v.reposUnreadable);
 
@@ -121,7 +117,7 @@ const banner = (b: unknown): boolean =>
 
 export function isOverview(body: unknown, env: OverviewEnv): body is OverviewResponse {
   if (!rec(body) || !str(body.generatedAt) || body.env !== env) return false;
-  const { kpis, box } = body;
+  const { kpis, panels, box } = body;
   return (
     banner(body.banner) &&
     rec(kpis) &&
@@ -138,8 +134,10 @@ export function isOverview(body: unknown, env: OverviewEnv): body is OverviewRes
       (v) =>
         rec(v) && num(v.ahead) && num(v.comparable) && (v.oldestAgeS === null || num(v.oldestAgeS)),
     ) &&
-    ["openAlerts", "mtta", "evals"].every((k) => reading(kpis[k])) &&
-    reading(kpis.practices, practicesTile) &&
+    ["openAlerts", "mtta"].every((k) => reading(kpis[k])) &&
+    rec(panels) &&
+    reading(panels.practiceCoverage, coverage) &&
+    reading(panels.evals) &&
     rec(kpis.activeUsers) &&
     reading(kpis.activeUsers.argosy, activeCount) &&
     reading(kpis.activeUsers.lyceum, activeCount) &&

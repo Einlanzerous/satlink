@@ -24,6 +24,8 @@ function withUndefinedColumn(s: Ok): Ok {
     decidedBy: "SATL-0",
     missingCells: 0,
     unreadableCells: 0,
+    presentCells: 0,
+    applicableCells: 0,
   });
   for (const r of s.rows) {
     r.cells.pilot = { state: "not_defined", evidence: "undecided", observedAt: "x" };

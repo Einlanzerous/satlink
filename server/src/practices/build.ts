@@ -1,11 +1,12 @@
 // `GET /api/practices` assembled from what was read: a pure function, so the honesty rules are
 // known-answer tests. Nothing here queries or reads a clock.
-import type {
-  PracticeRepoKind,
-  PracticesColumn,
-  PracticesResponse,
-  PracticesRow,
-  PracticesUnavailableReason,
+import {
+  APPLICABLE_STATES,
+  type PracticeRepoKind,
+  type PracticesColumn,
+  type PracticesResponse,
+  type PracticesRow,
+  type PracticesUnavailableReason,
 } from "@satlink/shared";
 
 import { columnState, computeKpis, coverageTrend, type DailySnapshot } from "./kpi.js";
@@ -52,6 +53,8 @@ export function buildPractices(input: PracticesInput): PracticesResponse {
     decidedBy: p.check.defined ? null : p.check.decidedBy,
     missingCells: countIn(p.id, "missing"),
     unreadableCells: countIn(p.id, "unreadable"),
+    presentCells: countIn(p.id, "present"),
+    applicableCells: APPLICABLE_STATES.reduce((n, st) => n + countIn(p.id, st), 0),
   }));
 
   const kinds = new Map(input.repos.map((r) => [r.name, r.kind]));

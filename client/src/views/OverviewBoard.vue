@@ -8,6 +8,7 @@ import AccessDenied from "../components/AccessDenied.vue";
 import HeaderControls from "../components/HeaderControls.vue";
 import EnvToggle from "../components/EnvToggle.vue";
 import OverviewKpis from "../components/OverviewKpis.vue";
+import OverviewPanels from "../components/OverviewPanels.vue";
 import ServicesTable from "../components/ServicesTable.vue";
 import StatusBanner from "../components/StatusBanner.vue";
 import { useBoardFeedback } from "../composables/useBoardFeedback";
@@ -55,6 +56,7 @@ const { renderFailed, failure, recovered } = useBoardFeedback(data, error, env);
           />
           <BoxCard :box="data.box" />
         </div>
+        <OverviewPanels :panels="data.panels" />
       </div>
     </template>
   </div>

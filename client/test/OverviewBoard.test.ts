@@ -398,8 +398,8 @@ describe("an all-unavailable overview", () => {
         servicesHealthy: u("probe"),
         devAhead: u("ledger"),
         activeUsers: { argosy: u("active-users-argosy"), lyceum: u("active-users-lyceum") },
-        practices: u("practices"),
       },
+      panels: { ...seed.panels, practiceCoverage: u("practices") },
       services: seed.services.map((s) => ({
         ...s,
         devChip: u("ledger"),

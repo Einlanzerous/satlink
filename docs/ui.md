@@ -30,7 +30,14 @@ other kind (`unprobed`, `not_wired`, `unavailable`) is drawn as itself.
 - p95 and request rate carry a "Traefik-routed only" label per cell and the API's full `coverage`
   text under the table.
 - Cut on purpose: the Users column, the time-range picker, "Ask Relay", the incident link, the alerts
-  list, the GPU 24 h chart. Evals is a `not_wired` tile, not a board. The Practices tile (SATL-110) is one `ReadingView`: the board's "fully covered N of M repos" and its 30-day trend wording (`trendView`), the same figures as the Practices board for the same scan; a stale scan keeps its number with a "stale, as of" mark, and unavailable or not wired draws words and no number.
+  list, the GPU 24 h chart. The KPI row is the design's four tiles (Services healthy, Active users, Open alerts, Dev ahead of prod).
+  Below the services and the box, `OverviewPanels.vue` draws the design's Practice coverage and Evals panels
+  (SATL-110). Each coverage row is a label, an 8 px bar and a mono `n/of`, the board's per-column figures for
+  the same scan; `lib/coverage.ts` is the one place a row is interpreted (exhaustive over its kind): the bar is
+  green when every applicable repo has the practice, blue above 70%, otherwise warn (the `--state-*` and
+  `--accent` tokens). A column with no figure draws words (not defined and who decides, no check yet,
+  unreadable, n/a) and no bar. A stale scan keeps its rows with a "stale, as of" mark; unavailable and not
+  wired draw words and no row. Evals is `not_wired` through `ReadingView`. The Alerts panel is not built.
 
 ## The Practices board (SATL-36)
 
@@ -66,7 +73,7 @@ bun run --cwd client mock                                 # synthetic seed on 12
 SATLINK_API_URL=http://127.0.0.1:4590 bun run --cwd client dev
 ```
 
-`client/dev/seed.ts` is invented (`svc-alpha`, `repo-alpha`, ...); `GET /__scenario/<name>` on the mock (`partial`, `short_history`, `no_baseline`, `stale`, `future`, `unavailable`, `not_wired`) switches the practices answer: screenshots for PRs come from it and from nothing
+`client/dev/seed.ts` is invented (`svc-alpha`, `repo-alpha`, ...); `GET /__scenario/<name>` on the mock (`partial`, `short_history`, `no_baseline`, `stale`, `future`, `unavailable`, `not_wired`, `undecided`) switches the practices answer and the Overview's coverage panel: screenshots for PRs come from it and from nothing
 else, because Trestle is public and permanent. `client/dev/` is not part of the production bundle.
 
 ## Against a real server

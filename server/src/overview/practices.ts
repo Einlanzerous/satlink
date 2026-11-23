@@ -1,11 +1,12 @@
 import type {
+  PracticeCoverage,
+  PracticeCoverageRow,
+  PracticesColumn,
   PracticesResponse,
-  PracticesTile,
   PracticesUnavailableReason,
   Reading,
   UnavailableReason,
 } from "@satlink/shared";
-import { summariseScan, type CellState } from "../practices/kpi.js";
 
 const SOURCE = "practices";
 
@@ -16,14 +17,40 @@ const REASON: Record<PracticesUnavailableReason, UnavailableReason> = {
 };
 
 /**
- * The Overview's Practices tile, drawn from the board's own answer (`buildPractices`) so the two
- * can never disagree about the same scan: nothing here recomputes a figure, it only decides which
- * reading kind the answer is (invariant 15). `null` is a failed read of the store.
+ * One panel row from the board's own column figures: the numbers are copied, never recounted. A
+ * column with no applicable cell is `not_measured` and says why, so it cannot draw as 0 of 0.
+ */
+function coverageRow(c: PracticesColumn): PracticeCoverageRow {
+  const id = { id: c.id, column: c.column };
+  if (c.state !== "defined") {
+    return { ...id, kind: "not_measured", why: c.state, decidedBy: c.decidedBy };
+  }
+  if (c.applicableCells === 0) {
+    return {
+      ...id,
+      kind: "not_measured",
+      why: c.unreadableCells > 0 ? "unreadable" : "not_applicable",
+      decidedBy: null,
+    };
+  }
+  return {
+    ...id,
+    kind: "value",
+    present: c.presentCells,
+    of: c.applicableCells,
+    unreadable: c.unreadableCells,
+  };
+}
+
+/**
+ * The Overview's Practice coverage panel, drawn from the board's own answer (`buildPractices`) so
+ * the two can never disagree about the same scan: this only decides which reading kind the answer
+ * is (invariant 15). `null` is a failed read of the store.
  *
  * A scan whose task has since failed is hidden, like any failing collector's earlier data: the
- * board still shows it, flagged, but a tile must not present last night's number as current.
+ * board still shows it, flagged, but the panel must not present last night's figures as current.
  */
-export function practicesReading(res: PracticesResponse | null): Reading<PracticesTile> {
+export function practicesReading(res: PracticesResponse | null): Reading<PracticeCoverage> {
   if (res === null) {
     return {
       kind: "unavailable",
@@ -50,7 +77,7 @@ export function practicesReading(res: PracticesResponse | null): Reading<Practic
     };
   }
 
-  const { scan, kpis } = res;
+  const { scan, columns } = res;
   if (scan.latestRun === "unavailable" || scan.latestRun === "error") {
     return {
       kind: "unavailable",
@@ -62,16 +89,8 @@ export function practicesReading(res: PracticesResponse | null): Reading<Practic
     };
   }
 
-  // `0 of N covered` is a claim only when the scan asked at least one question and got an answer.
-  // A scan of nothing but undefined or unreadable cells has no applicable cell: not a measurement.
-  const cells: CellState[] = res.rows.flatMap((row) =>
-    Object.entries(row.cells).map(([practice, c]) => ({
-      repo: row.repo,
-      practice,
-      state: c.state,
-    })),
-  );
-  if (summariseScan(cells).applicableCells === 0) {
+  // A scan that asked nothing it got an answer to has no figure to show.
+  if (columns.every((c) => c.applicableCells === 0)) {
     return {
       kind: "unavailable",
       source: SOURCE,
@@ -87,8 +106,7 @@ export function practicesReading(res: PracticesResponse | null): Reading<Practic
     asOf: scan.scannedAt,
     stale: scan.stale,
     value: {
-      fullyCovered: kpis.fullyCovered,
-      coverageTrend: kpis.coverageTrend,
+      columns: columns.map(coverageRow),
       scanStatus: scan.status,
       reposUnreadable: scan.reposUnreadable,
     },

@@ -232,16 +232,25 @@ describe("known answers over seeded samples", () => {
     for (const k of ["argosy", "lyceum"] as const) {
       expect(r.kpis.activeUsers[k]).toMatchObject({ kind: "not_wired", ticket: "SATL-32" });
     }
-    // The practices source here throws (not under test): the tile is unavailable, never a number.
-    expect(r.kpis.practices).toMatchObject({
+    for (const k of ["openAlerts", "mtta"] as const) {
+      expect(r.kpis[k].kind).toBe("not_wired");
+      expect(r.kpis[k]).toHaveProperty("ticket");
+    }
+    // The design's KPI row has no Practices or Evals tile: they are panels.
+    expect(Object.keys(r.kpis).sort()).toEqual([
+      "activeUsers",
+      "devAhead",
+      "mtta",
+      "openAlerts",
+      "servicesHealthy",
+    ]);
+    expect(r.panels.evals).toMatchObject({ kind: "not_wired", ticket: "SATL-37" });
+    // The practices source here throws (not under test): the panel is unavailable, never a number.
+    expect(r.panels.practiceCoverage).toMatchObject({
       kind: "unavailable",
       source: "practices",
       reason: "collector_error",
     });
-    for (const k of ["openAlerts", "mtta", "evals"] as const) {
-      expect(r.kpis[k].kind).toBe("not_wired");
-      expect(r.kpis[k]).toHaveProperty("ticket");
-    }
   });
 
   test("service rows: identity as reported, docker, traffic with coverage, cells, dev chip", async () => {
