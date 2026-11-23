@@ -78,9 +78,17 @@ async function runCollectors(collectors: Collector[], ms: number) {
     await timers.advance(50);
     await new Promise((r) => setTimeout(r, 15));
   }
+  // Wait in real time, without advancing the fake clock (that could start a run or fire
+  // a deadline), for any run still in its real DB round trip. Stopping with one in flight
+  // returns `abandoned` and lets the late write land after the next test's truncate.
+  const until = Date.now() + 5000;
+  while (scheduler.status().some((t) => t.running) && Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 5));
+  }
   const stopping = scheduler.stop(100);
   await timers.advance(100);
-  await stopping;
+  // A leak must fail here, in the test that caused it, not in the next one.
+  expect(await stopping).toEqual({ abandoned: [] });
   return { scheduler, timers, touched };
 }
 
