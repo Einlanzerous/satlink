@@ -110,7 +110,17 @@ describe("navigation", () => {
     expect(
       lastLink.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(nav.querySelector(".foot")!.lastElementChild).toBe(toggle);
+    expect(nav.querySelector(".foot")!.lastElementChild!.lastElementChild).toBe(toggle);
+  });
+
+  test("the theme switch and the toggle share a row, below the version line", async () => {
+    const { wrapper } = await mountAt("/");
+    const row = wrapper.get(".foot .controls").element;
+    expect([...row.children]).toEqual([
+      wrapper.get(".switch").element,
+      wrapper.get("button.toggle").element,
+    ]);
+    expect(row.previousElementSibling).toBe(wrapper.get(".foot .version").element);
   });
 
   test("starts collapsed at phone width and collapses again after choosing a board", async () => {
