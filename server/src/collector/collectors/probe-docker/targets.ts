@@ -71,6 +71,9 @@ export interface Block {
   healthcheck: string;
   /** The `PORT=<n>` entry of `environment:`, when it is a plain number. */
   envPort: number | null;
+  /** Compose network keys. No `networks:` entry is compose's `default`; `network_mode` is none. */
+  networks: string[];
+  networkMode: boolean;
 }
 
 // A line scan, like practices/repo-scope.ts: the file is ours and a YAML parser would be
@@ -79,7 +82,7 @@ export function readBlocks(compose: string): Block[] {
   const blocks: Block[] = [];
   let inServices = false;
   let cur: Block | null = null;
-  let section: "ports" | "healthcheck" | "environment" | "volumes" | null = null;
+  let section: "ports" | "healthcheck" | "environment" | "volumes" | "networks" | null = null;
   for (const line of compose.split("\n")) {
     if (/^\S/.test(line)) {
       inServices = /^services:\s*$/.test(line);
@@ -98,6 +101,8 @@ export function readBlocks(compose: string): Block[] {
         ports: [],
         healthcheck: "",
         envPort: null,
+        networks: [],
+        networkMode: false,
       };
       blocks.push(cur);
       section = null;
@@ -110,7 +115,8 @@ export function readBlocks(compose: string): Block[] {
         key[1] === "ports" ||
         key[1] === "healthcheck" ||
         key[1] === "environment" ||
-        key[1] === "volumes"
+        key[1] === "volumes" ||
+        key[1] === "networks"
           ? key[1]
           : null;
       if (key[1] === "image")
@@ -118,6 +124,7 @@ export function readBlocks(compose: string): Block[] {
           .trim()
           .split(/\s/)[0]!
           .replace(/[:@].*$/, "");
+      if (key[1] === "network_mode") cur.networkMode = true;
       if (key[1] === "restart" && /^\s*["']no["']/.test(key[2]!)) cur.oneShot = true;
       continue;
     }
@@ -127,10 +134,17 @@ export function readBlocks(compose: string): Block[] {
     } else if (section === "volumes") {
       const vol = /^ {6}- ["']?([^"'\s#]+)/.exec(line);
       if (vol) cur.volumes.push(vol[1]!);
+    } else if (section === "networks") {
+      // Both the list form and the mapping form, whose nested keys (aliases) sit deeper.
+      const net = /^ {6}(?:- ["']?([A-Za-z0-9_-]+)|([A-Za-z0-9_-]+):)/.exec(line);
+      if (net) cur.networks.push((net[1] ?? net[2])!);
     } else if (section === "environment") {
       const env = /^ {6}- ["']?PORT=(\d+)["']?\s*(?:#.*)?$/.exec(line);
       if (env) cur.envPort = Number(env[1]);
     } else if (section === "healthcheck") cur.healthcheck += `${line}\n`;
+  }
+  for (const b of blocks) {
+    if (b.networks.length === 0 && !b.networkMode) b.networks.push("default");
   }
   return blocks;
 }
@@ -168,6 +182,7 @@ export interface Candidate {
   healthPath: string | null;
   /** Where `port` came from, so a self row's basis does not claim more than the code did. */
   portSource: "healthcheck" | "published" | "environment" | null;
+  networks: string[];
   /** True only for the service named SELF_REPO on the SELF_REPO image (see SELF_REPO). */
   self: boolean;
   /** True only for the service named WIKI_SERVICE on the WIKI_IMAGE image (see WIKI_SERVICE). */
@@ -189,6 +204,7 @@ export function readCandidates(compose: string, repoNames: ReadonlySet<string>):
         hostPort: null,
         healthPath: null,
         portSource: null,
+        networks: b.networks,
         self: false,
         wiki: true,
       });
@@ -216,6 +232,7 @@ export function readCandidates(compose: string, repoNames: ReadonlySet<string>):
       hostPort: port === null ? null : publishedPort(b.ports, port),
       healthPath: hc?.path ?? null,
       portSource,
+      networks: b.networks,
       self,
       wiki: false,
     });
@@ -226,19 +243,37 @@ export function readCandidates(compose: string, repoNames: ReadonlySet<string>):
 /** What a read-only GET of /healthz at derivation time found. */
 export type Verification = "contract" | "other" | "unreachable";
 
+/** The networks Satlink's own block joins: the only ones a probe can cross. */
+export function satlinkNetworks(compose: string): ReadonlySet<string> {
+  const self = readBlocks(compose).find((b) => b.name === SELF_REPO);
+  if (!self || self.networks.length === 0) {
+    throw new Error("compose has no satlink service on a network, so reachability is unknown");
+  }
+  return new Set(self.networks);
+}
+
 /**
  * The target for a candidate. Compose's own healthcheck on exactly /healthz is the first
  * source; failing that, a service is probed when `verified` says it answered the contract
  * at derivation. Anything else is registered `unprobed` with the reason recorded. Unreachable
  * at derivation means unprobed, so re-derive when a service gains the contract.
  */
-export function toTarget(c: Candidate, verified: Verification | null): DerivedTarget {
+export function toTarget(
+  c: Candidate,
+  verified: Verification | null,
+  reachable: ReadonlySet<string>,
+): DerivedTarget {
   const target = (url: string | null, basis: string): DerivedTarget => ({
     name: c.name,
     url,
     hostPort: url === null ? null : c.hostPort,
     basis,
   });
+  // A URL Satlink cannot dial would read `unreachable` forever, which is a claim about the
+  // service. Checked first: no other source makes such a target probable.
+  if (c.port !== null && !c.networks.some((n) => reachable.has(n))) {
+    return target(null, "shares no Docker network with satlink");
+  }
   // Never dialed at derivation (no host port): the contract is answered per probe, and an
   // empty bundle reads unhealthy there, which is what registering it is for.
   if (c.wiki) {

@@ -3,13 +3,13 @@
     "name": "aperture-backend",
     "url": null,
     "hostPort": null,
-    "basis": "/healthz did not answer the contract at derivation"
+    "basis": "shares no Docker network with satlink"
   },
   {
     "name": "aperture-frontend",
     "url": null,
     "hostPort": null,
-    "basis": "/healthz did not answer the contract at derivation"
+    "basis": "shares no Docker network with satlink"
   },
   {
     "name": "plimsoll",
@@ -117,7 +117,13 @@
     "name": "drydock-shell",
     "url": null,
     "hostPort": null,
-    "basis": "/healthz did not answer the contract at derivation"
+    "basis": "shares no Docker network with satlink"
+  },
+  {
+    "name": "wiki",
+    "url": "http://wiki:80/healthz",
+    "hostPort": null,
+    "basis": "wiki: port and path fixed in derive code, not verified at derivation"
   },
   {
     "name": "catenary",
@@ -133,9 +139,9 @@
   },
   {
     "name": "trestle-genzo",
-    "url": "http://trestle-genzo:4014/healthz",
+    "url": null,
     "hostPort": null,
-    "basis": "compose healthcheck on /healthz"
+    "basis": "shares no Docker network with satlink"
   },
   {
     "name": "genzo",
@@ -162,22 +168,10 @@
     "basis": "self: port from compose PORT, not verified at derivation"
   },
   {
-    "name": "wiki",
-    "url": "http://wiki:80/healthz",
-    "hostPort": null,
-    "basis": "wiki: port and path fixed in derive code, not verified at derivation"
-  },
-  {
     "name": "eidolon",
     "url": "http://eidolon:8095/healthz",
     "hostPort": 8095,
     "basis": "compose healthcheck on /healthz"
-  },
-  {
-    "name": "eidolon-whisper",
-    "url": null,
-    "hostPort": null,
-    "basis": "no published port to verify"
   },
   {
     "name": "switchyard-dev",
@@ -187,26 +181,26 @@
   },
   {
     "name": "switchyard-frontend-dev",
-    "url": "http://switchyard-frontend-dev:4002/healthz",
-    "hostPort": 14002,
-    "basis": "contract verified at derivation"
+    "url": null,
+    "hostPort": null,
+    "basis": "shares no Docker network with satlink"
   },
   {
     "name": "argosy-dev",
-    "url": "http://argosy-dev:8096/healthz",
-    "hostPort": 18096,
-    "basis": "contract verified at derivation"
+    "url": null,
+    "hostPort": null,
+    "basis": "shares no Docker network with satlink"
   },
   {
     "name": "lyceum-dev",
-    "url": "http://lyceum-dev:4005/healthz",
-    "hostPort": 14005,
-    "basis": "contract verified at derivation"
+    "url": null,
+    "hostPort": null,
+    "basis": "shares no Docker network with satlink"
   },
   {
     "name": "purser-dev",
-    "url": "http://purser-dev:4006/healthz",
-    "hostPort": 14006,
-    "basis": "contract verified at derivation"
+    "url": null,
+    "hostPort": null,
+    "basis": "shares no Docker network with satlink"
   }
 ]

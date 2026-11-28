@@ -22,6 +22,7 @@ import {
 import {
   parseTargetOverride,
   readCandidates,
+  satlinkNetworks,
   toTarget,
 } from "../../src/collector/collectors/probe-docker/targets";
 import targetsJson from "../../src/collector/collectors/probe-docker/targets.json";
@@ -214,6 +215,9 @@ describe("probe collector", () => {
   });
 });
 
+// Fixtures without a `networks:` entry sit on compose's default network.
+const ON_DEFAULT: ReadonlySet<string> = new Set(["default"]);
+
 describe("target derivation", () => {
   const COMPOSE = `
 services:
@@ -253,7 +257,7 @@ services:
 `;
   test("first-party only; a compose /healthz healthcheck is probed, the rest carry a reason", () => {
     const names = new Set(["lyceum", "amber", "project-eidolon", "cook_book", "catenary"]);
-    const targets = readCandidates(COMPOSE, names).map((c) => toTarget(c, null));
+    const targets = readCandidates(COMPOSE, names).map((c) => toTarget(c, null, ON_DEFAULT));
     expect(targets).toEqual([
       {
         name: "lyceum",
@@ -276,16 +280,16 @@ services:
       'services:\n  x:\n    image: ghcr.io/einlanzerous/amber:1\n    ports:\n      - "9000:9000"\n',
       new Set(["amber"]),
     );
-    expect(toTarget(cand!, "contract")).toMatchObject({
+    expect(toTarget(cand!, "contract", ON_DEFAULT)).toMatchObject({
       url: "http://x:9000/healthz",
       hostPort: 9000,
       basis: "contract verified at derivation",
     });
-    expect(toTarget(cand!, "other")).toMatchObject({
+    expect(toTarget(cand!, "other", ON_DEFAULT)).toMatchObject({
       url: null,
       basis: "/healthz did not answer the contract at derivation",
     });
-    expect(toTarget(cand!, "unreachable")).toMatchObject({
+    expect(toTarget(cand!, "unreachable", ON_DEFAULT)).toMatchObject({
       url: null,
       basis: "unreachable at derivation",
     });
@@ -295,7 +299,7 @@ services:
       'services:\n  x:\n    image: ghcr.io/einlanzerous/amber:1\n    ports:\n      - "9000:9000"\n    healthcheck:\n      test: ["CMD", "curl", "-f", "http://localhost:9000/api/health"]\n',
       new Set(["amber"]),
     );
-    const t = toTarget(cand!, "other");
+    const t = toTarget(cand!, "other", ON_DEFAULT);
     expect(t.url).toBeNull();
     expect(t.basis).toContain("/api/health, not /healthz");
     expect(t.basis).not.toContain("verified at derivation");
@@ -312,6 +316,57 @@ services:
     for (const t of unprobed.filter((x) => x.basis.includes("dials"))) {
       expect(t.basis).toMatch(/^compose healthcheck dials \/\S*, not \/healthz; /);
     }
+  });
+  describe("network reach (SATL-115)", () => {
+    const names = new Set(["satlink", "amber"]);
+    const service = (name: string, repo: string, networks: string) => `
+  ${name}:
+    image: ghcr.io/einlanzerous/${repo}:latest
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:4014/healthz"]
+${networks}`;
+    const compose = `services:${service("satlink", "satlink", "    networks:\n      - construct_net\n")}${service(
+      "listed",
+      "amber",
+      "    networks:\n      - blob_net\n      - construct_net\n",
+    )}${service(
+      "mapped",
+      "amber",
+      "    networks:\n      construct_net:\n        aliases:\n          - other_name\n",
+    )}${service("walled", "amber", "    networks:\n      - blob_net # internal\n")}${service(
+      "defaulted",
+      "amber",
+      "",
+    )}${service("hosted", "amber", "    network_mode: host\n")}`;
+
+    test("a service on no network satlink joins is unprobed with that reason", () => {
+      const reachable = satlinkNetworks(compose);
+      const targets = readCandidates(compose, names).map((c) => toTarget(c, "contract", reachable));
+      const url = Object.fromEntries(targets.map((t) => [t.name, t.url]));
+      expect(url).toEqual({
+        satlink: "http://satlink:4014/healthz",
+        listed: "http://listed:4014/healthz",
+        mapped: "http://mapped:4014/healthz",
+        walled: null,
+        defaulted: null,
+        hosted: null,
+      });
+      expect(targets.find((t) => t.name === "walled")).toEqual({
+        name: "walled",
+        url: null,
+        hostPort: null,
+        basis: "shares no Docker network with satlink",
+      });
+    });
+    test("with no satlink block, derivation stops rather than guess what is reachable", () => {
+      expect(() => satlinkNetworks("services:\n  x:\n    image: nginx\n")).toThrow(/unknown/);
+    });
+    test("the checked-in list does not probe trestle-genzo", () => {
+      expect(targetsJson.find((t) => t.name === "trestle-genzo")).toMatchObject({
+        url: null,
+        basis: "shares no Docker network with satlink",
+      });
+    });
   });
   describe("self row (SATL-91)", () => {
     // satlink's block as construct-server has it: expose, environment PORT, no ports, no healthcheck.
@@ -331,7 +386,7 @@ ${env}
     test("the port comes from compose PORT; no host port, not verified at derivation", () => {
       const [cand] = readCandidates(satlinkBlock("      - PORT=4018"), names);
       expect(cand).toMatchObject({ name: "satlink", self: true, port: 4018 });
-      expect(toTarget(cand!, null)).toEqual({
+      expect(toTarget(cand!, null, ON_DEFAULT)).toEqual({
         name: "satlink",
         url: "http://satlink:4018/healthz",
         hostPort: null,
@@ -340,7 +395,7 @@ ${env}
     });
     test("with PORT removed the row is unprobed with its reason, not a guessed port", () => {
       const [cand] = readCandidates(satlinkBlock("      - LOG_LEVEL=info"), names);
-      expect(toTarget(cand!, null)).toEqual({
+      expect(toTarget(cand!, null, ON_DEFAULT)).toEqual({
         name: "satlink",
         url: null,
         hostPort: null,
@@ -364,7 +419,7 @@ ${env}
         const [cand] = readCandidates(compose, names);
         expect(cand, label).toMatchObject({ self: false, port: null });
         expect(cand!.name).toBe(name);
-        expect(toTarget(cand!, null), label).toMatchObject({
+        expect(toTarget(cand!, null, ON_DEFAULT), label).toMatchObject({
           url: null,
           basis: "no HTTP port in compose",
         });
@@ -376,7 +431,7 @@ ${env}
         '    ports:\n      - "127.0.0.1:4019:4019"\n    expose:',
       );
       const [pub] = readCandidates(published, names);
-      expect(toTarget(pub!, null)).toMatchObject({
+      expect(toTarget(pub!, null, ON_DEFAULT)).toMatchObject({
         url: "http://satlink:4019/healthz",
         basis: "self: port from compose published port, not verified at derivation",
       });
@@ -385,7 +440,7 @@ ${env}
         '    healthcheck:\n      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:4020/readyz"]\n    expose:',
       );
       const [h] = readCandidates(hc, names);
-      expect(toTarget(h!, null)).toMatchObject({
+      expect(toTarget(h!, null, ON_DEFAULT)).toMatchObject({
         url: "http://satlink:4020/healthz",
         basis: "self: port from compose healthcheck, not verified at derivation",
       });
@@ -399,7 +454,7 @@ ${env}
       ]) {
         const [cand] = readCandidates(satlinkBlock(env), names);
         expect(cand, env).toMatchObject({ self: true, port: null });
-        expect(toTarget(cand!, null), env).toMatchObject({
+        expect(toTarget(cand!, null, ON_DEFAULT), env).toMatchObject({
           url: null,
           basis: "self: no PORT in compose",
         });
@@ -428,7 +483,7 @@ services:
     const names = new Set(["amber"]);
     test("an nginx service named wiki is a target on port 80 /healthz, not verified at derivation", () => {
       const cands = readCandidates(wikiBlock("wiki", "nginx:1.30-alpine@sha256:abc"), names);
-      expect(cands.map((c) => toTarget(c, null))).toEqual([
+      expect(cands.map((c) => toTarget(c, null, new Set(["construct_net"])))).toEqual([
         {
           name: "wiki",
           url: "http://wiki:80/healthz",
