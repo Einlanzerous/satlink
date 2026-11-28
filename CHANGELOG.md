@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.2](https://github.com/Einlanzerous/satlink/compare/v0.10.1...v0.10.2) (2026-11-28)
+
+
+### Bug Fixes
+
+* **overview:** show prod only, mark unreachable networks unprobed (SATL-115) ([#73](https://github.com/Einlanzerous/satlink/issues/73)) ([9c49d43](https://github.com/Einlanzerous/satlink/commit/9c49d43b33d0c2d6b5b399d8c479a169d6d17caa))
+
 ## [0.10.1](https://github.com/Einlanzerous/satlink/compare/v0.10.0...v0.10.1) (2026-11-28)
 
 
