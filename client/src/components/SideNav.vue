@@ -51,39 +51,41 @@ defineProps<{ title: string; version: string | null }>();
       <div class="version lbl">
         {{ version === null ? "Version unknown" : `Version ${version}` }}
       </div>
-      <ThemeSwitch v-model="theme" />
-      <button
-        type="button"
-        class="toggle"
-        :aria-expanded="!collapsed"
-        aria-controls="primary-nav"
-        :aria-label="collapsed ? 'Expand navigation' : 'Collapse navigation'"
-        :title="collapsed ? 'Expand navigation' : 'Collapse navigation'"
-        :data-direction="collapsed ? 'right' : 'left'"
-        @click="collapsed = !collapsed"
-      >
-        <svg
-          aria-hidden="true"
-          width="18"
-          height="18"
-          viewBox="0 0 16 16"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.6"
-          stroke-linecap="round"
-          stroke-linejoin="round"
+      <div class="controls">
+        <ThemeSwitch v-model="theme" />
+        <button
+          type="button"
+          class="toggle"
+          :aria-expanded="!collapsed"
+          aria-controls="primary-nav"
+          :aria-label="collapsed ? 'Expand navigation' : 'Collapse navigation'"
+          :title="collapsed ? 'Expand navigation' : 'Collapse navigation'"
+          :data-direction="collapsed ? 'right' : 'left'"
+          @click="collapsed = !collapsed"
         >
-          <path :d="collapsed ? 'M6 3l5 5-5 5' : 'M10 3L5 8l5 5'" />
-        </svg>
-      </button>
+          <svg
+            aria-hidden="true"
+            width="18"
+            height="18"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path :d="collapsed ? 'M6 3l5 5-5 5' : 'M10 3L5 8l5 5'" />
+          </svg>
+        </button>
+      </div>
     </div>
   </nav>
 </template>
 
 <style scoped>
 .sidenav {
-  flex: 0 0 232px;
-  width: 232px;
+  flex: 0 0 200px;
+  width: 200px;
   /* Pinned to the viewport so the bottom controls stay in reach on a long page. */
   position: sticky;
   top: 0;
@@ -113,18 +115,30 @@ defineProps<{ title: string; version: string | null }>();
   font-variant-numeric: tabular-nums;
 }
 
+.controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .collapsed .foot {
   align-items: center;
 }
 
-/* Collapsed rail: the three theme icons stack so all of them stay usable in 64px. */
-.collapsed .foot :deep(.switch) {
+/* Collapsed rail: the toggle drops below the theme icons, which stack so all of them stay usable
+   in 64px. */
+.collapsed .controls,
+.collapsed .controls :deep(.switch) {
   flex-direction: column;
 }
 
+.collapsed .controls {
+  gap: 12px;
+}
+
 .toggle {
-  align-self: flex-end;
-  flex: 0 0 36px;
+  flex: none;
   width: 36px;
   height: 36px;
   border-radius: var(--radius-item);
@@ -162,7 +176,7 @@ defineProps<{ title: string; version: string | null }>();
 
 .brand-name {
   font-weight: 700;
-  font-size: 15px;
+  font-size: 18px;
   letter-spacing: -0.01em;
 }
 
@@ -221,10 +235,6 @@ defineProps<{ title: string; version: string | null }>();
   width: 44px;
   justify-content: center;
   padding-inline: 0;
-}
-
-.collapsed .toggle {
-  align-self: center;
 }
 
 /* On a phone the nav is a 64px rail and expanding it floats over the page

@@ -52,7 +52,7 @@ const ICONS: Record<ThemeChoice, string> = {
 }
 
 button {
-  flex: 1 1 0;
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
