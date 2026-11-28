@@ -21,8 +21,10 @@ other kind (`unprobed`, `not_wired`, `unavailable`) is drawn as itself.
 
 ## What the board does
 
-- Prod / Dev / Both calls the API with `env`; changing it drops the old data, it never shows prod
-  under a dev label.
+- Prod is the working view and the default (SATL-115). The boards only ever request `env=prod`. Dev
+  draws a "Dev is under development" notice and no readings; Both draws the same notice above prod's
+  data. Nothing shows prod under a dev label. A 403 still draws "Access required" on every choice.
+  SATL-136 brings dev back; the API still answers `dev` and `both`.
 - The banner's tone is `Banner.severity`, never derived from counts. Stale data keeps its value and
   gets a "stale, as of" mark.
 - A failed refresh keeps the last good data, muted and flagged "may be out of date". With no data
@@ -103,7 +105,8 @@ what both boards say about a failing read.
   service name before anything is sent (a name that fails is "unknown" with no request), encoded into the
   path by `getService`, and only ever drawn as text. A 404 is the "unknown service" state with a link back;
   the server's body is never read or shown (a name that fails the check says "not a valid service name").
-  The env is the `?env=` query parameter (junk falls back to prod), so a reload keeps Dev or Both.
+  The env is the `?env=` query parameter (junk falls back to prod), so a reload keeps Dev or Both, which
+  behave as on the Overview.
 - **Availability tiles (24 h, 7 d, 30 d).** A percent only for a `percent` result, truncated rather than
   rounded up (99.996 reads 99.99), with how much of the window was observed. `insufficient_coverage` shows
   "N% of the window observed" and no percent; `insufficient_history` shows "N days of history"; `unprobed`
@@ -127,8 +130,8 @@ what both boards say about a failing read.
   Both it appears on both environments' charts. Deploy marks are the reporter's claim: "reported deploy (the
   reporter's claim, not observed)", never "deployed". WebSocket upgrades are a separate block with their
   covered minutes (a lower bound when the collector missed some).
-- **Prod vs dev, Delivery, People.** The comparison is drawn only when the API says both sides are
-  observed; otherwise `not_comparable` is shown as itself. The last reported deploy is one claim for the
+- **Prod vs dev, Delivery, People.** The comparison card is drawn only when the API says both sides are
+  observed; otherwise it is left out (SATL-115). The last reported deploy is one claim for the
   whole service, not split by environment. Delivery shows the ledger's state word per environment, the
   drift and the reported deploys. People (SATL-32) is one count captioned with what it measures: "watching now" on `argosy`, "active in the last 15 minutes" on `lyceum`. A zero is drawn as 0; unavailable and `not_wired` draw no number; any other service reads `not_in_source` and draws no number. No names.
 - **Cut from the design** (the API has no data for them): route, errors and via columns, the `arin`

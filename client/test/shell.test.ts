@@ -227,7 +227,8 @@ describe("header controls", () => {
     await dev.trigger("click");
     await flushPromises();
     expect(dev.attributes("aria-pressed")).toBe("true");
-    expect(calls.at(-1)).toContain("env=dev");
+    expect(wrapper.get("main").text()).toContain("Dev is under development");
+    expect(header.find("button.refresh").exists()).toBe(false);
   });
 });
 

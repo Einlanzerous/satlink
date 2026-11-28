@@ -7,6 +7,7 @@ import Card from "../components/Card.vue";
 import AccessDenied from "../components/AccessDenied.vue";
 import HeaderControls from "../components/HeaderControls.vue";
 import EnvToggle from "../components/EnvToggle.vue";
+import DevNotice from "../components/DevNotice.vue";
 import OverviewKpis from "../components/OverviewKpis.vue";
 import OverviewPanels from "../components/OverviewPanels.vue";
 import ServicesTable from "../components/ServicesTable.vue";
@@ -15,21 +16,27 @@ import { useBoardFeedback } from "../composables/useBoardFeedback";
 import { usePolled } from "../composables/usePolled";
 import { formatClock } from "../lib/format";
 
+// Only prod is read: the toggle decides whether it is drawn and whether the dev notice shows.
 const env = ref<OverviewEnv>("prod");
-const { data, error, loading, updatedAt, refresh } = usePolled(() => getOverview(env.value), env);
+const source = ref("prod");
+const { data, error, loading, updatedAt, refresh } = usePolled(() => getOverview("prod"), source);
 
-const { renderFailed, failure, recovered } = useBoardFeedback(data, error, env);
+const { renderFailed, failure, recovered } = useBoardFeedback(data, error, source);
 </script>
 
 <template>
   <div class="board">
     <HeaderControls>
       <EnvToggle v-model="env" />
-      <span v-if="updatedAt !== null" class="updated">updated {{ formatClock(updatedAt) }}</span>
-      <button type="button" class="refresh" @click="refresh">Refresh</button>
+      <template v-if="env !== 'dev'">
+        <span v-if="updatedAt !== null" class="updated">updated {{ formatClock(updatedAt) }}</span>
+        <button type="button" class="refresh" @click="refresh">Refresh</button>
+      </template>
     </HeaderControls>
 
-    <div class="live" role="status">
+    <DevNotice v-if="env !== 'prod' && error !== 'unauthorized'" :env="env" />
+
+    <div v-if="env !== 'dev'" class="live" role="status">
       <p v-if="data !== null && failure !== null" class="stale-note">
         {{ failure }} Showing the last good data from
         {{ updatedAt !== null ? formatClock(updatedAt) : "earlier" }}: it may be out of date.
@@ -38,6 +45,7 @@ const { renderFailed, failure, recovered } = useBoardFeedback(data, error, env);
     </div>
 
     <AccessDenied v-if="error === 'unauthorized'" @retry="refresh" />
+    <template v-else-if="env === 'dev'" />
     <Card v-else-if="loading && data === null" class="state" aria-busy="true">
       <p>Loading the overview…</p>
     </Card>

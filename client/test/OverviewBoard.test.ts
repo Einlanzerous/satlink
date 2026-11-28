@@ -1,12 +1,6 @@
 import { config, flushPromises, mount, RouterLinkStub } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type {
-  BannerSeverity,
-  Banner,
-  OverviewEnv,
-  OverviewResponse,
-  Reading,
-} from "@satlink/shared";
+import type { BannerSeverity, Banner, OverviewResponse, Reading } from "@satlink/shared";
 import { POLL_INTERVAL_MS } from "../src/composables/usePolled";
 import OverviewBoard from "../src/views/OverviewBoard.vue";
 import boardSource from "../src/views/OverviewBoard.vue?raw";
@@ -134,52 +128,25 @@ describe("OverviewBoard", () => {
     expect(el.text()).toContain("5 of 5 probed healthy");
   });
 
-  test("a Dev answer that arrives after Prod was chosen is dropped", async () => {
-    const pending: Record<string, (r: Response) => void> = {};
-    fetchMock.mockImplementation((url: string) => {
-      const env = new URL(url, "http://x").searchParams.get("env")!;
-      return new Promise((resolve) => (pending[env] = resolve));
-    });
-    const w = mount(OverviewBoard);
-    mounted.push(w);
-    pending.prod!(json(200, syntheticOverview("prod")));
-    await flushPromises();
-    const buttons = () => w.findAll(".toggle button");
-    await buttons()
-      .find((b) => b.text() === "dev")!
+  const press = (w: Awaited<ReturnType<typeof board>>, env: string) =>
+    w
+      .findAll(".toggle button")
+      .find((b) => b.text() === env)!
       .trigger("click");
-    await buttons()
-      .find((b) => b.text() === "prod")!
-      .trigger("click");
-    pending.prod!(json(200, syntheticOverview("prod")));
-    await flushPromises();
-    pending.dev!(json(200, syntheticOverview("dev")));
-    await flushPromises();
-    expect(w.find("table").exists()).toBe(true);
-    expect(w.findAll(".env-tag")).toHaveLength(0);
-    expect(w.find(".toggle button.active").text()).toBe("prod");
-  });
 
-  test("a Dev request that never answers does not hold Prod on loading", async () => {
-    fetchMock.mockImplementation((url: string) => {
-      const env = new URL(url, "http://x").searchParams.get("env");
-      if (env === "dev") return new Promise(() => {});
-      return Promise.resolve(json(200, syntheticOverview("prod")));
-    });
+  test("Dev draws the under-development notice and no readings", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(json(200, syntheticOverview("prod"))));
     const w = await board();
-    await w
-      .findAll(".toggle button")
-      .find((b) => b.text() === "dev")!
-      .trigger("click");
+    expect(w.text()).not.toContain("under development");
+    await press(w, "dev");
     await flushPromises();
-    expect(w.text()).toContain("Loading the overview");
-    await w
-      .findAll(".toggle button")
-      .find((b) => b.text() === "prod")!
-      .trigger("click");
-    await flushPromises();
+    expect(w.text()).toContain("Dev is under development");
+    expect(w.find("table").exists()).toBe(false);
+    expect(w.find("section[aria-label='Estate status']").exists()).toBe(false);
+    expect(w.find("button.refresh").exists()).toBe(false);
+    await press(w, "prod");
     expect(w.find("table").exists()).toBe(true);
-    expect(w.text()).not.toContain("Loading the overview");
+    expect(w.text()).not.toContain("under development");
   });
 
   test("a payload missing a nested field is the unreadable state, not a half-drawn board", async () => {
@@ -226,32 +193,25 @@ describe("OverviewBoard", () => {
     expect(boardSource).not.toMatch(/opacity/);
   });
 
-  test("the Prod / Dev / Both toggle calls the API with that env", async () => {
-    fetchMock.mockImplementation((url: string) =>
-      Promise.resolve(
-        json(
-          200,
-          syntheticOverview(new URL(url, "http://x").searchParams.get("env") as OverviewEnv),
-        ),
-      ),
-    );
+  test("Both shows the notice above prod, and only prod is ever requested", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(json(200, syntheticOverview("prod"))));
     const w = await board();
-    expect(fetchMock.mock.calls.at(-1)?.[0]).toBe("/api/overview?env=prod");
-    for (const env of ["dev", "both", "prod"]) {
-      await w
-        .findAll(".toggle button")
-        .find((b) => b.text() === env)!
-        .trigger("click");
+    for (const env of ["dev", "both", "prod", "both"]) {
+      await press(w, env);
       await flushPromises();
-      expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(`/api/overview?env=${env}`);
     }
-    // Both shows each environment's face of a service on its own line.
-    await w
-      .findAll(".toggle button")
-      .find((b) => b.text() === "both")!
-      .trigger("click");
-    await flushPromises();
-    expect(w.findAll(".env-tag").map((t) => t.text())).toContain("dev");
+    expect(w.text()).toContain("Only prod is shown below.");
+    expect(w.find("table").exists()).toBe(true);
+    expect(w.findAll(".env-tag")).toHaveLength(0);
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(["/api/overview?env=prod"]);
+  });
+
+  test("a 403 on Dev still says access is required", async () => {
+    fetchMock.mockResolvedValue(json(403, {}));
+    const w = await board();
+    await press(w, "dev");
+    expect(w.text()).toContain("Access required");
+    expect(w.text()).not.toContain("under development");
   });
 
   test("shows the coverage label on every p95 and request-rate cell, and the full text once", async () => {

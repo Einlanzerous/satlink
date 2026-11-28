@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import repos from "../../../practices/repos.json";
 import { probeOne } from "./probe.js";
-import { readCandidates, toTarget, type Verification } from "./targets.js";
+import { readCandidates, satlinkNetworks, toTarget, type Verification } from "./targets.js";
 
 const repoNames = new Set(repos.repos.map((r) => r.name));
 const dir = join(homedir(), "construct-server");
@@ -26,14 +26,17 @@ async function verify(hostPort: number): Promise<Verification> {
   return verdict.cause === "timeout" || verdict.cause === "connect-error" ? "unreachable" : "other";
 }
 
+const read = (f: string) => readFileSync(join(dir, f), "utf8");
+const reachable = satlinkNetworks(read("docker-compose.yml"));
 const candidates = ["docker-compose.yml", "docker-compose.dev.yml"].flatMap((f) =>
-  readCandidates(readFileSync(join(dir, f), "utf8"), repoNames),
+  readCandidates(read(f), repoNames),
 );
 const targets = await Promise.all(
   candidates.map(async (c) =>
     toTarget(
       c,
       c.healthPath !== "/healthz" && c.hostPort !== null ? await verify(c.hostPort) : null,
+      reachable,
     ),
   ),
 );

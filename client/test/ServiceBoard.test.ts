@@ -206,9 +206,6 @@ describe("the comparison, delivery and people panels", () => {
 
 describe("the board", () => {
   const answer = (name: string, env: OverviewEnv = "prod") => json(200, fixture(name, env));
-  // Answers whatever env the request asks for, as the real route does.
-  const byEnv = (name: string) => (url: string) =>
-    Promise.resolve(answer(name, new URL(url, "http://x").searchParams.get("env") as OverviewEnv));
 
   test("draws a service and polls it with the encoded name and env", async () => {
     fetchMock.mockResolvedValue(answer("svc-alpha"));
@@ -270,23 +267,6 @@ describe("the board", () => {
     expect(w.find("img").exists()).toBe(false);
   });
 
-  test("an env change aborts the request still running for the old env", async () => {
-    const signals: Record<string, AbortSignal> = {};
-    fetchMock.mockImplementation((url: string, init: { signal: AbortSignal }) => {
-      signals[new URL(url, "http://x").searchParams.get("env") ?? ""] = init.signal;
-      return new Promise(() => undefined);
-    });
-    const { w } = await boardAt("/services/svc-alpha");
-    expect(signals.prod?.aborted).toBe(false);
-    await w
-      .findAll(".toggle button")
-      .find((b) => b.text() === "dev")!
-      .trigger("click");
-    await flushPromises();
-    expect(signals.prod?.aborted).toBe(true);
-    expect(signals.dev?.aborted).toBe(false);
-  });
-
   test("moving to another service aborts the old request and drops the old data", async () => {
     const signals: AbortSignal[] = [];
     fetchMock.mockImplementation((url: string, init: { signal: AbortSignal }) => {
@@ -332,23 +312,31 @@ describe("the board", () => {
     expect(w.find(".head").exists()).toBe(false);
   });
 
-  test("Both draws prod and dev sections; a service with no dev says so", async () => {
-    fetchMock.mockImplementation(byEnv("svc-alpha"));
+  test("Both draws prod only, under the notice; Dev draws the notice alone", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(answer("svc-alpha")));
     const { w } = await boardAt("/services/svc-alpha");
-    await w
-      .findAll(".toggle button")
-      .find((b) => b.text() === "both")!
-      .trigger("click");
-    await flushPromises();
-    expect(w.findAll("section.env").map((s) => s.attributes("data-env"))).toEqual(["prod", "dev"]);
-    fetchMock.mockImplementation(byEnv("svc-foxtrot"));
-    const f = await boardAt("/services/svc-foxtrot");
-    await f.w
-      .findAll(".toggle button")
-      .find((b) => b.text() === "both")!
-      .trigger("click");
-    await flushPromises();
-    expect(f.w.text()).toContain("No dev environment is observed");
+    const press = async (env: string) => {
+      await w
+        .findAll(".toggle button")
+        .find((b) => b.text() === env)!
+        .trigger("click");
+      await flushPromises();
+    };
+    await press("both");
+    expect(w.text()).toContain("Only prod is shown below.");
+    expect(w.findAll("section.env").map((s) => s.attributes("data-env"))).toEqual(["prod"]);
+    await press("dev");
+    expect(w.text()).toContain("Dev is under development");
+    expect(w.find(".head").exists()).toBe(false);
+    expect(w.find("section.env").exists()).toBe(false);
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(["/api/services/svc-alpha?env=prod"]);
+  });
+
+  test("no comparison card while dev and prod cannot be compared", async () => {
+    fetchMock.mockResolvedValue(answer("svc-foxtrot"));
+    const { w } = await boardAt("/services/svc-foxtrot");
+    expect(w.find(".comparison").exists()).toBe(false);
+    expect(w.text()).not.toContain("Prod vs dev");
   });
 
   test("an all-unavailable service presents no bare number as a measurement", async () => {
@@ -387,19 +375,12 @@ describe("review fixes", () => {
   });
 
   test("env is read from the URL, junk falls back to prod, and the toggle writes it back", async () => {
-    fetchMock.mockImplementation((url: string) =>
-      Promise.resolve(
-        json(
-          200,
-          fixture("svc-alpha", new URL(url, "http://x").searchParams.get("env") as OverviewEnv),
-        ),
-      ),
-    );
+    fetchMock.mockImplementation(() => Promise.resolve(json(200, fixture("svc-alpha"))));
     const dev = await boardAt("/services/svc-alpha?env=dev");
-    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/services/svc-alpha?env=dev");
-    fetchMock.mockClear();
-    await boardAt("/services/svc-alpha?env=%3Cscript%3E");
+    expect(dev.w.text()).toContain("Dev is under development");
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/services/svc-alpha?env=prod");
+    const junk = await boardAt("/services/svc-alpha?env=%3Cscript%3E");
+    expect(junk.w.text()).not.toContain("under development");
     await dev.w
       .findAll(".toggle button")
       .find((b) => b.text() === "both")!

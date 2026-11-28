@@ -7,6 +7,7 @@ import Card from "../components/Card.vue";
 import AccessDenied from "../components/AccessDenied.vue";
 import HeaderControls from "../components/HeaderControls.vue";
 import EnvToggle from "../components/EnvToggle.vue";
+import DevNotice from "../components/DevNotice.vue";
 import ReadingView from "../components/ReadingView.vue";
 import StatusChip from "../components/StatusChip.vue";
 import ComparisonCard from "../components/service/ComparisonCard.vue";
@@ -35,22 +36,18 @@ const env = computed<OverviewEnv>({
   get: () => OVERVIEW_ENVS.find((e) => e === route.query.env) ?? "prod",
   set: (value) => void router.replace({ query: { ...route.query, env: value } }),
 });
-const key = computed(() => `${name.value ?? ""}|${env.value}`);
+// Only prod is read (see DevNotice), so the name alone decides when the data is dropped.
+const key = computed(() => name.value ?? "");
 const unknownName: ApiResult<never> = { ok: false, error: "not_found" };
 const { data, error, loading, updatedAt, refresh } = usePolled(
   (signal) =>
-    name.value === null ? Promise.resolve(unknownName) : getService(name.value, env.value, signal),
+    name.value === null ? Promise.resolve(unknownName) : getService(name.value, "prod", signal),
   key,
 );
 const { renderFailed, failure, recovered } = useBoardFeedback(data, error, key);
 
 const blocks = computed<ServiceEnvBlock[]>(() =>
-  data.value === null
-    ? []
-    : [data.value.prod, data.value.dev].filter((b): b is ServiceEnvBlock => b !== undefined),
-);
-const devMissing = computed(
-  () => data.value !== null && env.value !== "prod" && data.value.dev === undefined,
+  data.value?.prod === undefined ? [] : [data.value.prod],
 );
 const unknown = computed(() => error.value === "not_found" && data.value === null);
 </script>
@@ -65,11 +62,15 @@ const unknown = computed(() => error.value === "not_found" && data.value === nul
 
     <HeaderControls>
       <EnvToggle v-model="env" />
-      <span v-if="updatedAt !== null" class="updated">updated {{ formatClock(updatedAt) }}</span>
-      <button type="button" class="refresh" @click="refresh">Refresh</button>
+      <template v-if="env !== 'dev'">
+        <span v-if="updatedAt !== null" class="updated">updated {{ formatClock(updatedAt) }}</span>
+        <button type="button" class="refresh" @click="refresh">Refresh</button>
+      </template>
     </HeaderControls>
 
-    <div class="live" role="status">
+    <DevNotice v-if="env !== 'prod' && error !== 'unauthorized'" :env="env" />
+
+    <div v-if="env !== 'dev'" class="live" role="status">
       <p v-if="data !== null && failure !== null" class="stale-note">
         {{ failure }} Showing the last good data from
         {{ updatedAt !== null ? formatClock(updatedAt) : "earlier" }}: it may be out of date.
@@ -78,6 +79,7 @@ const unknown = computed(() => error.value === "not_found" && data.value === nul
     </div>
 
     <AccessDenied v-if="error === 'unauthorized'" @retry="refresh" />
+    <template v-else-if="env === 'dev'" />
     <Card v-else-if="unknown" class="state" title="Unknown service">
       <p role="alert">
         {{
@@ -118,10 +120,6 @@ const unknown = computed(() => error.value === "not_found" && data.value === nul
         </template>
       </header>
 
-      <p v-if="devMissing" class="note">
-        No dev environment is observed for this service, so there is no dev section.
-      </p>
-
       <section v-for="b in blocks" :key="b.env" class="env" :data-env="b.env">
         <h3 class="env-title">{{ b.env }}</h3>
         <ServiceKpis :block="b" />
@@ -133,7 +131,8 @@ const unknown = computed(() => error.value === "not_found" && data.value === nul
       </section>
 
       <div class="lower">
-        <ComparisonCard :comparison="data.comparison" />
+        <!-- Absent until both sides are read: with dev unread it could only say so. -->
+        <ComparisonCard v-if="data.comparison.kind === 'value'" :comparison="data.comparison" />
         <DeliveryCard :delivery="data.delivery" :deploys="data.deploys" />
       </div>
       <PeopleCard :service="data.name" :people="data.people" />
@@ -224,7 +223,6 @@ h2 {
   text-transform: uppercase;
 }
 
-.note,
 .state p {
   margin: 0;
   color: var(--text-muted);
