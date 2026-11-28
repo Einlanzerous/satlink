@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.1](https://github.com/Einlanzerous/satlink/compare/v0.10.0...v0.10.1) (2026-11-28)
+
+
+### Bug Fixes
+
+* **client:** put the theme switch beside the collapse button in a narrower sidebar (SATL-114) ([#71](https://github.com/Einlanzerous/satlink/issues/71)) ([4a5c72c](https://github.com/Einlanzerous/satlink/commit/4a5c72c86076058a0afceb0158dbf6cbc7e9f29f))
+
 ## [0.10.0](https://github.com/Einlanzerous/satlink/compare/v0.9.1...v0.10.0) (2026-11-23)
 
 
