@@ -17,7 +17,7 @@ export const MEASURE_APP: Record<PeopleMeasure, string> = {
 
 /**
  * Which measure a service's own page carries, by service name: the same two names the server
- * joins on (`PEOPLE_SOURCES`). Any other service has none, so its card says so and draws no row.
+ * joins on (`PEOPLE_SOURCES`). Any other service has none, so its tile says so and draws no number.
  */
 export function measureOfService(service: string): PeopleMeasure | null {
   switch (service) {

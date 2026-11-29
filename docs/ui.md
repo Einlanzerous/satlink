@@ -125,7 +125,7 @@ what both boards say about a failing read.
   design's order: plot, Prod vs dev, People, Delivery, Practices (CSS `order`; the document order is by
   column). Without a comparison the side column starts with Delivery. Cards are as tall as their content.
 - **KPI tiles.** Availability 30 d, with 24 h and 7 d as lines under it; p95; requests per minute, with the
-  24 h 5xx rate under it; People (the count below, or what the reading says instead).
+  24 h 5xx rate under it; Online (the people count below, or what the reading says instead).
 - **Availability (30 d, 24 h, 7 d).** A percent only for a `percent` result, truncated rather than
   rounded up (99.996 reads 99.99), with how much of the window was observed. `insufficient_coverage` shows
   "N% of the window observed" and no percent; `insufficient_history` shows "N days of history"; `unprobed`
@@ -148,10 +148,15 @@ what both boards say about a failing read.
   Both it appears on both environments' charts. Deploy marks are the reporter's claim: "reported deploy (the
   reporter's claim, not observed)", never "deployed". WebSocket upgrades are a separate block with their
   covered minutes (a lower bound when the collector missed some).
-- **Prod vs dev, Delivery, People.** The comparison card is drawn only when the API says both sides are
+- **Prod vs dev, Delivery, Online, People.** The comparison card is drawn only when the API says both sides are
   observed; otherwise it is left out (SATL-115). The last reported deploy is one claim for the
-  whole service, not split by environment. Its absence while dev is hidden is SATL-136. Delivery shows the ledger's state word per environment, the
-  drift and the reported deploys. People (SATL-32) is one count captioned with what it measures: "watching now" on `argosy`, "active in the last 15 minutes" on `lyceum`. A zero is drawn as 0; unavailable and `not_wired` draw no number; any other service reads `not_in_source` and draws no number. No names.
+  whole service, not split by environment. Its absence while dev is hidden is SATL-136. Delivery shows the
+  ledger's state word per environment, the drift and the reported deploys. The Online tile (SATL-32,
+  SATL-147) is one count captioned with what it measures: "watching now" on `argosy`, "active in the last
+  15 minutes" on `lyceum`. A zero is drawn as 0; unavailable and `not_wired` draw no number; any other
+  service reads `not_in_source` and draws no number. The "People on <service>" card repeats no count: it
+  says the per-person list is coming later (SATL-148; errors by person SATL-149) and draws no table. No
+  names.
 - **Practices for this repo (SATL-140).** `components/service/ServicePracticesCard.vue` reads
   `GET /api/practices` on its own (every 5 minutes), so its failure costs only the card. The repo is the one
   row whose `composeServices` includes the service's name (`rowForService`): the repo list's record of which
@@ -163,8 +168,9 @@ what both boards say about a failing read.
   the earlier scan, as the Overview's coverage panel does); a stale or future-dated scan keeps its cells under
   a warning; a failed refresh keeps the last good cells, flagged.
 - **Cut from the design** (the API has no data for them): the description, language and Access line under the
-  name, the p50 and outage notes and the 24 h distinct-people note on the tiles, route, errors and via columns
-  and the whole people table with its search, the `arin` callout, migrations, the Bindery key and Access AUD
+  name, the p50 and outage notes and the 24 h distinct-people note on the tiles,
+  the whole people table (user, last seen, errors, via; coming later, SATL-148) with its search, the `arin`
+  callout (SATL-149), its current route column (not wanted), migrations, the Bindery key and Access AUD
   rows, the Overview/Users/Delivery/Config/Logs tabs, the "Ledger" link and the "Self-report" card. Prod /
   Dev / Compare became Prod / Dev / Both.
 - **Mock.** `bun run --cwd client mock` also serves `/api/services/svc-alpha` (healthy, one gap hour, one

@@ -118,7 +118,7 @@ const shown = computed(() =>
             :deploys="data.deploys"
             title="Requests and errors, last 24 h"
           />
-          <PeopleCard class="people" :service="data.name" :people="data.people" />
+          <PeopleCard class="people" :service="data.name" />
         </div>
         <div class="side">
           <!-- Absent until both sides are read: with dev unread it could only say so. -->
