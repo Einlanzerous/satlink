@@ -31,7 +31,10 @@ other kind (`unprobed`, `not_wired`, `unavailable`) is drawn as itself.
   yet, a failure shows words and no board.
 - p95 and request rate carry a "Traefik-routed only" label per cell and the API's full `coverage`
   text under the table.
-- Cut on purpose: the Users column, the time-range picker, "Ask Relay", the incident link, the alerts
+- The header has the design's "Last 24 h" picker and "Ask Relay" (SATL-141,
+  `components/OverviewActions.vue`). Only 24 h is read, so the other ranges are listed disabled (SATL-144);
+  "Ask Relay" opens the Ask placeholder (SATL-8), not the design's floating panel.
+- Cut on purpose: the Users column, the incident link, the alerts
   list, the GPU 24 h chart. The KPI row is the design's four tiles (Services healthy, Active users, Open alerts, Dev ahead of prod).
   Below the services and the box, `OverviewPanels.vue` draws the design's Practice coverage and Evals panels
   (SATL-110). Each coverage row is a label, an 8 px bar and a mono `n/of`, the board's per-column figures for
@@ -101,7 +104,7 @@ polyline geometry `TrendLine` now shares) and `components/service/`. `composable
 what both boards say about a failing read.
 
 - **Reaching it.** Each name in the Overview's services table is a link. The nav "Services" item is
-  unchanged (there is no list page). The name is a router param: it is checked against the shape of a
+  a placeholder (there is no list page, SATL-145). The name is a router param: it is checked against the shape of a
   service name before anything is sent (a name that fails is "unknown" with no request), encoded into the
   path by `getService`, and only ever drawn as text. A 404 is the "unknown service" state with a link back;
   the server's body is never read or shown (a name that fails the check says "not a valid service name").
@@ -151,11 +154,15 @@ what both boards say about a failing read.
   "Expand navigation" with a matching `aria-expanded`.
 - The system / light / dark switcher is icons only (monitor, sun, moon), each with an accessible name and a 36 px
   target. Persistence (`theme.ts`) is unchanged.
-- Scope (Prod / Dev / Both) and "updated / Refresh" are drawn by the board through `HeaderControls.vue`, which
+- The menu is the design's: Overview, Services, The box, Practices, Evals, Delivery, Alerts, Ask (SATL-141,
+  `nav.ts`). Alerts carries no badge: there is no figure to show. A page not built yet says it is coming later
+  and names its ticket. Incident and Routing have no menu entry and are linked from the Ask and Alerts pages.
+- No board shows an "updated" time or a Refresh button (SATL-141): boards poll, and a failed refresh is still
+  flagged with the time of the last good data.
+- Scope (Prod / Dev / Both) and the Overview's actions are drawn by the board through `HeaderControls.vue`, which
   teleports them into the app header (`header-slot.ts`) where the theme switcher used to be. The theme switcher
   carried no reading, so nothing the header showed was lost. Without a shell a board draws them in place.
-- The Practices filter pills are a board control, not a scope: they stay in the board and only `updated` /
-  `Refresh` move to the header.
+- The Practices filter pills are a board control, not a scope: they stay in the board.
 
 # Storage tile (SATL-62)
 

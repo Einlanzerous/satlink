@@ -8,6 +8,7 @@ import AccessDenied from "../components/AccessDenied.vue";
 import HeaderControls from "../components/HeaderControls.vue";
 import EnvToggle from "../components/EnvToggle.vue";
 import DevNotice from "../components/DevNotice.vue";
+import OverviewActions from "../components/OverviewActions.vue";
 import OverviewKpis from "../components/OverviewKpis.vue";
 import OverviewPanels from "../components/OverviewPanels.vue";
 import ServicesTable from "../components/ServicesTable.vue";
@@ -28,10 +29,7 @@ const { renderFailed, failure, recovered } = useBoardFeedback(data, error, sourc
   <div class="board">
     <HeaderControls>
       <EnvToggle v-model="env" />
-      <template v-if="env !== 'dev'">
-        <span v-if="updatedAt !== null" class="updated">updated {{ formatClock(updatedAt) }}</span>
-        <button type="button" class="refresh" @click="refresh">Refresh</button>
-      </template>
+      <OverviewActions />
     </HeaderControls>
 
     <DevNotice v-if="env !== 'prod' && error !== 'unauthorized'" :env="env" />

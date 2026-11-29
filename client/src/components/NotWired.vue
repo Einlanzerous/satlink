@@ -1,14 +1,19 @@
 <script setup lang="ts">
+import type { Page } from "../nav";
 import Card from "./Card.vue";
 
-defineProps<{ board: string }>();
+defineProps<{ board: string; ticket: string; related: readonly Page[] }>();
 </script>
 
 <template>
-  <Card class="not-wired" title="Not wired yet">
+  <Card class="not-wired" title="Coming later">
     <p>
-      The {{ board }} board has no data source yet, so it shows nothing rather than a guess. No
-      figures, statuses or charts appear here until its collectors are connected.
+      The {{ board }} page is not built yet, so it shows nothing rather than a guess. It is tracked
+      in {{ ticket }}.
+    </p>
+    <p v-for="page in related" :key="page.name">
+      Also coming later:
+      <RouterLink :to="page.path">{{ page.label }}</RouterLink>
     </p>
   </Card>
 </template>
@@ -24,5 +29,13 @@ p {
   max-width: 60ch;
   line-height: 1.5;
   color: var(--text-muted);
+}
+
+p + p {
+  margin-top: 10px;
+}
+
+a {
+  color: var(--accent);
 }
 </style>

@@ -65,7 +65,7 @@ async function copy(path: string) {
             <code>{{ c.column.fix.path }}</code>
             <button
               type="button"
-              class="refresh"
+              class="copy"
               :aria-label="`Copy path ${c.column.fix.path}`"
               @click="copy(c.column.fix.path)"
             >
@@ -81,6 +81,18 @@ async function copy(path: string) {
 </template>
 
 <style scoped>
+.copy {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
 .detail {
   flex: 1 1 320px;
 }
