@@ -13,6 +13,7 @@ import { isService } from "../src/api/service-shape";
 import ComparisonCard from "../src/components/service/ComparisonCard.vue";
 import PeopleCard from "../src/components/service/PeopleCard.vue";
 import ServiceKpis from "../src/components/service/ServiceKpis.vue";
+import { POLL_INTERVAL_MS } from "../src/composables/usePolled";
 import { describeAvailability, formatAvailability, formatCoverage } from "../src/lib/service";
 import { createAppRouter } from "../src/router";
 import ServiceBoard from "../src/views/ServiceBoard.vue";
@@ -299,7 +300,7 @@ describe("the board", () => {
     fetchMock.mockResolvedValueOnce(answer("svc-alpha"));
     const { w } = await boardAt("/services/svc-alpha");
     fetchMock.mockResolvedValue(json(503, {}));
-    await w.findAll("button.refresh")[0]!.trigger("click");
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
     await flushPromises();
     expect(w.text()).toContain("it may be out of date");
     expect(w.get("h2").text()).toBe("svc-alpha");

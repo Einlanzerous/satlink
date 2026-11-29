@@ -62,10 +62,6 @@ const unknown = computed(() => error.value === "not_found" && data.value === nul
 
     <HeaderControls>
       <EnvToggle v-model="env" />
-      <template v-if="env !== 'dev'">
-        <span v-if="updatedAt !== null" class="updated">updated {{ formatClock(updatedAt) }}</span>
-        <button type="button" class="refresh" @click="refresh">Refresh</button>
-      </template>
     </HeaderControls>
 
     <DevNotice v-if="env !== 'prod' && error !== 'unauthorized'" :env="env" />
@@ -160,24 +156,6 @@ const unknown = computed(() => error.value === "not_found" && data.value === nul
 .crumbs a,
 .state a {
   color: var(--accent);
-}
-
-.updated {
-  font-size: 13px;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-}
-
-.refresh {
-  min-height: 36px;
-  padding: 0 14px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
 }
 
 .head {

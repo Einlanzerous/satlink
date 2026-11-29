@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRoute } from "vue-router";
 import { NAV_ITEMS } from "../nav";
 import type { ThemeChoice } from "../theme";
 import ThemeSwitch from "./ThemeSwitch.vue";
@@ -6,6 +7,9 @@ import ThemeSwitch from "./ThemeSwitch.vue";
 const collapsed = defineModel<boolean>("collapsed", { required: true });
 const theme = defineModel<ThemeChoice>("theme", { required: true });
 defineProps<{ title: string; version: string | null }>();
+
+// The drill-down is its own route, and the design marks it under Services.
+const route = useRoute();
 </script>
 
 <template>
@@ -29,7 +33,12 @@ defineProps<{ title: string; version: string | null }>();
     </div>
     <ul class="items">
       <li v-for="item in NAV_ITEMS" :key="item.name">
-        <RouterLink :to="item.path" class="item" :title="collapsed ? item.label : undefined">
+        <RouterLink
+          :to="item.path"
+          class="item"
+          :class="{ section: item.name === 'services' && route.name === 'service' }"
+          :title="collapsed ? item.label : undefined"
+        >
           <svg
             aria-hidden="true"
             width="16"
@@ -207,7 +216,8 @@ defineProps<{ title: string; version: string | null }>();
   text-decoration: none;
 }
 
-.item.router-link-exact-active {
+.item.router-link-exact-active,
+.item.section {
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 600;

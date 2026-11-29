@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory, type RouterHistory } from "vue-router";
-import { NAV_ITEMS } from "./nav";
+import { LINKED_PAGES, NAV_ITEMS } from "./nav";
 
 // A board is a placeholder until its data exists; the route table is the nav table so the
 // two cannot drift. Boards that are built are listed here and nowhere else. Each loads on
@@ -15,13 +15,19 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
   const router = createRouter({
     history,
     routes: [
-      ...NAV_ITEMS.map((item) => {
+      ...[...NAV_ITEMS, ...LINKED_PAGES].map((item) => {
         const built = BUILT[item.name as keyof typeof BUILT];
         return {
           name: item.name,
           path: item.path,
           component: built ?? (() => import("./components/NotWired.vue")),
-          props: built === undefined ? { board: item.label } : false,
+          props:
+            built === undefined
+              ? {
+                  ticket: item.ticket,
+                  related: LINKED_PAGES.filter((p) => item.related?.includes(p.name)),
+                }
+              : false,
           meta: { title: item.label },
         };
       }),

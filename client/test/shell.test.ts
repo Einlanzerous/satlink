@@ -2,7 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { createMemoryHistory } from "vue-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import App from "../src/App.vue";
-import { NAV_ITEMS } from "../src/nav";
+import { LINKED_PAGES, NAV_ITEMS } from "../src/nav";
 import { createAppRouter } from "../src/router";
 
 async function mountAt(path: string) {
@@ -49,26 +49,42 @@ afterEach(() => {
 
 describe("routes", () => {
   // The Overview and Practices boards are built (test/OverviewBoard.test.ts, PracticesBoard.test.ts); every other board is still a placeholder.
-  for (const item of NAV_ITEMS.filter((i) => i.name !== "overview" && i.name !== "practices")) {
-    test(`${item.label} renders the NotWired placeholder`, async () => {
+  const unbuilt = [...NAV_ITEMS, ...LINKED_PAGES].filter(
+    (i) => i.name !== "overview" && i.name !== "practices",
+  );
+  for (const item of unbuilt) {
+    test(`${item.label} says it is coming later and names its ticket`, async () => {
       const { wrapper } = await mountAt(item.path);
       expect(wrapper.find("h1").text()).toBe(item.label);
       const notWired = wrapper.find(".not-wired");
       expect(notWired.exists()).toBe(true);
-      expect(notWired.text()).toContain("Not wired yet");
-      expect(notWired.text()).toContain(`The ${item.label} board has no data source yet`);
+      expect(notWired.text()).toContain("Coming later");
+      expect(item.ticket).toMatch(/^SATL-\d+$/);
+      expect(notWired.text()).toContain("This page is not built yet");
+      expect(notWired.text()).toContain(`tracked in ${item.ticket}`);
     });
   }
 
-  test("the nav lists the six boards", () => {
+  test("the nav is the design's, in its order", () => {
     expect(NAV_ITEMS.map((i) => i.label)).toEqual([
       "Overview",
       "Services",
+      "The box",
       "Practices",
       "Evals",
-      "Incident",
-      "Routing",
+      "Delivery",
+      "Alerts",
+      "Ask",
     ]);
+  });
+
+  test.each([
+    ["/alerts", "/routing"],
+    ["/ask", "/incident"],
+  ])("%s leads to %s, which has no menu entry", async (from, to) => {
+    const { wrapper } = await mountAt(from);
+    expect(wrapper.find(`.not-wired a[href="${to}"]`).exists()).toBe(true);
+    expect(wrapper.find(`nav a[href="${to}"]`).exists()).toBe(false);
   });
 });
 
@@ -78,6 +94,15 @@ describe("navigation", () => {
     const nav = wrapper.get("nav");
     expect(nav.attributes("aria-label")).toBe("Primary");
     expect(nav.findAll("a").map((a) => a.attributes("href"))).toEqual(NAV_ITEMS.map((i) => i.path));
+  });
+
+  test("a service's drill-down is marked under Services, and nothing else is", async () => {
+    const { router, wrapper } = await mountAt("/services/svc-alpha");
+    const marked = () => wrapper.findAll("nav a.section").map((a) => a.text());
+    expect(marked()).toEqual(["Services"]);
+    await router.push("/practices");
+    await flushPromises();
+    expect(marked()).toEqual([]);
   });
 
   test("the toggle collapses and expands it", async () => {
@@ -203,46 +228,36 @@ describe("phone overlay", () => {
 });
 
 describe("header controls", () => {
-  test("scope and refresh render in the header and still drive the board", async () => {
-    const calls: string[] = [];
-    vi.stubGlobal("fetch", (url: string) => {
-      calls.push(String(url));
-      return Promise.reject(new TypeError("offline"));
-    });
-    const { wrapper } = await mountAt("/");
+  test("scope, time range and Ask Relay render in the header; there is no updated or Refresh", async () => {
+    const { router, wrapper } = await mountAt("/");
     await flushPromises();
     const header = wrapper.get("header");
     expect(header.find('[aria-label="Environment"]').exists()).toBe(true);
-    expect(header.find("button.refresh").exists()).toBe(true);
     expect(wrapper.get("main > div.board").find('[aria-label="Environment"]').exists()).toBe(false);
+    expect(header.text()).not.toMatch(/Refresh|updated/);
 
-    const before = calls.length;
-    await header.get("button.refresh").trigger("click");
-    await flushPromises();
-    expect(calls.length).toBe(before + 1);
+    const range = header.get('select[aria-label="Time range"]');
+    const options = range.findAll("option");
+    expect(
+      options.filter((o) => o.attributes("disabled") === undefined).map((o) => o.text()),
+    ).toEqual(["Last 24 h"]);
+    expect(range.get("optgroup").attributes("label")).toContain("SATL-144");
 
-    const dev = header
-      .findAll('[aria-label="Environment"] button')
-      .find((b) => b.text() === "dev")!;
-    await dev.trigger("click");
+    const ask = header.findAll("a").find((a) => a.text() === "Ask Relay")!;
+    await ask.trigger("click");
     await flushPromises();
-    expect(dev.attributes("aria-pressed")).toBe("true");
-    expect(wrapper.get("main").text()).toContain("Dev is under development");
-    expect(header.find("button.refresh").exists()).toBe(false);
+    expect(router.currentRoute.value.path).toBe("/ask");
+    expect(wrapper.get(".not-wired").text()).toContain("SATL-8");
   });
 });
 
 describe("header controls on other boards", () => {
-  test("Practices puts updated/refresh in the header, filters stay in the board, and the slot empties on leaving", async () => {
+  test("Practices keeps its filters in the board and puts nothing in the header", async () => {
     vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
-    const { router, wrapper } = await mountAt("/practices");
-    await flushPromises();
-    expect(wrapper.get("header").find("button.refresh").exists()).toBe(true);
-    expect(wrapper.get("header").find('[aria-label="Filter repos"]').exists()).toBe(false);
-    expect(wrapper.get("main").find('[aria-label="Filter repos"]').exists()).toBe(true);
-    await router.push("/services");
+    const { wrapper } = await mountAt("/practices");
     await flushPromises();
     expect(wrapper.get("header").find(".header-controls").exists()).toBe(false);
+    expect(wrapper.get("main").find('[aria-label="Filter repos"]').exists()).toBe(true);
   });
 });
 

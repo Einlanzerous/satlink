@@ -143,7 +143,6 @@ describe("OverviewBoard", () => {
     expect(w.text()).toContain("Dev is under development");
     expect(w.find("table").exists()).toBe(false);
     expect(w.find("section[aria-label='Estate status']").exists()).toBe(false);
-    expect(w.find("button.refresh").exists()).toBe(false);
     await press(w, "prod");
     expect(w.find("table").exists()).toBe(true);
     expect(w.text()).not.toContain("under development");
@@ -258,13 +257,14 @@ describe("OverviewBoard", () => {
     expect(row.findAll(".mono")).toHaveLength(2);
   });
 
-  test("shows the loading state, then 'updated <time>'", async () => {
+  test("shows the loading state, then the board with no updated time", async () => {
     fetchMock.mockResolvedValue(json(200, syntheticOverview("prod")));
     const w = mount(OverviewBoard);
     mounted.push(w);
     expect(w.text()).toContain("Loading the overview");
     await flushPromises();
-    expect(w.get(".updated").text()).toMatch(/^updated \d\d:\d\d:\d\d$/);
+    expect(w.find("table").exists()).toBe(true);
+    expect(w.text()).not.toContain("updated ");
   });
 
   test("each service name links to its Service board, by an encoded route param", async () => {
