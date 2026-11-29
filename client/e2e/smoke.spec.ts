@@ -19,7 +19,7 @@ test.describe("service page layout", () => {
   const tops = (boxes: Array<{ y: number } | null>) => new Set(boxes.map((b) => Math.round(b!.y)));
 
   for (const width of [1440, 1280, 390]) {
-    test(`one heading, the design's rows and no sideways scroll at ${width}px`, async ({
+    test(`one heading, the design's layout and no sideways scroll at ${width}px`, async ({
       page,
     }) => {
       await page.setViewportSize({ width, height: 900 });
@@ -29,11 +29,25 @@ test.describe("service page layout", () => {
       const tiles = await page.locator(".kpis > .tile").all();
       const rows = tops(await Promise.all(tiles.map((t) => t.boundingBox())));
       expect(rows.size).toBe(width > 900 ? 1 : 2);
-      for (const row of await page.locator(".data > .row").all()) {
-        const columns = await Promise.all(
-          (await row.locator(":scope > *").all()).map((c) => c.boundingBox()),
-        );
-        expect(tops(columns).size).toBe(width > 900 ? 1 : 2);
+      const box = async (card: string) =>
+        (await page.locator(`.columns .card.${card}`).boundingBox())!;
+      const [traffic, comparison, people, delivery, practices] = await Promise.all(
+        ["traffic", "comparison", "people", "delivery", "practices"].map(box),
+      );
+      // What sits under a card starts one gap below it, whatever the other column's height.
+      const follows = (below: typeof traffic, above: typeof traffic) =>
+        expect(Math.round(below!.y - above!.y - above!.height)).toBe(20);
+      if (width > 900) {
+        expect(comparison!.x).toBeGreaterThan(traffic!.x + traffic!.width);
+        expect(comparison!.y).toBe(traffic!.y);
+        follows(people, traffic);
+        follows(delivery, comparison);
+        follows(practices, delivery);
+      } else {
+        follows(comparison, traffic);
+        follows(people, comparison);
+        follows(delivery, people);
+        follows(practices, delivery);
       }
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - window.innerWidth,

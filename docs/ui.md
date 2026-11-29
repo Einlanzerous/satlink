@@ -119,9 +119,11 @@ what both boards say about a failing read.
   started") and **restarts** ("since the container was last recreated"). Under Dev the head keeps the name
   and draws no reading.
 - **Layout (SATL-140), as the design draws it.** One row of four KPI tiles (two by two at 900 px and below);
-  then the plot beside Prod vs dev; then People beside a column of Delivery and Practices for this repo. The
-  side column holds about 380 px and wraps under the wide card when both no longer fit. Without a comparison
-  the plot takes the full row. Cards are as tall as their content.
+  then two columns: the plot over People, and beside them (380 px) Prod vs dev, Delivery and Practices for
+  this repo. Each column stacks on its own, so no card waits for its neighbour; the design draws two aligned
+  rows, which left a gap under the shorter card. Under 960 px of content width there is one column, in the
+  design's order: plot, Prod vs dev, People, Delivery, Practices (CSS `order`; the document order is by
+  column). Without a comparison the side column starts with Delivery. Cards are as tall as their content.
 - **KPI tiles.** Availability 30 d, with 24 h and 7 d as lines under it; p95; requests per minute, with the
   24 h 5xx rate under it; People (the count below, or what the reading says instead).
 - **Availability (30 d, 24 h, 7 d).** A percent only for a `percent` result, truncated rather than

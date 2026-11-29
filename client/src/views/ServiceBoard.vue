@@ -107,27 +107,28 @@ const shown = computed(() =>
         </p>
       </Card>
 
-      <div v-if="data.prod !== undefined || data.comparison.kind === 'value'" class="row">
-        <TrafficCard
-          v-if="data.prod !== undefined"
-          class="wide"
-          :block="data.prod"
-          :deploys="data.deploys"
-          title="Requests and errors, last 24 h"
-        />
-        <!-- Absent until both sides are read: with dev unread it could only say so. -->
-        <ComparisonCard
-          v-if="data.comparison.kind === 'value'"
-          class="side"
-          :comparison="data.comparison"
-        />
-      </div>
-
-      <div class="row">
-        <PeopleCard class="wide" :service="data.name" :people="data.people" />
-        <div class="side stack">
-          <DeliveryCard :delivery="data.delivery" :deploys="data.deploys" />
-          <ServicePracticesCard :service="data.name" />
+      <!-- Two columns that each stack on their own. In one column the wrappers dissolve and the
+           cards take the design's order (plot, comparison, people, delivery, practices). -->
+      <div class="columns">
+        <div class="wide">
+          <TrafficCard
+            v-if="data.prod !== undefined"
+            class="traffic"
+            :block="data.prod"
+            :deploys="data.deploys"
+            title="Requests and errors, last 24 h"
+          />
+          <PeopleCard class="people" :service="data.name" :people="data.people" />
+        </div>
+        <div class="side">
+          <!-- Absent until both sides are read: with dev unread it could only say so. -->
+          <ComparisonCard
+            v-if="data.comparison.kind === 'value'"
+            class="comparison"
+            :comparison="data.comparison"
+          />
+          <DeliveryCard class="delivery" :delivery="data.delivery" :deploys="data.deploys" />
+          <ServicePracticesCard class="practices" :service="data.name" />
         </div>
       </div>
     </div>
@@ -137,7 +138,9 @@ const shown = computed(() =>
 <style scoped>
 .board,
 .data,
-.stack {
+.columns,
+.wide,
+.side {
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -185,20 +188,51 @@ const shown = computed(() =>
   border-radius: var(--radius-card);
 }
 
-/* The design's two columns: the wide card takes the room, the side column holds about 380 px,
-   and each wraps to a full row when both no longer fit. Heights are the content's. */
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 20px;
+/* The design's two columns: the wide one takes the room, the side one holds 380 px. Heights are
+   the content's, and no card waits for its neighbour's. */
+.data {
+  container-type: inline-size;
+}
+
+.columns {
+  flex-direction: row;
   align-items: flex-start;
 }
 
 .wide {
-  flex: 999 1 560px;
+  flex: 1 1 0;
 }
 
 .side {
-  flex: 1 1 380px;
+  flex: 0 0 380px;
+}
+
+/* Below the design's 560 px wide column plus the gap and the side column there is one column. */
+@container (max-width: 959.98px) {
+  .columns {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .wide,
+  .side {
+    display: contents;
+  }
+
+  .comparison {
+    order: 1;
+  }
+
+  .people {
+    order: 2;
+  }
+
+  .delivery {
+    order: 3;
+  }
+
+  .practices {
+    order: 4;
+  }
 }
 </style>
