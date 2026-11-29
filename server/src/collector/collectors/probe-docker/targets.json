@@ -19,9 +19,9 @@
   },
   {
     "name": "cook_book",
-    "url": null,
+    "url": "http://cook_book:4001/healthz",
     "hostPort": null,
-    "basis": "no HTTP port in compose"
+    "basis": "port from construct.healthz-port label, not verified at derivation"
   },
   {
     "name": "argosy",
@@ -97,15 +97,15 @@
   },
   {
     "name": "interlock-web",
-    "url": null,
-    "hostPort": null,
-    "basis": "compose healthcheck dials /api/health, not /healthz; /healthz did not answer the contract at derivation"
+    "url": "http://interlock-web:3000/healthz",
+    "hostPort": 4007,
+    "basis": "compose healthcheck on /healthz"
   },
   {
     "name": "interlock-worker",
-    "url": null,
+    "url": "http://interlock-worker:3001/healthz",
     "hostPort": null,
-    "basis": "no HTTP port in compose"
+    "basis": "port from construct.healthz-port label, not verified at derivation"
   },
   {
     "name": "amber",
@@ -151,15 +151,15 @@
   },
   {
     "name": "arcus",
-    "url": null,
-    "hostPort": null,
-    "basis": "compose healthcheck dials /api/health, not /healthz; /healthz did not answer the contract at derivation"
+    "url": "http://arcus:3000/healthz",
+    "hostPort": 4017,
+    "basis": "compose healthcheck on /healthz"
   },
   {
     "name": "sextant",
-    "url": null,
+    "url": "http://sextant:4015/healthz",
     "hostPort": null,
-    "basis": "no HTTP port in compose"
+    "basis": "port from construct.healthz-port label, not verified at derivation"
   },
   {
     "name": "satlink",

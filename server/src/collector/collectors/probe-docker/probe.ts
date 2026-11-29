@@ -1,7 +1,7 @@
 import { PROBE_METRIC, PROBE_STATE_CODES, type ServiceHealthState } from "@satlink/shared";
 
-import { clock } from "../../../store/types.js";
 import type { SampleInput } from "../../../store/samples.js";
+import { MAX_ABS_VALUE, clock } from "../../../store/types.js";
 import type { CollectContext, CollectResult, Collector } from "../../types.js";
 import { readCapped } from "./read-capped.js";
 import { parseTargetOverride, type ProbeTarget } from "./targets.js";
@@ -10,6 +10,11 @@ import defaultTargets from "./targets.json";
 const PER_PROBE_TIMEOUT_MS = 3_000;
 // A health body is a few dozen bytes; anything past this is not the contract.
 const MAX_BODY_BYTES = 64 * 1024;
+// A migration id is a file name or a timestamp; anything longer is not one.
+const MAX_MIGRATION_ID_LENGTH = 200;
+// UTC only, as the contract says. `Date.parse` alone would also take dates without a zone,
+// `2026-11-29` or free text, none of which is the instant the service claimed to send.
+const RFC3339_UTC = /^(\d{4}-\d{2}-\d{2})[Tt](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:[Zz]|\+00:00)$/;
 
 export interface Verdict {
   state: ServiceHealthState;
@@ -18,6 +23,61 @@ export interface Verdict {
   /** Reported by the service exactly as sent: never trimmed, de-prefixed or repaired. */
   version?: string;
   sha?: string;
+  /** The optional contract fields that were well formed; absent when none was. */
+  selfReport?: SelfReport;
+}
+
+/** `started_at` and `migrations` of PRINCIPLES section 4, each present only if readable. */
+export interface SelfReport {
+  startedAtS?: number;
+  migrations?: { applied: number; latest?: string };
+}
+
+/** Unix seconds, or undefined for anything that is not a real RFC 3339 UTC instant. */
+function parseStartedAt(raw: unknown): number | undefined {
+  if (typeof raw !== "string") return undefined;
+  const m = RFC3339_UTC.exec(raw);
+  if (!m) return undefined;
+  const wallClock = `${m[1]}T${m[2]}`;
+  const ms = Date.parse(`${wallClock}Z`);
+  // The round trip refuses what the parser rolls over (30 February, hour 24).
+  if (Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 19) !== wallClock) return undefined;
+  // At or before the epoch is a runtime's unset time (Go's year 1), not a start.
+  return ms > 0 ? ms / 1000 : undefined;
+}
+
+// The id is stored in a jsonb label, which refuses U+0000 and unpaired surrogates and would take
+// the whole insert, every target's samples, down with it.
+function isMigrationId(raw: unknown): raw is string {
+  return (
+    typeof raw === "string" &&
+    raw.length > 0 &&
+    raw.length <= MAX_MIGRATION_ID_LENGTH &&
+    // Controls, and surrogates left unpaired (a paired one is a single code point here).
+    !/[\p{Cc}\p{Cs}]/u.test(raw)
+  );
+}
+
+function parseMigrations(raw: unknown): SelfReport["migrations"] {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const { applied, latest } = raw as Record<string, unknown>;
+  // `insertSamples` rejects a whole batch on one out-of-range value, so it is filtered here.
+  if (typeof applied !== "number" || !Number.isInteger(applied)) return undefined;
+  if (applied < 0 || applied > MAX_ABS_VALUE) return undefined;
+  // `latest` only labels the count: an unusable one (or the `null` of zero applied) drops the
+  // label, not a count that was read.
+  return { applied, ...(isMigrationId(latest) ? { latest } : {}) };
+}
+
+// Optional fields never decide the verdict: a bad one is left out and nothing else changes.
+function readSelfReport(doc: Record<string, unknown>): SelfReport | undefined {
+  const startedAtS = parseStartedAt(doc.started_at);
+  const migrations = parseMigrations(doc.migrations);
+  if (startedAtS === undefined && migrations === undefined) return undefined;
+  return {
+    ...(startedAtS === undefined ? {} : { startedAtS }),
+    ...(migrations === undefined ? {} : { migrations }),
+  };
 }
 
 /**
@@ -52,7 +112,12 @@ export function classifyResponse(
   ) {
     return { state: "unreachable", cause: "not-contract" };
   }
-  const identity = { version, ...(sha === null ? {} : { sha }) };
+  const selfReport = readSelfReport(doc as Record<string, unknown>);
+  const identity = {
+    version,
+    ...(sha === null ? {} : { sha }),
+    ...(selfReport ? { selfReport } : {}),
+  };
   if (status === 200 && s === "ok") return { state: "healthy", ...identity };
   // Identity on the failure path is the part most worth reading (PRINCIPLES section 4), so any
   // error status carrying the contract body is unhealthy and keeps it.
@@ -126,7 +191,7 @@ export function createProbeCollector(
               AbortSignal.any([ctx.signal, AbortSignal.timeout(probeTimeoutMs)]),
               fetchImpl,
             );
-            const { state, cause, ...identity } = verdict;
+            const { state, cause, selfReport, ...identity } = verdict;
             const out: SampleInput[] = [
               {
                 subject: t.name,
@@ -138,6 +203,24 @@ export function createProbeCollector(
             ];
             if (latencyMs !== undefined) {
               out.push({ subject: t.name, metric: PROBE_METRIC.latencyMs, ts, value: latencyMs });
+            }
+            if (selfReport?.startedAtS !== undefined) {
+              out.push({
+                subject: t.name,
+                metric: PROBE_METRIC.startedAtS,
+                ts,
+                value: selfReport.startedAtS,
+              });
+            }
+            if (selfReport?.migrations) {
+              const { applied, latest } = selfReport.migrations;
+              out.push({
+                subject: t.name,
+                metric: PROBE_METRIC.migrationsApplied,
+                ts,
+                value: applied,
+                ...(latest === undefined ? {} : { labels: { latest } }),
+              });
             }
             return out;
           }),

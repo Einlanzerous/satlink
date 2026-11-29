@@ -22,15 +22,33 @@ exactly as the service sent them (a `v` prefix stays; a `null` sha is simply abs
 a non-healthy state (`timeout`, `connect-error`, `redirect`, `not-json`, `not-contract`, `status-200`,
 `status-503`, `http-<n>`, `body-too-large`).
 
+### Self-reported start and migrations (SATL-129)
+
+A contract body (healthy or unhealthy) may also carry the optional `started_at` and `migrations`
+fields of PRINCIPLES section 4. Each becomes a sample on the same subject and timestamp as the state;
+neither can change the state, and an `unreachable` or `unprobed` target writes neither.
+
+| metric                     | value                                            | written only when                                                                                     |
+| -------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `probe_started_at_s`       | `started_at` as Unix seconds, fraction truncated | a real RFC 3339 instant in UTC (`Z` or `+00:00`), after the epoch                                     |
+| `probe_migrations_applied` | `migrations.applied`, label `latest`             | `applied` is an integer from 0 to 1e15; a 0 is a reading. `latest` labels it only when usable (below) |
+
+An absent, `null` or malformed value writes no sample, never 0. `latest` is stored when it is a string of
+1 to 200 characters with no control characters or unpaired surrogates (jsonb refuses some of those, which
+would fail the whole insert); otherwise, including the `null` that goes with `applied: 0`, the count is
+stored without the label. No board reads these series yet.
+
 ### Target list
 
 `targets.json` is generated: `bun server/src/collector/collectors/probe-docker/derive-targets.ts`
 reads `~/construct-server/docker-compose.yml` and `docker-compose.dev.yml` (the dev variants exist
 there as `*-dev` services). A service is a target when its image's repo is in
 `server/src/practices/repos.json` (first-party, the same list as the practices board) and it is not
-a one-shot (`restart: "no"`). The URL is `http://<service>:<port>/healthz`, where the port is the one
-the service's own compose healthcheck dials for exactly `/healthz` (a wget URL or the bash `/dev/tcp`
-form). A first-party service with an HTTP port but no such healthcheck is checked live at derivation: one bounded, read-only `GET /healthz` on its host-published loopback port, judged by the probe's own contract check; it is probed when it answers the contract. A service sharing no compose network with the `satlink` block is `url: null` with basis `shares no Docker network with satlink`, whatever its healthcheck says (SATL-115): a URL Satlink cannot dial would read `unreachable` forever. With no `satlink` block on a network, derivation fails. Everything else is `url: null` (registered, `unprobed`). Each target records `basis`, why it is probed or not (no HTTP port in compose, no published port to verify, did not answer the contract, unreachable at derivation). Unreachable at derivation means unprobed, so re-derive when a service gains the contract or was down. `hostPort` is the
+a one-shot (`restart: "no"`). The URL is `http://<service>:<port>/healthz`. A
+`construct.healthz-port` label (mapping form, a literal port, SATL-128) names that port: such a service is
+probed without a live check (basis `port from construct.healthz-port label, not verified at derivation`),
+and the label wins over any other port. Without it the port is the one the service's own compose
+healthcheck dials for exactly `/healthz` (a URL or the bash `/dev/tcp` form). A first-party service with an HTTP port but neither is checked live at derivation: one bounded, read-only `GET /healthz` on its host-published loopback port, judged by the probe's own contract check; it is probed when it answers the contract. A service sharing no compose network with the `satlink` block is `url: null` with basis `shares no Docker network with satlink`, whatever its healthcheck says (SATL-115): a URL Satlink cannot dial would read `unreachable` forever. With no `satlink` block on a network, derivation fails. Everything else is `url: null` (registered, `unprobed`). Each target records `basis`, why it is probed or not (no HTTP port in compose, no published port to verify, did not answer the contract, unreachable at derivation). Unreachable at derivation means unprobed, so re-derive when a service gains the contract or was down. `hostPort` is the
 host-published port for that container port (null if none) and is read only by `evidence.ts`.
 Review the diff when regenerating: a service that adds a `/healthz` healthcheck moves to probed.
 

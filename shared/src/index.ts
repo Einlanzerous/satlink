@@ -40,6 +40,9 @@ export type DockerHealthState = keyof typeof DOCKER_HEALTH_CODES;
 export const PROBE_METRIC = {
   state: "probe_state",
   latencyMs: "probe_latency_ms",
+  // The optional self-report fields of the health contract: written only for a well-formed one.
+  startedAtS: "probe_started_at_s",
+  migrationsApplied: "probe_migrations_applied",
 } as const;
 
 export const DOCKER_METRIC = {
