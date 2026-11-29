@@ -6,6 +6,7 @@ import { LINKED_PAGES, NAV_ITEMS } from "./nav";
 // demand so the practices matrix and the charts stay out of the entry chunk.
 const BUILT = {
   overview: () => import("./views/OverviewBoard.vue"),
+  services: () => import("./views/ServicesBoard.vue"),
   practices: () => import("./views/PracticesBoard.vue"),
 };
 
@@ -31,7 +32,7 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
           meta: { title: item.label },
         };
       }),
-      // The drill-down is not a nav item: it is reached from an Overview row. The name is a param,
+      // The drill-down is not a nav item: it is reached from a row on the Overview or Services. The name is a param,
       // validated by the board before it is used.
       {
         name: "service",

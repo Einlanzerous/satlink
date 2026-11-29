@@ -7,7 +7,10 @@ import DayCells from "./DayCells.vue";
 import ReadingView from "./ReadingView.vue";
 import StatusChip from "./StatusChip.vue";
 
-const props = defineProps<{ services: ServiceRow[]; env: OverviewEnv; generatedAt: string }>();
+const props = withDefaults(
+  defineProps<{ services: ServiceRow[]; env: OverviewEnv; generatedAt: string; title?: string }>(),
+  { title: "Services" },
+);
 
 interface Line {
   key: string;
@@ -49,7 +52,7 @@ function uptime(startedAt: string): string {
 </script>
 
 <template>
-  <Card class="services" title="Services">
+  <Card class="services" :title="title">
     <p class="legend">
       Bars: last 24 h, one cell per hour; a dashed cell is an hour with no probe, never a good one.
     </p>
@@ -147,6 +150,7 @@ function uptime(startedAt: string): string {
       </table>
     </div>
     <p v-if="coverage !== null" class="footnote">Requests and p95: {{ coverage }}</p>
+    <slot name="footer" />
   </Card>
 </template>
 
