@@ -20,7 +20,9 @@ import {
   probeOne,
 } from "../../src/collector/collectors/probe-docker/probe";
 import {
+  needsLiveCheck,
   parseTargetOverride,
+  readBlocks,
   readCandidates,
   satlinkNetworks,
   toTarget,
@@ -215,6 +217,195 @@ describe("probe collector", () => {
   });
 });
 
+describe("self-reported started_at and migrations (SATL-129)", () => {
+  const STARTED = "2026-11-29T06:30:15.662Z";
+  // Whole seconds, as `container_started_at_s`.
+  const STARTED_S = Math.floor(Date.parse(STARTED) / 1000);
+  const MIGRATIONS = { applied: 7, latest: "0007_media_correspondence.sql" };
+  const body = (extra: Record<string, unknown>, status = "ok") =>
+    JSON.stringify({ status, version: "1.4.0", sha: SHA, ...extra });
+  const collect = async (bodies: Record<string, { status?: number; body: string }>) => {
+    const routes = Object.fromEntries(
+      Object.entries(bodies).map(([name, r]) => [
+        `http://${name}:1/healthz`,
+        respond(r.status ?? 200, JSON_CT, r.body),
+      ]),
+    );
+    const targets = [...Object.keys(bodies), "gone"].map((name) => ({
+      name,
+      url: `http://${name}:1/healthz`,
+    }));
+    const result = await createProbeCollector(
+      { PROBE_TARGETS: JSON.stringify([...targets, { name: "none", url: null }]) },
+      { fetch: fakeFetch(routes).fetchImpl },
+    ).collect(ctx());
+    if (!("samples" in result)) throw new Error("expected samples");
+    const of = (subject: string, metric: string) =>
+      result.samples.find((s) => s.subject === subject && s.metric === metric);
+    return { samples: result.samples, of };
+  };
+
+  test("both fields become samples, on a 200 and on a 503, and stay off the state labels", async () => {
+    const extra = { started_at: STARTED, migrations: MIGRATIONS };
+    const { of } = await collect({
+      up: { body: body(extra) },
+      sick: { status: 503, body: body(extra, "degraded") },
+    });
+    for (const name of ["up", "sick"]) {
+      expect(of(name, PROBE_METRIC.startedAtS)?.value).toBe(STARTED_S);
+      expect(of(name, PROBE_METRIC.migrationsApplied)).toMatchObject({
+        value: 7,
+        labels: { latest: MIGRATIONS.latest },
+        ts: of(name, PROBE_METRIC.state)!.ts,
+      });
+    }
+    expect(of("up", PROBE_METRIC.state)?.labels).toEqual({ version: "1.4.0", sha: SHA });
+    expect(of("sick", PROBE_METRIC.state)?.value).toBe(PROBE_STATE_CODES.unhealthy);
+    expect(of("sick", PROBE_METRIC.state)?.labels).toEqual({
+      version: "1.4.0",
+      sha: SHA,
+      cause: "http-503",
+    });
+  });
+
+  test("an applied count of 0 with a null latest is a measurement: a 0 sample with no label", async () => {
+    const { of } = await collect({
+      a: { body: body({ migrations: { applied: 0, latest: null } }) },
+    });
+    const sample = of("a", PROBE_METRIC.migrationsApplied)!;
+    expect(sample.value).toBe(0);
+    expect(sample.labels).toBeUndefined();
+  });
+
+  test("an unreachable or unprobed target writes neither, whatever its body says", async () => {
+    const extra = { started_at: STARTED, migrations: MIGRATIONS };
+    const { samples } = await collect({
+      odd: { body: JSON.stringify({ status: "ok", ...extra }) },
+      moved: { status: 302, body: body(extra) },
+    });
+    expect(samples.filter((s) => s.subject === "gone")).toHaveLength(1);
+    expect(new Set(samples.map((s) => s.metric))).toEqual(
+      new Set([PROBE_METRIC.state, PROBE_METRIC.latencyMs]),
+    );
+  });
+
+  // Each case must cost its own sample and nothing else: not the state, not a neighbour's.
+  const expectOnly = async (extra: string, written: string[]) => {
+    const bad = `{"status":"ok","version":"1.4.0","sha":"${SHA}"${extra}}`;
+    const { samples, of } = await collect({
+      bad: { body: bad },
+      good: { body: body({ started_at: STARTED, migrations: MIGRATIONS }) },
+    });
+    const own = samples.filter((s) => s.subject === "bad").map((s) => s.metric);
+    expect(own.sort(), extra).toEqual(
+      [PROBE_METRIC.state, PROBE_METRIC.latencyMs, ...written].sort(),
+    );
+    expect(of("bad", PROBE_METRIC.state), extra).toMatchObject({
+      value: PROBE_STATE_CODES.healthy,
+      labels: { version: "1.4.0", sha: SHA },
+    });
+    expect(of("good", PROBE_METRIC.startedAtS)?.value, extra).toBe(STARTED_S);
+    expect(of("good", PROBE_METRIC.migrationsApplied)?.value, extra).toBe(7);
+  };
+
+  test("an absent field writes no sample", async () => {
+    await expectOnly("", []);
+    await expectOnly(`,"started_at":"${STARTED}"`, [PROBE_METRIC.startedAtS]);
+    await expectOnly(`,"migrations":{"applied":1,"latest":"1"}`, [PROBE_METRIC.migrationsApplied]);
+  });
+
+  test("a null or malformed started_at writes no sample", async () => {
+    for (const raw of [
+      "null",
+      "0",
+      `${STARTED_S}`,
+      '""',
+      '"yesterday"',
+      '"2026-11-29"',
+      '"2026-11-29T06:30:15"',
+      '"2026-11-29 06:30:15Z"',
+      '"2026-11-29T06:30Z"',
+      '"2026-11-29T06:30:15+02:00"',
+      '"2026-11-29T06:30:15-00:00"',
+      '"2026-02-30T06:30:15Z"',
+      '"2026-13-01T06:30:15Z"',
+      '"2026-11-29T24:00:00Z"',
+      '"2026-11-29T06:30:60Z"',
+      '"Sun, 29 Nov 2026 06:30:15 GMT"',
+      '"0001-01-01T00:00:00Z"',
+      '"1970-01-01T00:00:00Z"',
+      '" 2026-11-29T06:30:15Z"',
+      '["2026-11-29T06:30:15Z"]',
+    ]) {
+      await expectOnly(`,"started_at":${raw}`, []);
+    }
+  });
+
+  test("the RFC 3339 UTC spellings are all read, to the whole second or finer", () => {
+    for (const [raw, seconds] of [
+      ["2026-11-29T06:30:15Z", STARTED_S],
+      ["2026-11-29t06:30:15z", STARTED_S],
+      ["2026-11-29T06:30:15+00:00", STARTED_S],
+      ["2026-11-29T06:30:15.662123456Z", STARTED_S],
+      ["2024-02-29T00:00:00Z", Date.UTC(2024, 1, 29) / 1000],
+    ] as const) {
+      const verdict = classifyResponse(200, JSON_CT, body({ started_at: raw }));
+      expect(verdict.selfReport, raw).toEqual({ startedAtS: seconds });
+    }
+  });
+
+  test("a null or malformed migrations or applied writes no sample", async () => {
+    for (const raw of [
+      "null",
+      "7",
+      '"0007"',
+      "[]",
+      "{}",
+      '{"latest":"0007"}',
+      ...["null", '"7"', "true", "-1", "1.5", "1000000000000001", "1e300", "1e999"].map(
+        (applied) => `{"applied":${applied},"latest":"0007"}`,
+      ),
+    ]) {
+      await expectOnly(`,"migrations":${raw}`, []);
+    }
+  });
+
+  test("applied at the store's bound is written", () => {
+    const verdict = classifyResponse(200, JSON_CT, body({ migrations: { applied: 1e15 } }));
+    expect(verdict.selfReport).toEqual({ migrations: { applied: 1e15 } });
+  });
+
+  test("an unusable latest drops the label and keeps the count", async () => {
+    // Raw JSON text: the escapes are decoded by the probe's own parse.
+    for (const latest of [
+      "null",
+      "7",
+      '""',
+      '"a\\u0000b"',
+      '"a\\nb"',
+      '"a\\u007fb"',
+      '"a\\u0085b"',
+      '"a\\ud800b"',
+      `"${"x".repeat(201)}"`,
+    ]) {
+      const { of } = await collect({
+        a: {
+          body: `{"status":"ok","version":"1","sha":null,"migrations":{"applied":3,"latest":${latest}}}`,
+        },
+      });
+      expect(of("a", PROBE_METRIC.migrationsApplied)?.value, latest).toBe(3);
+      expect(of("a", PROBE_METRIC.migrationsApplied)?.labels, latest).toBeUndefined();
+    }
+    const longest = "x".repeat(200);
+    const verdict = classifyResponse(
+      200,
+      JSON_CT,
+      body({ migrations: { applied: 1, latest: longest } }),
+    );
+    expect(verdict.selfReport?.migrations?.latest).toBe(longest);
+  });
+});
+
 // Fixtures without a `networks:` entry sit on compose's default network.
 const ON_DEFAULT: ReadonlySet<string> = new Set(["default"]);
 
@@ -316,6 +507,96 @@ services:
     for (const t of unprobed.filter((x) => x.basis.includes("dials"))) {
       expect(t.basis).toMatch(/^compose healthcheck dials \/\S*, not \/healthz; /);
     }
+  });
+  describe("construct.healthz-port label (SATL-129)", () => {
+    const names = new Set(["amber"]);
+    const compose = (extra: string) =>
+      `services:\n  x:\n    image: ghcr.io/einlanzerous/amber:1\n${extra}`;
+    const labels = (line: string) => `    labels:\n      # why\n${line}\n`;
+    const LABEL = labels('      construct.healthz-port: "4001"');
+    const BASIS = "port from construct.healthz-port label, not verified at derivation";
+    const derive = (text: string) => {
+      const [cand] = readCandidates(compose(text), names);
+      return { cand: cand!, target: toTarget(cand!, null, ON_DEFAULT) };
+    };
+
+    test("a labelled service with no port anywhere else is probed on it, with no live check", () => {
+      const { cand, target } = derive(LABEL);
+      expect(needsLiveCheck(cand)).toBe(false);
+      expect(target).toEqual({
+        name: "x",
+        url: "http://x:4001/healthz",
+        hostPort: null,
+        basis: BASIS,
+      });
+    });
+    test("a port compose cannot resolve is supplied by the label", () => {
+      const { target } = derive(`${LABEL}    ports:\n      - "127.0.0.1:\${X_PORT}:\${X_PORT}"\n`);
+      expect(target).toMatchObject({ url: "http://x:4001/healthz", hostPort: null, basis: BASIS });
+    });
+    test("the label wins over a published or healthcheck port, and skips the live check", () => {
+      const { cand, target } = derive(
+        `${LABEL}    ports:\n      - "9001:4001"\n      - "9000:9000"\n    healthcheck:\n      test: ["CMD", "curl", "http://localhost:9000/healthz"]\n`,
+      );
+      expect(needsLiveCheck(cand)).toBe(false);
+      expect(target).toEqual({
+        name: "x",
+        url: "http://x:4001/healthz",
+        hostPort: 9001,
+        basis: BASIS,
+      });
+    });
+    test("an unlabelled service with a host port and no /healthz healthcheck is still checked live", () => {
+      expect(needsLiveCheck(derive('    ports:\n      - "9000:9000"\n').cand)).toBe(true);
+    });
+    test("a label on a service satlink cannot reach does not make it probed", () => {
+      const [cand] = readCandidates(compose(`${LABEL}    networks:\n      - walled\n`), names);
+      expect(toTarget(cand!, null, ON_DEFAULT)).toMatchObject({
+        url: null,
+        basis: "shares no Docker network with satlink",
+      });
+    });
+    test("an unquoted port and a trailing comment are read", () => {
+      for (const line of [
+        "      construct.healthz-port: 4001",
+        "      construct.healthz-port: '4001' # web",
+      ]) {
+        expect(readBlocks(compose(labels(line)))[0]!.labelPort, line).toBe(4001);
+      }
+    });
+    test("anything else is no label: never a guessed port", () => {
+      for (const line of [
+        '      construct.healthz-port: "0"',
+        '      construct.healthz-port: "65536"',
+        '      construct.healthz-port: "${X_PORT}"',
+        '      construct.healthz-port: "4001/tcp"',
+        "      construct.healthz-port: \"4001'",
+        "      - construct.healthz-port=4001",
+        '        construct.healthz-port: "4001"',
+        '      construct_healthz-port: "4001"',
+        '      other.construct.healthz-port: "4001"',
+        '      # construct.healthz-port: "4001"',
+      ]) {
+        expect(readBlocks(compose(labels(line)))[0]!.labelPort, line).toBeNull();
+      }
+      // The same line under another key is not a label.
+      const env = compose('    environment:\n      construct.healthz-port: "4001"\n');
+      expect(readBlocks(env)[0]!.labelPort).toBeNull();
+    });
+    test("the checked-in list probes every service the contract rows cover", () => {
+      const url = Object.fromEntries(targetsJson.map((t) => [t.name, t.url]));
+      // aperture-backend is not here: it is being retired and shares no network with satlink.
+      expect(url).toMatchObject({
+        asr: "http://asr:4011/healthz",
+        catenary: "http://catenary:4012/healthz",
+        chronicle: "http://chronicle:4009/healthz",
+        cook_book: "http://cook_book:4001/healthz",
+        "interlock-web": "http://interlock-web:3000/healthz",
+        arcus: "http://arcus:3000/healthz",
+        "interlock-worker": "http://interlock-worker:3001/healthz",
+        sextant: "http://sextant:4015/healthz",
+      });
+    });
   });
   describe("network reach (SATL-115)", () => {
     const names = new Set(["satlink", "amber"]);

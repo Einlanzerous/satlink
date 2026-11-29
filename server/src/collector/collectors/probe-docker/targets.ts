@@ -51,6 +51,11 @@ const CONTRACT_PATH = "/healthz";
 // stays an ordinary candidate.
 export const SELF_REPO = "satlink";
 
+// A service names the port that serves /healthz where compose does not otherwise show it
+// (SATL-128): a worker with no published port, or a `${VAR}` port a text scan cannot resolve.
+// `readBlocks` matches this key in mapping form; any other form is ignored, never guessed at.
+const HEALTHZ_PORT_LABEL = "construct.healthz-port";
+
 // The estate wiki (SATL-98): a third-party nginx image serving a generated static site, so no
 // first-party rule reaches it. Its compose block has no port or healthcheck, which is why the
 // port and path are fixed here and checked against compose by verify-router-aliases.ts. A named
@@ -71,6 +76,8 @@ export interface Block {
   healthcheck: string;
   /** The `PORT=<n>` entry of `environment:`, when it is a plain number. */
   envPort: number | null;
+  /** The `construct.healthz-port` entry of mapping-form `labels:`, when it is a valid port. */
+  labelPort: number | null;
   /** Compose network keys. No `networks:` entry is compose's `default`; `network_mode` is none. */
   networks: string[];
   networkMode: boolean;
@@ -82,7 +89,8 @@ export function readBlocks(compose: string): Block[] {
   const blocks: Block[] = [];
   let inServices = false;
   let cur: Block | null = null;
-  let section: "ports" | "healthcheck" | "environment" | "volumes" | "networks" | null = null;
+  let section: "ports" | "healthcheck" | "environment" | "volumes" | "networks" | "labels" | null =
+    null;
   for (const line of compose.split("\n")) {
     if (/^\S/.test(line)) {
       inServices = /^services:\s*$/.test(line);
@@ -101,6 +109,7 @@ export function readBlocks(compose: string): Block[] {
         ports: [],
         healthcheck: "",
         envPort: null,
+        labelPort: null,
         networks: [],
         networkMode: false,
       };
@@ -116,7 +125,8 @@ export function readBlocks(compose: string): Block[] {
         key[1] === "healthcheck" ||
         key[1] === "environment" ||
         key[1] === "volumes" ||
-        key[1] === "networks"
+        key[1] === "networks" ||
+        key[1] === "labels"
           ? key[1]
           : null;
       if (key[1] === "image")
@@ -141,6 +151,10 @@ export function readBlocks(compose: string): Block[] {
     } else if (section === "environment") {
       const env = /^ {6}- ["']?PORT=(\d+)["']?\s*(?:#.*)?$/.exec(line);
       if (env) cur.envPort = Number(env[1]);
+    } else if (section === "labels") {
+      const label = /^ {6}construct\.healthz-port: *(["']?)(\d+)\1\s*(?:#.*)?$/.exec(line);
+      const port = Number(label?.[2]);
+      if (port >= 1 && port <= 65_535) cur.labelPort = port;
     } else if (section === "healthcheck") cur.healthcheck += `${line}\n`;
   }
   for (const b of blocks) {
@@ -175,13 +189,13 @@ function publishedPort(ports: string[], containerPort: number): number | null {
 /** What compose says about one first-party service, before any live check. */
 export interface Candidate {
   name: string;
-  /** The container port its healthcheck dials, else its first published container port. */
+  /** The labelled port, else the one its healthcheck dials, else the first published one. */
   port: number | null;
   hostPort: number | null;
   /** The path its compose healthcheck dials, when that is an HTTP one. */
   healthPath: string | null;
   /** Where `port` came from, so a self row's basis does not claim more than the code did. */
-  portSource: "healthcheck" | "published" | "environment" | null;
+  portSource: "label" | "healthcheck" | "published" | "environment" | null;
   networks: string[];
   /** True only for the service named SELF_REPO on the SELF_REPO image (see SELF_REPO). */
   self: boolean;
@@ -218,14 +232,19 @@ export function readCandidates(compose: string, repoNames: ReadonlySet<string>):
     );
     const self = repo === SELF_REPO && b.name === SELF_REPO;
     const published = firstPublished ? Number(firstPublished[1]) : null;
-    const portSource: Candidate["portSource"] = hc
-      ? "healthcheck"
-      : published !== null
-        ? "published"
-        : self && b.envPort !== null
-          ? "environment"
-          : null;
-    const port = hc?.port ?? published ?? (self ? b.envPort : null);
+    // The label is a statement about /healthz; every other source is inferred from something
+    // that may serve a different listener, so it wins.
+    const portSource: Candidate["portSource"] =
+      b.labelPort !== null
+        ? "label"
+        : hc
+          ? "healthcheck"
+          : published !== null
+            ? "published"
+            : self && b.envPort !== null
+              ? "environment"
+              : null;
+    const port = b.labelPort ?? hc?.port ?? published ?? (self ? b.envPort : null);
     out.push({
       name: b.name,
       port,
@@ -238,6 +257,11 @@ export function readCandidates(compose: string, repoNames: ReadonlySet<string>):
     });
   }
   return out;
+}
+
+/** Whether derivation should GET this candidate: only when compose alone does not settle it. */
+export function needsLiveCheck(c: Candidate): boolean {
+  return c.portSource !== "label" && c.healthPath !== CONTRACT_PATH && c.hostPort !== null;
 }
 
 /** What a read-only GET of /healthz at derivation time found. */
@@ -253,9 +277,9 @@ export function satlinkNetworks(compose: string): ReadonlySet<string> {
 }
 
 /**
- * The target for a candidate. Compose's own healthcheck on exactly /healthz is the first
- * source; failing that, a service is probed when `verified` says it answered the contract
- * at derivation. Anything else is registered `unprobed` with the reason recorded. Unreachable
+ * The target for a candidate. A `construct.healthz-port` label, then compose's own
+ * healthcheck on exactly /healthz, settles it; failing that, a service is probed when
+ * `verified` says it answered the contract at derivation. Anything else is registered `unprobed` with the reason recorded. Unreachable
  * at derivation means unprobed, so re-derive when a service gains the contract.
  */
 export function toTarget(
@@ -285,6 +309,10 @@ export function toTarget(
   if (c.port === null)
     return target(null, c.self ? "self: no PORT in compose" : "no HTTP port in compose");
   const url = `http://${c.name}:${c.port}${CONTRACT_PATH}`;
+  // Declared by the service's owner, so a service that is down while deriving stays probed.
+  if (c.portSource === "label") {
+    return target(url, `port from ${HEALTHZ_PORT_LABEL} label, not verified at derivation`);
+  }
   if (c.healthPath === CONTRACT_PATH) return target(url, "compose healthcheck on /healthz");
   // Our own code, whose /healthz is invariant 6, and a service with no host port to dial. This
   // proves the contract answered at asOf, never liveness: only an outside observer can.
