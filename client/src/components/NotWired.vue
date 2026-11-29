@@ -26,7 +26,6 @@ defineProps<{ ticket: string; related: readonly Page[] }>();
 
 p {
   margin: 0;
-  max-width: 60ch;
   line-height: 1.5;
   color: var(--text-muted);
 }

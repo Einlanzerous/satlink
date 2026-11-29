@@ -64,11 +64,11 @@ const text = (v: string | null): string => v ?? "not reported";
             <ReadingView :reading="value.lastReportedDeploy" compact>
               <template #value="{ value: deploy }">
                 <span class="mono">{{ formatTime(deploy.reportedAt) }}</span>
-                <span class="muted"
-                  >reported, for the whole service (not split by environment)</span
-                >
               </template>
             </ReadingView>
+          </dd>
+          <dd v-if="value.lastReportedDeploy.kind === 'value'" class="full muted">
+            reported, for the whole service (not split by environment)
           </dd>
         </dl>
       </template>
@@ -106,6 +106,11 @@ dd {
 
 .span {
   grid-column: 2 / -1;
+}
+
+/* A sentence, not a column's value: it takes the card's width. */
+.full {
+  grid-column: 1 / -1;
 }
 
 .pairs :deep(.reading) {

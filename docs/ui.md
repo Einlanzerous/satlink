@@ -34,6 +34,8 @@ other kind (`unprobed`, `not_wired`, `unavailable`) is drawn as itself.
 - The header has the design's "Last 24 h" picker and "Ask Relay" (SATL-141,
   `components/OverviewActions.vue`). Only 24 h is read, so the other ranges are listed disabled (SATL-144);
   "Ask Relay" opens the Ask placeholder (SATL-8), not the design's floating panel.
+- The Services healthy tile's note takes the tile's width, with the trend line under it (SATL-151; the design
+  puts them side by side).
 - Cut on purpose: the Users column, the incident link, the alerts
   list, the GPU 24 h chart. The KPI row is the design's four tiles (Services healthy, Active users, Open alerts, Dev ahead of prod).
   Below the services and the box, `OverviewPanels.vue` draws the design's Practice coverage and Evals panels
@@ -213,6 +215,11 @@ a bigger version of the Overview's card.
   drawn with the word "dev" beside it.
 - The 24 h bars differ in height as well as colour: a healthy hour is full, unreachable shorter, unhealthy
   shortest. Unprobed and gap hours stay dashed.
+- The legend for the bars and the dev chip sits behind an "i" beside the card's title (`components/InfoTip.vue`,
+  SATL-151; a departure from the design, which prints it in the header, on the owner's instruction). A hovering
+  mouse, keyboard focus or a tap shows it; Escape, a second activation, leaving it or a press elsewhere hides it.
+  It is the button's `aria-describedby`, so a screen reader hears it without opening it. It is placed against the
+  card's header, so it takes its width from the card, and goes above the button when there is no room below.
 - The p95 and request windows ("worst of the last 60 min", "mean of the last 60 min") are said once under the
   table, from the readings, and per value in a tooltip.
 - The layout follows the card's width (a container query, not the window's): under 560 px each service is a block

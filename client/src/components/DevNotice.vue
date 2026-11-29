@@ -24,7 +24,6 @@ defineProps<{ env: Exclude<OverviewEnv, "prod"> }>();
 
 p {
   margin: 0;
-  max-width: 60ch;
   line-height: 1.5;
   color: var(--text-muted);
 }
