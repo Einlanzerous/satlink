@@ -88,6 +88,12 @@ export interface PracticesRow {
   /** Null when the repo has left the scanned list since this scan. */
   kind: PracticeRepoKind | null;
   /**
+   * The compose services recorded as running a first-party image built from this repo (the repo
+   * list's derivation). Empty when there is no such record, or the repo has left the list. It is
+   * the only join from a service to its repo: names are not compared.
+   */
+  composeServices: string[];
+  /**
    * By practice id. A practice with no entry was not in the scan that stored this row (a column
    * added to the registry since); the board shows it as unknown, never as a gap.
    */

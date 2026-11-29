@@ -77,10 +77,6 @@ const text = (v: string | null): string => v ?? "not reported";
 </template>
 
 <style scoped>
-.comparison {
-  flex: 1 1 340px;
-}
-
 .grid {
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr);

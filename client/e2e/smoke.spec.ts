@@ -15,6 +15,34 @@ test("a lazily loaded board renders on navigation", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: "Practices" })).toBeVisible();
 });
 
+test.describe("service page layout", () => {
+  const tops = (boxes: Array<{ y: number } | null>) => new Set(boxes.map((b) => Math.round(b!.y)));
+
+  for (const width of [1440, 1280, 390]) {
+    test(`one heading, the design's rows and no sideways scroll at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/services/svc-alpha");
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(["svc-alpha"]);
+      await expect(page.getByText("repo-foxtrot", { exact: true })).toBeVisible();
+      const tiles = await page.locator(".kpis > .tile").all();
+      const rows = tops(await Promise.all(tiles.map((t) => t.boundingBox())));
+      expect(rows.size).toBe(width > 900 ? 1 : 2);
+      for (const row of await page.locator(".data > .row").all()) {
+        const columns = await Promise.all(
+          (await row.locator(":scope > *").all()).map((c) => c.boundingBox()),
+        );
+        expect(tops(columns).size).toBe(width > 900 ? 1 : 2);
+      }
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+      expect(overflow).toBeLessThanOrEqual(0);
+    });
+  }
+});
+
 test.describe("phone nav overlay", () => {
   test.use({ viewport: { width: 600, height: 800 } });
 

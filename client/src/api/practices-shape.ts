@@ -37,6 +37,7 @@ const row = (r: unknown): boolean =>
   rec(r) &&
   str(r.repo) &&
   (r.kind === null || oneOf(PRACTICE_REPO_KINDS, r.kind)) &&
+  list(r.composeServices, str) &&
   rec(r.cells) &&
   Object.values(r.cells).every(cell);
 

@@ -113,6 +113,13 @@ export interface Derivation {
   localBuilds: string[];
 }
 
+const COMPOSE_DERIVATION = /^compose service (\S+) runs /;
+
+/** The compose services a repo entry was derived from; an `extra:` line names none. */
+export function composeServicesOf(derivation: readonly string[]): string[] {
+  return derivation.flatMap((line) => COMPOSE_DERIVATION.exec(line)?.[1] ?? []);
+}
+
 export function deriveRepos(compose: string, projectEntries: readonly string[]): Derivation {
   const byRepo = new Map<string, string[]>();
   const localBuilds: string[] = [];

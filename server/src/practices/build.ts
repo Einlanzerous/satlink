@@ -11,6 +11,7 @@ import {
 
 import { columnState, computeKpis, coverageTrend, type DailySnapshot } from "./kpi.js";
 import { PRACTICES, type Practice } from "./registry.js";
+import { composeServicesOf } from "./repo-scope.js";
 import { SCAN_INTERVAL_MS, type LatestScan } from "./store.js";
 
 /** The scan task's latest run as the status source reports it. */
@@ -23,8 +24,8 @@ export interface PracticesInput {
   scan: LatestScan | null;
   snapshots: readonly DailySnapshot[];
   task: TaskRun;
-  /** The repo list now in force, in board order: gives each row its kind. */
-  repos: readonly { name: string; kind: PracticeRepoKind }[];
+  /** The repo list now in force, in board order: gives each row its kind and compose services. */
+  repos: readonly { name: string; kind: PracticeRepoKind; derivation?: readonly string[] }[];
   /** The columns, in board order. Defaults to the registry; a test passes its own to hold a made-up undecided practice. */
   practices?: readonly Practice[];
 }
@@ -57,10 +58,16 @@ export function buildPractices(input: PracticesInput): PracticesResponse {
     applicableCells: APPLICABLE_STATES.reduce((n, st) => n + countIn(p.id, st), 0),
   }));
 
-  const kinds = new Map(input.repos.map((r) => [r.name, r.kind]));
+  const listed = new Map(input.repos.map((r) => [r.name, r]));
   const byRepo = new Map<string, PracticesRow>();
   for (const c of scan.cells) {
-    const row = byRepo.get(c.repo) ?? { repo: c.repo, kind: kinds.get(c.repo) ?? null, cells: {} };
+    const entry = listed.get(c.repo);
+    const row = byRepo.get(c.repo) ?? {
+      repo: c.repo,
+      kind: entry?.kind ?? null,
+      composeServices: composeServicesOf(entry?.derivation ?? []),
+      cells: {},
+    };
     row.cells[c.practice] = {
       state: c.state,
       evidence: c.evidence,

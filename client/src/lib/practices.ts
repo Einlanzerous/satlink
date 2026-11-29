@@ -101,6 +101,16 @@ export function detailCells(
   });
 }
 
+/**
+ * The repo a service is built from, or null when there is no confident answer: exactly one row must
+ * record the service among its compose services. Names are never compared (`asr` is built from
+ * `chronicle`, and a repo that shares a service's name proves nothing by itself).
+ */
+export function rowForService(rows: PracticesRow[], service: string): PracticesRow | null {
+  const hits = rows.filter((r) => r.composeServices.includes(service));
+  return hits.length === 1 ? (hits[0] ?? null) : null;
+}
+
 export interface TrendView {
   /** The number, or null when there is none: the honest reason is in `note` then. */
   value: string | null;

@@ -5,12 +5,12 @@ import { describeAvailability } from "../../lib/service";
 
 // A percentage appears only when the API returned one (`percent`); the other two results say what
 // was seen instead, so a sliver of data can never read as a week of uptime.
-const props = defineProps<{ value: AvailabilityValue }>();
+const props = defineProps<{ value: AvailabilityValue; small?: boolean }>();
 const text = computed(() => describeAvailability(props.value));
 </script>
 
 <template>
-  <span v-if="text.percent !== null" class="figure">
+  <span v-if="text.percent !== null" class="figure" :class="{ small }">
     <span class="big">{{ text.percent }}</span
     ><span class="unit">%</span>
   </span>
@@ -29,6 +29,15 @@ const text = computed(() => describeAvailability(props.value));
   font-size: 30px;
   font-weight: 500;
   letter-spacing: -0.03em;
+}
+
+.small {
+  gap: 1px;
+}
+
+.small .big {
+  font-size: 13px;
+  letter-spacing: normal;
 }
 
 .unit {

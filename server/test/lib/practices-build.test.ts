@@ -128,6 +128,22 @@ describe("buildPractices", () => {
     expect(r.rows[1]!.cells.pr).toMatchObject({ state: "missing", evidence: "e" });
   });
 
+  test("a row names the compose services its repo's derivation records, and no others", () => {
+    const repos = [
+      {
+        ...REPOS[0]!,
+        derivation: [
+          "compose service asr runs ghcr.io/einlanzerous/estate-asr",
+          "compose service alpha-web runs ghcr.io/einlanzerous/alpha/web",
+        ],
+      },
+      { ...REPOS[1]!, derivation: ["extra: a host daemon deployed outside compose"] },
+    ];
+    const r = buildPractices(input({ repos }));
+    if (r.kind !== "ok") throw new Error("expected ok");
+    expect(r.rows.map((x) => x.composeServices)).toEqual([["asr", "alpha-web"], []]);
+  });
+
   test("a repo that left the list keeps its row with a null kind", () => {
     const r = buildPractices(input({ repos: [REPOS[0]!] }));
     if (r.kind !== "ok") throw new Error("expected ok");

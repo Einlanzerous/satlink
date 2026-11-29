@@ -562,6 +562,15 @@ const EVIDENCE: Record<string, string> = {
   unreadable: "the read was rate limited",
 };
 
+// Which synthetic services each synthetic repo runs, for the Service page's practices card. The
+// names deliberately differ from the repos', as a compose service's can; `svc-delta` and the rest
+// are recorded against no repo, so the card's "no repo" state can be drawn too.
+const SYNTHETIC_SERVICES_OF: Record<string, string[]> = {
+  "repo-alpha": ["argosy"],
+  "repo-charlie": ["svc-bravo"],
+  "repo-foxtrot": ["svc-alpha", "svc-alpha-worker"],
+};
+
 export function syntheticPractices(
   scenario: PracticesScenario = "ok",
   now: Date = new Date(),
@@ -583,6 +592,7 @@ export function syntheticPractices(
   const rows: PracticesRow[] = REPOS.map(([repo, kind, pattern]) => ({
     repo,
     kind,
+    composeServices: SYNTHETIC_SERVICES_OF[repo] ?? [],
     cells: Object.fromEntries(
       COLUMNS.map((c, i) => {
         const undecided = scenario === "undecided" && c.id === "base_image";

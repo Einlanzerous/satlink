@@ -8,10 +8,12 @@ import type {
   ServiceEnvBlock,
   ServiceResponse,
 } from "@satlink/shared";
+import { syntheticPractices } from "../dev/seed";
 import { syntheticService } from "../dev/seed-service";
 import { isService } from "../src/api/service-shape";
 import ComparisonCard from "../src/components/service/ComparisonCard.vue";
 import PeopleCard from "../src/components/service/PeopleCard.vue";
+import ServiceHead from "../src/components/service/ServiceHead.vue";
 import ServiceKpis from "../src/components/service/ServiceKpis.vue";
 import { POLL_INTERVAL_MS } from "../src/composables/usePolled";
 import { describeAvailability, formatAvailability, formatCoverage } from "../src/lib/service";
@@ -56,6 +58,24 @@ afterEach(() => {
   fetchMock.mockReset();
 });
 
+const kpiProps = (block: ServiceEnvBlock, name = "svc-alpha") => ({
+  block,
+  service: name,
+  people: fixture(name).people,
+});
+// The page reads two things: the service, and the practices its repo card is drawn from.
+const serve = (
+  service: () => Response,
+  practices = () => json(200, syntheticPractices("ok", NOW)),
+) =>
+  fetchMock.mockImplementation((url: string) =>
+    Promise.resolve(url === "/api/practices" ? practices() : service()),
+  );
+const serviceCalls = () =>
+  fetchMock.mock.calls.map((c) => c[0] as string).filter((u) => u !== "/api/practices");
+const headingOf = (w: { findAll(s: string): Array<{ text(): string }> }) =>
+  w.findAll("h1").map((h) => h.text());
+
 const tile = (w: { get(s: string): { text(): string } }, id: string) =>
   w.get(`[data-tile="${id}"]`).text();
 
@@ -78,7 +98,7 @@ describe("availability tiles", () => {
   function tilesFor(h24: AvailabilityReading) {
     const block = prodOf();
     return mount(ServiceKpis, {
-      props: { block: { ...block, availability: { ...block.availability, h24 } } },
+      props: kpiProps({ ...block, availability: { ...block.availability, h24 } }),
     });
   }
 
@@ -175,13 +195,79 @@ describe("availability tiles", () => {
 });
 
 describe("the other tiles", () => {
-  test("restarts always say since recreate, and a 5xx rate is never 0% without requests", () => {
-    const w = mount(ServiceKpis, { props: { block: prodOf("svc-echo") } });
+  test("there are four tiles, with 5xx under the request rate", () => {
+    const w = mount(ServiceKpis, { props: kpiProps(prodOf()) });
+    expect(w.findAll(".tile").map((t) => t.attributes("aria-label"))).toEqual([
+      "Availability, 30 d",
+      "p95 latency",
+      "Requests",
+      "People",
+    ]);
+    expect(tile(w, "requests")).toContain("0.04%");
+    expect(tile(w, "requests")).toContain("2 of 5120 requests");
+  });
+
+  test("a 5xx rate is never 0% without requests", () => {
+    const w = mount(ServiceKpis, { props: kpiProps(prodOf("svc-echo"), "svc-echo") });
     expect(w.text()).not.toMatch(/\b0\s*%/);
-    const alpha = mount(ServiceKpis, { props: { block: prodOf() } });
-    expect(alpha.text()).toContain("since the container was last recreated");
-    expect(alpha.text()).toContain("0.04");
-    expect(alpha.text()).toContain("2 of 5120 requests");
+  });
+
+  test("the people tile counts only where an app reports a count", () => {
+    const argosy = mount(ServiceKpis, { props: kpiProps(prodOf("argosy"), "argosy") });
+    expect(tile(argosy, "people")).toContain("watching now");
+    const other = mount(ServiceKpis, { props: kpiProps(prodOf()) });
+    expect(tile(other, "people")).toContain("The source has nothing for this service.");
+    expect(tile(other, "people")).not.toMatch(/\d/);
+  });
+});
+
+describe("the heading's facts and state dot", () => {
+  async function headFor(block: ServiceEnvBlock) {
+    const router = createAppRouter(createMemoryHistory());
+    await router.push("/services/svc-alpha");
+    await router.isReady();
+    const w = mount(ServiceHead, {
+      props: {
+        name: "svc-alpha",
+        env: "prod" as const,
+        prod: block,
+        comparison: null,
+        outdated: false,
+      },
+      global: { plugins: [router] },
+    });
+    mounted.push(w);
+    return w;
+  }
+
+  test("restarts always say since recreate, and uptime sits beside them", async () => {
+    const w = await headFor(prodOf());
+    expect(w.get('[data-fact="restarts"]').text()).toContain(
+      "since the container was last recreated",
+    );
+    expect(w.get('[data-fact="uptime"]').text()).toContain("since the container started");
+  });
+
+  test("unread restarts and uptime say so and draw no number", async () => {
+    const w = await headFor(prodOf("svc-echo"));
+    for (const fact of ["restarts", "uptime"]) {
+      const text = w.get(`[data-fact="${fact}"]`).text();
+      expect(text).toContain("Unavailable");
+      expect(text).not.toMatch(/\d/);
+    }
+  });
+
+  test("only a current observation colours the dot", async () => {
+    const tone = async (block: ServiceEnvBlock) =>
+      (await headFor(block)).get(".dot").attributes("data-tone");
+    const healthy = prodOf();
+    expect(await tone(healthy)).toBe("ok");
+    expect(await tone(prodOf("svc-bravo"))).toBe("bad");
+    expect(await tone(prodOf("svc-charlie"))).toBe("neutral");
+    expect(await tone(prodOf("svc-echo"))).toBe("neutral");
+    expect(await tone({ ...healthy, status: { ...healthy.status, stale: true } as never })).toBe(
+      "neutral",
+    );
   });
 });
 
@@ -209,10 +295,11 @@ describe("the board", () => {
   const answer = (name: string, env: OverviewEnv = "prod") => json(200, fixture(name, env));
 
   test("draws a service and polls it with the encoded name and env", async () => {
-    fetchMock.mockResolvedValue(answer("svc-alpha"));
+    serve(() => answer("svc-alpha"));
     const { w } = await boardAt("/services/svc-alpha");
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/services/svc-alpha?env=prod");
-    expect(w.get("h2").text()).toBe("svc-alpha");
+    expect(headingOf(w)).toEqual(["svc-alpha"]);
+    expect(w.get(".head .version.dev").text()).toBe("dev 2.5.0");
     expect(w.text()).toContain("prod 2.4.1");
     expect(w.text()).toContain("Reported deploys, last 24 h");
     expect(w.text()).toContain("reported, not observed");
@@ -277,10 +364,11 @@ describe("the board", () => {
         : new Promise(() => undefined);
     });
     const { w, router } = await boardAt("/services/svc-alpha");
-    expect(w.get("h2").text()).toBe("svc-alpha");
+    expect(headingOf(w)).toEqual(["svc-alpha"]);
     await router.push("/services/svc-bravo");
     await flushPromises();
-    expect(w.find("h2").exists()).toBe(false);
+    expect(headingOf(w)).toEqual(["Service"]);
+    expect(w.find(".data").exists()).toBe(false);
     expect(w.text()).toContain("Loading the service");
     expect(fetchMock.mock.calls.at(-1)?.[0]).toBe("/api/services/svc-bravo?env=prod");
   });
@@ -297,24 +385,38 @@ describe("the board", () => {
   });
 
   test("a failed refresh keeps the last good data, flagged", async () => {
-    fetchMock.mockResolvedValueOnce(answer("svc-alpha"));
+    serve(() => answer("svc-alpha"));
     const { w } = await boardAt("/services/svc-alpha");
-    fetchMock.mockResolvedValue(json(503, {}));
+    serve(() => json(503, {}));
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
     await flushPromises();
     expect(w.text()).toContain("it may be out of date");
-    expect(w.get("h2").text()).toBe("svc-alpha");
+    expect(headingOf(w)).toEqual(["svc-alpha"]);
+    expect(w.find(".head .facts.outdated").exists()).toBe(true);
   });
 
   test("a 403 shows the Access required state instead of drawing anything", async () => {
     fetchMock.mockResolvedValue(json(403, {}));
     const { w } = await boardAt("/services/svc-alpha");
     expect(w.text()).toContain("Access required");
-    expect(w.find(".head").exists()).toBe(false);
+    expect(headingOf(w)).toEqual(["Service"]);
+    expect(w.find(".data").exists()).toBe(false);
+    expect(w.find(".facts").exists()).toBe(false);
+  });
+
+  test("a 403 after good data takes the name and every reading off the page", async () => {
+    serve(() => answer("svc-alpha"));
+    const { w } = await boardAt("/services/svc-alpha");
+    serve(() => json(403, {}));
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    await flushPromises();
+    expect(w.text()).toContain("Access required");
+    expect(w.text()).not.toContain("svc-alpha");
+    expect(w.text()).not.toContain("2.4.1");
   });
 
   test("Both draws prod only, under the notice; Dev draws the notice alone", async () => {
-    fetchMock.mockImplementation(() => Promise.resolve(answer("svc-alpha")));
+    serve(() => answer("svc-alpha"));
     const { w } = await boardAt("/services/svc-alpha");
     const press = async (env: string) => {
       await w
@@ -325,23 +427,30 @@ describe("the board", () => {
     };
     await press("both");
     expect(w.text()).toContain("Only prod is shown below.");
-    expect(w.findAll("section.env").map((s) => s.attributes("data-env"))).toEqual(["prod"]);
+    expect(w.findAll(".kpis")).toHaveLength(1);
+    expect(w.get(".head").text()).toContain("prod 2.4.1");
     await press("dev");
     expect(w.text()).toContain("Dev is under development");
-    expect(w.find(".head").exists()).toBe(false);
-    expect(w.find("section.env").exists()).toBe(false);
-    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(["/api/services/svc-alpha?env=prod"]);
+    expect(headingOf(w)).toEqual(["svc-alpha"]);
+    expect(w.find(".data").exists()).toBe(false);
+    for (const reading of [".dot", ".chip", ".version", ".facts"])
+      expect(w.find(reading).exists()).toBe(false);
+    expect(serviceCalls()).toEqual(["/api/services/svc-alpha?env=prod"]);
   });
 
-  test("no comparison card while dev and prod cannot be compared", async () => {
-    fetchMock.mockResolvedValue(answer("svc-foxtrot"));
+  test("no comparison card or dev chip while dev and prod cannot be compared", async () => {
+    serve(() => answer("svc-foxtrot"));
     const { w } = await boardAt("/services/svc-foxtrot");
     expect(w.find(".comparison").exists()).toBe(false);
     expect(w.text()).not.toContain("Prod vs dev");
+    expect(w.find(".version.dev").exists()).toBe(false);
   });
 
   test("an all-unavailable service presents no bare number as a measurement", async () => {
-    fetchMock.mockResolvedValue(answer("svc-echo"));
+    serve(
+      () => answer("svc-echo"),
+      () => json(200, syntheticPractices("unavailable", NOW)),
+    );
     const { w } = await boardAt("/services/svc-echo");
     // Walk every text node. What remains after the fixed labels and the name must hold no digit:
     // any figure here would be a number the API never measured.
@@ -359,7 +468,10 @@ describe("the board", () => {
   });
 
   test("an unprobed service is never green and shows no availability figure", async () => {
-    fetchMock.mockResolvedValue(answer("svc-charlie"));
+    serve(
+      () => answer("svc-charlie"),
+      () => json(200, syntheticPractices("unavailable", NOW)),
+    );
     const { w } = await boardAt("/services/svc-charlie");
     expect(w.find("[data-state=healthy]").exists()).toBe(false);
     expect(w.find('[data-tile="availability-d7"] .big').exists()).toBe(false);
@@ -376,10 +488,10 @@ describe("review fixes", () => {
   });
 
   test("env is read from the URL, junk falls back to prod, and the toggle writes it back", async () => {
-    fetchMock.mockImplementation(() => Promise.resolve(json(200, fixture("svc-alpha"))));
+    serve(() => json(200, fixture("svc-alpha")));
     const dev = await boardAt("/services/svc-alpha?env=dev");
     expect(dev.w.text()).toContain("Dev is under development");
-    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/services/svc-alpha?env=prod");
+    expect(serviceCalls()[0]).toBe("/api/services/svc-alpha?env=prod");
     const junk = await boardAt("/services/svc-alpha?env=%3Cscript%3E");
     expect(junk.w.text()).not.toContain("under development");
     await dev.w
@@ -408,7 +520,7 @@ describe("review fixes", () => {
       value: { percent: 0, errors: 0, requests: 0, windowHours: 24 },
     };
     const w = mount(ServiceKpis, {
-      props: { block: { ...block, traffic: { ...block.traffic, errorRate } } },
+      props: kpiProps({ ...block, traffic: { ...block.traffic, errorRate } }),
     });
     expect(w.text()).toContain("No requests in the window");
     expect(w.text()).not.toMatch(/0\s*% 5xx/);
