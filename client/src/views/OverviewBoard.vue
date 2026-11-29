@@ -17,6 +17,9 @@ import { useBoardFeedback } from "../composables/useBoardFeedback";
 import { usePolled } from "../composables/usePolled";
 import { formatClock } from "../lib/format";
 
+// The server sorts by attention, so the rows left for the Services page are the quietest.
+const SHOWN = 10;
+
 // Only prod is read: the toggle decides whether it is drawn and whether the dev notice shows.
 const env = ref<OverviewEnv>("prod");
 const source = ref("prod");
@@ -56,10 +59,22 @@ const { renderFailed, failure, recovered } = useBoardFeedback(data, error, sourc
         <OverviewKpis :kpis="data.kpis" />
         <div class="lower">
           <ServicesTable
-            :services="data.services"
+            :services="data.services.slice(0, SHOWN)"
             :env="data.env"
             :generated-at="data.generatedAt"
-          />
+          >
+            <template v-if="data.services.length > 0" #footer>
+              <div class="more">
+                <span
+                  >Showing {{ Math.min(SHOWN, data.services.length) }} of
+                  {{ data.services.length }} · sorted by attention</span
+                >
+                <RouterLink :to="{ name: 'services' }"
+                  >View all {{ data.services.length }} →</RouterLink
+                >
+              </div>
+            </template>
+          </ServicesTable>
           <BoxCard :box="data.box" />
         </div>
         <OverviewPanels :panels="data.panels" />
@@ -103,6 +118,20 @@ const { renderFailed, failure, recovered } = useBoardFeedback(data, error, sourc
   outline-offset: 6px;
   border-radius: var(--radius-card);
 }
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.more a {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .lower {
   display: flex;
   flex-wrap: wrap;

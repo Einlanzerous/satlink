@@ -103,8 +103,8 @@ It reuses the Overview's pieces (`apiGet`, `usePolled`, `ReadingView`, `StatusCh
 polyline geometry `TrendLine` now shares) and `components/service/`. `composables/useBoardFeedback.ts` holds
 what both boards say about a failing read.
 
-- **Reaching it.** Each name in the Overview's services table is a link. The nav "Services" item is
-  a placeholder (there is no list page, SATL-145). The name is a router param: it is checked against the shape of a
+- **Reaching it.** Each name in the Overview's services table is a link. The nav "Services" item opens the
+  list (below), and the breadcrumb leads back through it. The name is a router param: it is checked against the shape of a
   service name before anything is sent (a name that fails is "unknown" with no request), encoded into the
   path by `getService`, and only ever drawn as text. A 404 is the "unknown service" state with a link back;
   the server's body is never read or shown (a name that fails the check says "not a valid service name").
@@ -144,6 +144,16 @@ what both boards say about a failing read.
 - **Mock.** `bun run --cwd client mock` also serves `/api/services/svc-alpha` (healthy, one gap hour, one
   reported deploy), `svc-bravo` (degraded, `insufficient_coverage`), `svc-charlie` (unprobed), `svc-echo`
   (everything unavailable) from `client/dev/seed-service.ts`; any other name is a 404.
+
+# The Services page (SATL-145)
+
+`/services` (`views/ServicesBoard.vue`) is the launching point to a service: every row of `GET /api/overview`
+(prod) in the Overview's `ServicesTable`, titled "All services", under a search by name. Enter opens an exact
+name or the only match. It has the Overview's loading, failure, stale and 403 states, and no figures of its own.
+The design draws no list board; this follows the owner's ruling that it is a bigger version of the Overview's card.
+
+- The Overview's card shows the first ten rows, with "Showing X of N · sorted by attention" and "View all N" to
+  `/services`, as the design draws it. The order is the server's.
 
 # App shell layout (SATL-60)
 

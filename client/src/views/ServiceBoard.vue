@@ -57,6 +57,8 @@ const unknown = computed(() => error.value === "not_found" && data.value === nul
     <nav class="crumbs" aria-label="Breadcrumb">
       <RouterLink to="/">Overview</RouterLink>
       <span aria-hidden="true">/</span>
+      <RouterLink to="/services">Services</RouterLink>
+      <span aria-hidden="true">/</span>
       <span v-if="data !== null" aria-current="page">{{ data.name }}</span>
     </nav>
 
