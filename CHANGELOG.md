@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.1](https://github.com/Einlanzerous/satlink/compare/v0.11.0...v0.11.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **overview:** fit the services table to its card at the design's row height (SATL-138) ([#79](https://github.com/Einlanzerous/satlink/issues/79)) ([6ac845e](https://github.com/Einlanzerous/satlink/commit/6ac845e0ece91b3d92ccb52572f49bd2170cb339))
+* **web:** bring the Service page header and layout back to the design (SATL-140) ([#80](https://github.com/Einlanzerous/satlink/issues/80)) ([12ba8bb](https://github.com/Einlanzerous/satlink/commit/12ba8bb3697c65f7e0f6409fe97f7f80541e611b))
+
 ## [0.11.0](https://github.com/Einlanzerous/satlink/compare/v0.10.2...v0.11.0) (2026-11-29)
 
 
