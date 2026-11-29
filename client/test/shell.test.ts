@@ -60,7 +60,7 @@ describe("routes", () => {
       expect(notWired.exists()).toBe(true);
       expect(notWired.text()).toContain("Coming later");
       expect(item.ticket).toMatch(/^SATL-\d+$/);
-      expect(notWired.text()).toContain(`The ${item.label} page is not built yet`);
+      expect(notWired.text()).toContain("This page is not built yet");
       expect(notWired.text()).toContain(`tracked in ${item.ticket}`);
     });
   }
@@ -94,6 +94,15 @@ describe("navigation", () => {
     const nav = wrapper.get("nav");
     expect(nav.attributes("aria-label")).toBe("Primary");
     expect(nav.findAll("a").map((a) => a.attributes("href"))).toEqual(NAV_ITEMS.map((i) => i.path));
+  });
+
+  test("a service's drill-down is marked under Services, and nothing else is", async () => {
+    const { router, wrapper } = await mountAt("/services/svc-alpha");
+    const marked = () => wrapper.findAll("nav a.section").map((a) => a.text());
+    expect(marked()).toEqual(["Services"]);
+    await router.push("/practices");
+    await flushPromises();
+    expect(marked()).toEqual([]);
   });
 
   test("the toggle collapses and expands it", async () => {

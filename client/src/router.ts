@@ -24,7 +24,6 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
           props:
             built === undefined
               ? {
-                  board: item.label,
                   ticket: item.ticket,
                   related: LINKED_PAGES.filter((p) => item.related?.includes(p.name)),
                 }
