@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.0](https://github.com/Einlanzerous/satlink/compare/v0.10.2...v0.11.0) (2026-11-29)
+
+
+### Features
+
+* **overview:** design navigation, range picker and Ask Relay; remove updated and Refresh (SATL-141) ([#75](https://github.com/Einlanzerous/satlink/issues/75)) ([408ef92](https://github.com/Einlanzerous/satlink/commit/408ef92a1094e7caa62b6dc99bd55a0b5dd3a370))
+* **services:** searchable list of every service, reached from the menu and View all (SATL-145) ([#76](https://github.com/Einlanzerous/satlink/issues/76)) ([ae4a85c](https://github.com/Einlanzerous/satlink/commit/ae4a85ca8bf12fc8c19024bb76bf9c9245dfcd6d))
+
 ## [0.10.2](https://github.com/Einlanzerous/satlink/compare/v0.10.1...v0.10.2) (2026-11-28)
 
 
