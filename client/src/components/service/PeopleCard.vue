@@ -1,33 +1,31 @@
 <script setup lang="ts">
-import type { ActiveCount, Reading } from "@satlink/shared";
-import { computed } from "vue";
-import { measureOfService } from "../../lib/people";
 import Card from "../Card.vue";
-import PeopleCount from "../PeopleCount.vue";
-import ReadingView from "../ReadingView.vue";
 
-// The design's People panel is cut down to what the apps report: Argosy's count of sessions
-// playing now on the `argosy` page, Lyceum's members active in the last 15 minutes on `lyceum`.
-// No names, users, routes or error counts are drawn. Any other service has no such source, and the
-// API says so; that is drawn as the reading it is, never as a 0.
-const props = defineProps<{ service: string; people: Reading<ActiveCount> }>();
-const measure = computed(() => measureOfService(props.service));
+// The design lists each person on the service. The apps report only counts, and the one count there
+// is heads the page's Online tile, so this card draws no number, table or header row until the
+// per-person data exists: an empty table would read as "nobody".
+defineProps<{ service: string }>();
 </script>
 
 <template>
-  <Card title="People" class="people">
-    <template v-if="measure !== null">
-      <PeopleCount :reading="people" :measure="measure" />
-      <p class="scope">A count only: Satlink reads no names, routes or errors per person.</p>
-    </template>
-    <ReadingView v-else :reading="people" />
+  <Card :title="`People on ${service}`" class="people-list">
+    <p>
+      Coming later: each person on this service, with when they were last seen, their errors and how
+      they connected. The list is tracked in SATL-148, and errors by person in SATL-149.
+    </p>
   </Card>
 </template>
 
 <style scoped>
-.scope {
+.people-list {
+  border-style: dashed;
+  border-color: var(--border-strong);
+}
+
+p {
   margin: 0;
-  font-size: 12px;
+  max-width: 60ch;
+  line-height: 1.5;
   color: var(--text-muted);
 }
 </style>

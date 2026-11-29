@@ -201,7 +201,7 @@ describe("the other tiles", () => {
       "Availability, 30 d",
       "p95 latency",
       "Requests",
-      "People",
+      "Online",
     ]);
     expect(tile(w, "requests")).toContain("0.04%");
     expect(tile(w, "requests")).toContain("2 of 5120 requests");
@@ -285,9 +285,13 @@ describe("the comparison, delivery and people panels", () => {
     expect(w.text()).toContain("reported, for the whole service");
   });
 
-  test("People on a service with no source says so and draws no number", () => {
-    const w = mount(PeopleCard, { props: { service: "svc-alpha", people: fixture().people } });
-    expect(w.text()).toContain("The source has nothing for this service.");
+  test("the people card is named for the service and holds no number or table yet", () => {
+    const w = mount(PeopleCard, { props: { service: "svc-alpha" } });
+    expect(w.get("h2").text()).toBe("People on svc-alpha");
+    expect(w.text()).toContain("Coming later");
+    expect(w.text()).toContain("SATL-148");
+    expect(w.find(".big").exists()).toBe(false);
+    expect(w.find("table").exists()).toBe(false);
   });
 });
 
@@ -455,7 +459,7 @@ describe("the board", () => {
     // Walk every text node. What remains after the fixed labels and the name must hold no digit:
     // any figure here would be a number the API never measured.
     const labels =
-      /svc-echo|\b24 h(?:ours)?\b|\b7 d\b|\b30 d\b|\b30 s\b|\d\d:\d\d:\d\d|\bp95\b|\b5xx\b|\bh2\b/g;
+      /svc-echo|\b24 h(?:ours)?\b|\b7 d\b|\b30 d\b|\b30 s\b|\d\d:\d\d:\d\d|\bp95\b|\b5xx\b|\bh2\b|\bSATL-14[89]\b/g;
     const walker = document.createTreeWalker(w.element, NodeFilter.SHOW_TEXT);
     const numbers: string[] = [];
     for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {

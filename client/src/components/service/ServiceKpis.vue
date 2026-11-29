@@ -89,7 +89,7 @@ const measure = computed(() => measureOfService(props.service));
       <span class="note faint" :title="block.traffic.coverage">Traefik-routed only</span>
     </KpiTile>
 
-    <KpiTile label="People" data-tile="people">
+    <KpiTile label="Online" data-tile="people">
       <PeopleCount v-if="measure !== null" :reading="people" :measure="measure" />
       <ReadingView v-else :reading="people" />
     </KpiTile>

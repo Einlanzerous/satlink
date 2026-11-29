@@ -7,7 +7,6 @@ import { isOverview } from "../src/api/overview-shape";
 import { isService } from "../src/api/service-shape";
 import OverviewKpis from "../src/components/OverviewKpis.vue";
 import PeopleCount from "../src/components/PeopleCount.vue";
-import PeopleCard from "../src/components/service/PeopleCard.vue";
 import { MEASURE_LABEL } from "../src/lib/people";
 
 const NOW = new Date("2026-11-10T12:00:00Z");
@@ -68,33 +67,6 @@ describe("the Active users tile", () => {
     const bad = syntheticOverview("prod", NOW);
     (bad.kpis.activeUsers.argosy as { value: { count: unknown } }).value.count = "3";
     expect(isOverview(bad, "prod")).toBe(false);
-  });
-});
-
-describe("the Service People card", () => {
-  const card = (service: string, scenario: Parameters<typeof syntheticActiveUsers>[0]) =>
-    mount(PeopleCard, {
-      props: { service, people: syntheticService(service, "prod", NOW, scenario)!.people },
-    });
-
-  test("argosy shows watching now, lyceum shows active in the last 15 minutes", () => {
-    expect(card("argosy", "default").text()).toContain("watching now");
-    expect(card("argosy", "default").find(".big").text()).toBe("3");
-    expect(card("lyceum", "default").text()).toContain("active in the last 15 minutes");
-    expect(card("lyceum", "default").find(".big").text()).toBe("2");
-  });
-
-  test("zero is a number, unavailable is not", () => {
-    expect(card("argosy", "zero").find(".big").text()).toBe("0");
-    const down = card("lyceum", "unavailable");
-    expect(down.find(".big").exists()).toBe(false);
-    expect(down.text()).toContain("Unavailable");
-  });
-
-  test("a service with no people source says so and draws no number", () => {
-    const w = card("svc-alpha", "default");
-    expect(w.find(".big").exists()).toBe(false);
-    expect(w.text()).toContain("The source has nothing for this service.");
   });
 });
 
