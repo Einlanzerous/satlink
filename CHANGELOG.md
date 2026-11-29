@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/Einlanzerous/satlink/compare/v0.11.2...v0.12.0) (2026-11-29)
+
+
+### Features
+
+* **probe:** read started_at and migrations, derive from the healthz-port label (SATL-129) ([#84](https://github.com/Einlanzerous/satlink/issues/84)) ([754cd14](https://github.com/Einlanzerous/satlink/commit/754cd14a37f391a89c464261ce4bae9dcae7721a))
+
 ## [0.11.2](https://github.com/Einlanzerous/satlink/compare/v0.11.1...v0.11.2) (2026-11-29)
 
 
