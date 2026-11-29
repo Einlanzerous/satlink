@@ -56,3 +56,23 @@ for (const path of ["/", "/services"]) {
     });
   }
 }
+
+// Which columns are drawn follows the card's width, which only a real browser knows.
+for (const [path, width, columns] of [
+  ["/services", 1280, 7],
+  ["/services", 1440, 7],
+  ["/services", 1024, 4],
+  ["/", 1440, 4],
+  ["/", 1920, 4],
+] as const) {
+  test(`${path} at ${width} px draws ${columns} columns, none past the card`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(path);
+    await page.locator("tbody tr").first().waitFor();
+    await expect(page.locator("thead th:visible")).toHaveCount(columns);
+    const overflow = await page
+      .locator("table")
+      .evaluate((table) => table.scrollWidth - table.parentElement!.clientWidth);
+    expect(overflow).toBe(0);
+  });
+}

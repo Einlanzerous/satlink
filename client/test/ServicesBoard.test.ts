@@ -100,6 +100,80 @@ describe("Services page", () => {
   });
 });
 
+describe("the detailed table", () => {
+  const cellsOf = (w: Awaited<ReturnType<typeof board>>["w"], name: string) => {
+    const row = w.findAll("tbody tr").find((r) => r.get("a").text() === name)!;
+    return (selector: string) => row.get(selector);
+  };
+  const seeded = () =>
+    fetchMock.mockImplementation(() => Promise.resolve(json(200, syntheticOverview("prod"))));
+
+  test("the Services page adds commit, requests, restarts and uptime, captioned in the headers", async () => {
+    seeded();
+    const { w } = await board(ServicesBoard);
+    expect(w.findAll("thead th").map((th) => th.text())).toEqual([
+      "Service",
+      "Prod version",
+      "p95 Traefik-routed only",
+      "Requests Traefik-routed only",
+      "Restarts since recreate",
+      "Uptime",
+      "24 h",
+    ]);
+    const alpha = cellsOf(w, "svc-alpha");
+    expect(alpha(".sha").text()).toBe("a1b2c3d");
+    expect(alpha(".rate").text()).toBe("37.5 / min");
+    expect(alpha(".restarts").text()).toBe("0");
+    expect(alpha(".uptime").text()).toBe("8 d");
+    expect(w.get(".footnote").text()).toContain("mean of the last 60 min");
+    expect(w.get(".footnote").text()).toContain("since the container was last recreated");
+  });
+
+  test("a measured zero is a 0, and a gap is words with its reason said once per pair", async () => {
+    seeded();
+    const { w } = await board(ServicesBoard);
+    expect(cellsOf(w, "svc-delta")(".rate").text()).toBe("0 / min");
+    const echo = cellsOf(w, "svc-echo");
+    const reason = "No sample in the last 24 hours.";
+    for (const [first, second] of [
+      [".p95", ".rate"],
+      [".restarts", ".uptime"],
+    ] as const) {
+      expect(echo(first).get(".detail").text()).toBe(reason);
+      expect(echo(second).get(".label").text()).toBe("Unavailable");
+      expect(echo(second).find(".detail").exists()).toBe(false);
+      expect(echo(second).attributes("title")).toBe(reason);
+    }
+    for (const cell of [".rate", ".restarts", ".uptime"]) {
+      expect(echo(cell).text()).not.toMatch(/\d+ (\/ min|[dhs]\b)|^0/);
+    }
+  });
+
+  test("two cells that fail for different reasons each say their own", async () => {
+    const body = syntheticOverview("prod");
+    const row = body.services.find((s) => s.name === "svc-echo")!;
+    row.prod!.startedAt = {
+      kind: "unavailable",
+      source: "docker",
+      reason: "not_in_source",
+      asOf: null,
+      stale: false,
+    };
+    fetchMock.mockImplementation(() => Promise.resolve(json(200, body)));
+    const { w } = await board(ServicesBoard);
+    expect(cellsOf(w, "svc-echo")(".uptime .detail").text()).toContain("nothing for this service");
+  });
+
+  test("the Overview's card has none of it", async () => {
+    seeded();
+    const { w } = await board(OverviewBoard);
+    expect(w.findAll("thead th")).toHaveLength(4);
+    expect(w.find("td.extra").exists()).toBe(false);
+    expect(w.find(".sha").exists()).toBe(false);
+    expect(w.find("tbody td .detail").exists()).toBe(false);
+  });
+});
+
 describe("the Overview's services card", () => {
   test.each([
     [13, 10],

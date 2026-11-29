@@ -58,7 +58,11 @@ const { renderFailed, failure, recovered } = useBoardFeedback(data, error, sourc
         <StatusBanner :banner="data.banner" />
         <OverviewKpis :kpis="data.kpis" />
         <div class="lower">
-          <ServicesTable :services="data.services.slice(0, SHOWN)" :env="data.env">
+          <ServicesTable
+            :services="data.services.slice(0, SHOWN)"
+            :env="data.env"
+            :generated-at="data.generatedAt"
+          >
             <template v-if="data.services.length > 0" #footer>
               <div class="more">
                 <span
