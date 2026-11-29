@@ -69,12 +69,7 @@ function open(event: KeyboardEvent) {
         </Card>
         <!-- The wrapper keeps the card's row-layout flex-basis from becoming a height here. -->
         <div v-else>
-          <ServicesTable
-            title="All services"
-            :services="matches"
-            :env="data.env"
-            :generated-at="data.generatedAt"
-          />
+          <ServicesTable title="All services" :services="matches" :env="data.env" />
         </div>
       </div>
     </template>

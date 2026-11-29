@@ -29,8 +29,8 @@ other kind (`unprobed`, `not_wired`, `unavailable`) is drawn as itself.
   gets a "stale, as of" mark.
 - A failed refresh keeps the last good data, muted and flagged "may be out of date". With no data
   yet, a failure shows words and no board.
-- p95 and request rate carry a "Traefik-routed only" label per cell and the API's full `coverage`
-  text under the table.
+- p95 says "Traefik-routed only" in its column header (on a narrow card, in a line above the rows) and
+  prints the API's full `coverage` text under the table (SATL-138, "The services table").
 - The header has the design's "Last 24 h" picker and "Ask Relay" (SATL-141,
   `components/OverviewActions.vue`). Only 24 h is read, so the other ranges are listed disabled (SATL-144);
   "Ask Relay" opens the Ask placeholder (SATL-8), not the design's floating panel.
@@ -154,6 +154,29 @@ The design draws no list board; this follows the owner's ruling that it is a big
 
 - The Overview's card shows the first ten rows, with "Showing X of N · sorted by attention" and "View all N" to
   `/services`, as the design draws it. The order is the server's.
+
+## The services table (SATL-138)
+
+`components/ServicesTable.vue`, drawn by the Overview and the Services page. Design: `Main.dc.html`, the services card.
+
+- Four columns: Service, Prod version ("Version" for `env=both`), p95 and 24 h, one 44 px row for a service
+  with nothing to report. The design's Users column is cut (above).
+- **Status** is `ServiceStatus.vue`, in the Service column: a mark with a glyph of its own per state (✓ healthy,
+  ✕ unhealthy, ! unreachable, ? unprobed, an empty dashed ring for no reading; `lib/status-mark.ts`, exhaustive) in
+  place of the design's colour-only dot. Words print under the name for every state but a fresh healthy one, which
+  keeps them for screen readers only: the state and cause, the unprobed and unavailable sentences, "stale, as of".
+- **Not in the table:** requests per minute, restarts and uptime (the Service board's tiles) and the commit sha (the
+  version's tooltip, and the Service board's header). None of them orders the rows.
+- A version or p95 with no value draws its label ("Unavailable", "Not wired") with the reason in the tooltip, so a
+  gap does not make the row several times taller. The Service board's p95 tile prints the reason.
+- The dev chip reads "dev <version>" and is drawn only when dev is ahead. A ledger gap or a stale "in sync" is
+  drawn with the word "dev" beside it.
+- The 24 h bars differ in height as well as colour: a healthy hour is full, unreachable shorter, unhealthy
+  shortest. Unprobed and gap hours stay dashed.
+- The p95 window ("worst of the last 60 min") is said once under the table, from the readings, and per value in a
+  tooltip.
+- The layout follows the card's width (a container query, not the window's): under 560 px each service is a block
+  (name and status, version and p95, bars) and the column headers are visually hidden. Nothing scrolls sideways.
 
 # App shell layout (SATL-60)
 

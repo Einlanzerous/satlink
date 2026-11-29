@@ -37,3 +37,22 @@ test.describe("phone nav overlay", () => {
     await expect(page.locator(".scrim")).toHaveCount(0);
   });
 });
+
+for (const path of ["/", "/services"]) {
+  for (const width of [390, 1280, 1440]) {
+    // happy-dom does no layout, so only a real browser can see a clipped column.
+    test(`every 24 h bar fits its card on ${path} at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(path);
+      await page.locator("tbody tr").first().waitFor();
+      const clipped = await page.locator("tbody tr .cells").evaluateAll((all) =>
+        all.filter((bars) => {
+          const card = bars.closest("section")!.getBoundingClientRect();
+          const own = bars.getBoundingClientRect();
+          return own.width === 0 || own.left < card.left || own.right > card.right;
+        }),
+      );
+      expect(clipped).toHaveLength(0);
+    });
+  }
+}
