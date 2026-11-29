@@ -82,8 +82,10 @@ onUnmounted(() => {
       @click="collapsed = true"
     ></div>
     <main :inert="overlayOpen">
-      <header>
-        <h1>{{ route.meta.title }}</h1>
+      <!-- Hidden, not removed: other boards teleport into the slot as they mount. A board with
+           `ownHeading` draws the page's one h1 itself. -->
+      <header v-show="!route.meta.ownHeading">
+        <h1 v-if="!route.meta.ownHeading">{{ route.meta.title }}</h1>
         <div ref="headerSlot" class="header-slot"></div>
       </header>
       <RouterView />

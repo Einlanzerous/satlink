@@ -58,10 +58,6 @@ defineProps<{ delivery: Reading<DeliveryPanel>; deploys: Reading<DeployMarkers> 
 </template>
 
 <style scoped>
-.delivery {
-  flex: 1 1 340px;
-}
-
 ul {
   list-style: none;
   margin: 0;

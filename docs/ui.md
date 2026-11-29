@@ -110,13 +110,28 @@ what both boards say about a failing read.
   the server's body is never read or shown (a name that fails the check says "not a valid service name").
   The env is the `?env=` query parameter (junk falls back to prod), so a reload keeps Dev or Both, which
   behave as on the Overview.
-- **Availability tiles (24 h, 7 d, 30 d).** A percent only for a `percent` result, truncated rather than
+- **One heading (SATL-140).** The route sets `meta.ownHeading`, so the shell draws no title for it and
+  `components/service/ServiceHead.vue` draws the page's only `h1`: breadcrumb, a state dot, the name, the
+  status chip, "prod <version> <sha>", a "dev <version>" chip only while the comparison is a value, and the
+  Prod / Dev / Both toggle at the right. Before the server has named the service, and on a 403, the heading
+  reads "Service". The dot takes a state's colour only for a current observation: stale, unprobed and
+  unavailable are a hollow dotted ring (`statusDotTone`). Under the name sit **uptime** ("since the container
+  started") and **restarts** ("since the container was last recreated"). Under Dev the head keeps the name
+  and draws no reading.
+- **Layout (SATL-140), as the design draws it.** One row of four KPI tiles (two by two at 900 px and below);
+  then two columns: the plot over People, and beside them (380 px) Prod vs dev, Delivery and Practices for
+  this repo. Each column stacks on its own, so no card waits for its neighbour; the design draws two aligned
+  rows, which left a gap under the shorter card. Under 960 px of content width there is one column, in the
+  design's order: plot, Prod vs dev, People, Delivery, Practices (CSS `order`; the document order is by
+  column). Without a comparison the side column starts with Delivery. Cards are as tall as their content.
+- **KPI tiles.** Availability 30 d, with 24 h and 7 d as lines under it; p95; requests per minute, with the
+  24 h 5xx rate under it; People (the count below, or what the reading says instead).
+- **Availability (30 d, 24 h, 7 d).** A percent only for a `percent` result, truncated rather than
   rounded up (99.996 reads 99.99), with how much of the window was observed. `insufficient_coverage` shows
   "N% of the window observed" and no percent; `insufficient_history` shows "N days of history"; `unprobed`
   is the grey chip. Coverage is rounded down too.
-- **Other tiles.** p95 (in ms, s or min) and request rate (Traefik-routed only, the API's coverage text in the tooltip), error
-  rate (5xx share of requests; `unavailable` without requests, never 0%), restarts ("since the container
-  was last recreated") and uptime.
+- **Other figures.** p95 (in ms, s or min) and request rate (Traefik-routed only, the API's coverage text in
+  the tooltip). The error rate is the 5xx share of requests; without requests there is no rate, never 0%.
 - **The 24 h plot (SATL-64).** One plot, "Requests and errors", 180 px tall, in plain SVG: requests per minute
   as a line over a light area, 5xx as a red line, light gridlines, a deploy band, x ticks every six hours
   ending in "now", in 12-hour am/pm form ("2a", "8a", "2p", "8p"; midnight is "12a", noon "12p"; `formatTick` in `lib/format.ts`; the tooltips and the text table read "2:03 pm" via `formatTime12`). This is a deliberate departure from the design's "15:00"-style ticks (SATL-65): the owner reads am/pm, and two characters still fit at 360 px where "02:00" collided (SATL-64). Local time handling is unchanged; other boards keep 24-hour `formatTime`. Requests are per minute and 5xx are per hour, so they do not share a scale: requests read on
@@ -135,15 +150,27 @@ what both boards say about a failing read.
   covered minutes (a lower bound when the collector missed some).
 - **Prod vs dev, Delivery, People.** The comparison card is drawn only when the API says both sides are
   observed; otherwise it is left out (SATL-115). The last reported deploy is one claim for the
-  whole service, not split by environment. Delivery shows the ledger's state word per environment, the
+  whole service, not split by environment. Its absence while dev is hidden is SATL-136. Delivery shows the ledger's state word per environment, the
   drift and the reported deploys. People (SATL-32) is one count captioned with what it measures: "watching now" on `argosy`, "active in the last 15 minutes" on `lyceum`. A zero is drawn as 0; unavailable and `not_wired` draw no number; any other service reads `not_in_source` and draws no number. No names.
-- **Cut from the design** (the API has no data for them): route, errors and via columns, the `arin`
-  callout, migrations, the Bindery key and Access AUD rows, the Users/Delivery/Config/Logs tabs, the
-  Practices-for-this-repo and "Self-report" cards. Prod / Dev / Compare became Prod / Dev / Both (the
-  comparison always shows).
+- **Practices for this repo (SATL-140).** `components/service/ServicePracticesCard.vue` reads
+  `GET /api/practices` on its own (every 5 minutes), so its failure costs only the card. The repo is the one
+  row whose `composeServices` includes the service's name (`rowForService`): the repo list's record of which
+  compose service runs the repo's image. Names are never compared. None, or more than one, reads "No confident
+  match" and draws no cell. Cells use the Practices board's marks and words (`cellState`), with the scan's
+  evidence under a missing, stale or unreadable one; unreadable and undefined are never gaps. `n / of` is
+  shown only when every applicable cell was read, otherwise the board's sentence ("5 of 7 present, 1 not
+  known"). No scan, not wired, a 403 and a latest run that failed draw words and no cell (a failed run hides
+  the earlier scan, as the Overview's coverage panel does); a stale or future-dated scan keeps its cells under
+  a warning; a failed refresh keeps the last good cells, flagged.
+- **Cut from the design** (the API has no data for them): the description, language and Access line under the
+  name, the p50 and outage notes and the 24 h distinct-people note on the tiles, route, errors and via columns
+  and the whole people table with its search, the `arin` callout, migrations, the Bindery key and Access AUD
+  rows, the Overview/Users/Delivery/Config/Logs tabs, the "Ledger" link and the "Self-report" card. Prod /
+  Dev / Compare became Prod / Dev / Both.
 - **Mock.** `bun run --cwd client mock` also serves `/api/services/svc-alpha` (healthy, one gap hour, one
   reported deploy), `svc-bravo` (degraded, `insufficient_coverage`), `svc-charlie` (unprobed), `svc-echo`
-  (everything unavailable) from `client/dev/seed-service.ts`; any other name is a 404.
+  (everything unavailable) from `client/dev/seed-service.ts`; any other name is a 404. The practices card matches
+  `svc-alpha`, `svc-bravo` and `argosy` to synthetic repos; the other synthetic services match none.
 
 # The Services page (SATL-145)
 

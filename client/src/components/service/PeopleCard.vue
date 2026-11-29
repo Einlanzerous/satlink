@@ -16,7 +16,18 @@ const measure = computed(() => measureOfService(props.service));
 
 <template>
   <Card title="People" class="people">
-    <PeopleCount v-if="measure !== null" :reading="people" :measure="measure" />
+    <template v-if="measure !== null">
+      <PeopleCount :reading="people" :measure="measure" />
+      <p class="scope">A count only: Satlink reads no names, routes or errors per person.</p>
+    </template>
     <ReadingView v-else :reading="people" />
   </Card>
 </template>
+
+<style scoped>
+.scope {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+</style>

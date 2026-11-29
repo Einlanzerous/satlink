@@ -1,19 +1,17 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { OVERVIEW_ENVS, type OverviewEnv, type ServiceEnvBlock } from "@satlink/shared";
+import { OVERVIEW_ENVS, type OverviewEnv } from "@satlink/shared";
 import { getService, type ApiResult } from "../api/client";
 import Card from "../components/Card.vue";
 import AccessDenied from "../components/AccessDenied.vue";
-import HeaderControls from "../components/HeaderControls.vue";
-import EnvToggle from "../components/EnvToggle.vue";
 import DevNotice from "../components/DevNotice.vue";
-import ReadingView from "../components/ReadingView.vue";
-import StatusChip from "../components/StatusChip.vue";
 import ComparisonCard from "../components/service/ComparisonCard.vue";
 import DeliveryCard from "../components/service/DeliveryCard.vue";
 import PeopleCard from "../components/service/PeopleCard.vue";
+import ServiceHead from "../components/service/ServiceHead.vue";
 import ServiceKpis from "../components/service/ServiceKpis.vue";
+import ServicePracticesCard from "../components/service/ServicePracticesCard.vue";
 import TrafficCard from "../components/service/TrafficCard.vue";
 import { useBoardFeedback } from "../composables/useBoardFeedback";
 import { usePolled } from "../composables/usePolled";
@@ -46,25 +44,26 @@ const { data, error, loading, updatedAt, refresh } = usePolled(
 );
 const { renderFailed, failure, recovered } = useBoardFeedback(data, error, key);
 
-const blocks = computed<ServiceEnvBlock[]>(() =>
-  data.value?.prod === undefined ? [] : [data.value.prod],
-);
 const unknown = computed(() => error.value === "not_found" && data.value === null);
+// The heading names a service only from an answer, and never behind a 403.
+const heading = computed(() =>
+  error.value === "unauthorized" ? null : (data.value?.name ?? null),
+);
+// The answer whose readings the page may draw: none under Dev, behind a 403, or once unreadable.
+const shown = computed(() =>
+  env.value === "dev" || error.value === "unauthorized" || renderFailed.value ? null : data.value,
+);
 </script>
 
 <template>
   <div class="board">
-    <nav class="crumbs" aria-label="Breadcrumb">
-      <RouterLink to="/">Overview</RouterLink>
-      <span aria-hidden="true">/</span>
-      <RouterLink to="/services">Services</RouterLink>
-      <span aria-hidden="true">/</span>
-      <span v-if="data !== null" aria-current="page">{{ data.name }}</span>
-    </nav>
-
-    <HeaderControls>
-      <EnvToggle v-model="env" />
-    </HeaderControls>
+    <ServiceHead
+      v-model:env="env"
+      :name="heading"
+      :prod="shown?.prod ?? null"
+      :comparison="shown?.comparison ?? null"
+      :outdated="failure !== null"
+    />
 
     <DevNotice v-if="env !== 'prod' && error !== 'unauthorized'" :env="env" />
 
@@ -95,45 +94,43 @@ const unknown = computed(() => error.value === "not_found" && data.value === nul
       <p role="alert">{{ failure }} Nothing is shown rather than a guess. Retrying every 30 s.</p>
     </Card>
     <div v-else class="data" :class="{ outdated: failure !== null }">
-      <header class="head">
-        <h2>{{ data.name }}</h2>
-        <template v-for="b in blocks" :key="b.env">
-          <span v-if="b.status.kind !== 'value'" class="lab">{{ b.env }} status</span>
-          <ReadingView :reading="b.status" compact>
-            <template #value="{ value }">
-              <StatusChip :state="value.state" />
-            </template>
-          </ReadingView>
-          <span v-if="b.identity.kind !== 'value'" class="lab">{{ b.env }} version</span>
-          <ReadingView :reading="b.identity" compact>
-            <template #value="{ value }">
-              <span class="chip mono">
-                {{ b.env }} {{ value.version ?? "no version reported" }}
-                <span v-if="value.sha !== null" class="sha" :title="value.sha">{{
-                  value.sha.slice(0, 7)
-                }}</span>
-              </span>
-            </template>
-          </ReadingView>
-        </template>
-      </header>
+      <ServiceKpis
+        v-if="data.prod !== undefined"
+        :block="data.prod"
+        :service="data.name"
+        :people="data.people"
+      />
+      <Card v-else class="state" title="No prod reading">
+        <p>
+          The server sent no prod block for this service, so there is no availability, latency or
+          traffic to show.
+        </p>
+      </Card>
 
-      <section v-for="b in blocks" :key="b.env" class="env" :data-env="b.env">
-        <h3 class="env-title">{{ b.env }}</h3>
-        <ServiceKpis :block="b" />
-        <TrafficCard
-          :block="b"
-          :deploys="data.deploys"
-          :title="`Requests and errors, last 24 h (${b.env})`"
-        />
-      </section>
-
-      <div class="lower">
-        <!-- Absent until both sides are read: with dev unread it could only say so. -->
-        <ComparisonCard v-if="data.comparison.kind === 'value'" :comparison="data.comparison" />
-        <DeliveryCard :delivery="data.delivery" :deploys="data.deploys" />
+      <!-- Two columns that each stack on their own. In one column the wrappers dissolve and the
+           cards take the design's order (plot, comparison, people, delivery, practices). -->
+      <div class="columns">
+        <div class="wide">
+          <TrafficCard
+            v-if="data.prod !== undefined"
+            class="traffic"
+            :block="data.prod"
+            :deploys="data.deploys"
+            title="Requests and errors, last 24 h"
+          />
+          <PeopleCard class="people" :service="data.name" :people="data.people" />
+        </div>
+        <div class="side">
+          <!-- Absent until both sides are read: with dev unread it could only say so. -->
+          <ComparisonCard
+            v-if="data.comparison.kind === 'value'"
+            class="comparison"
+            :comparison="data.comparison"
+          />
+          <DeliveryCard class="delivery" :delivery="data.delivery" :deploys="data.deploys" />
+          <ServicePracticesCard class="practices" :service="data.name" />
+        </div>
       </div>
-      <PeopleCard :service="data.name" :people="data.people" />
     </div>
   </div>
 </template>
@@ -141,66 +138,17 @@ const unknown = computed(() => error.value === "not_found" && data.value === nul
 <style scoped>
 .board,
 .data,
-.env {
+.columns,
+.wide,
+.side {
   display: flex;
   flex-direction: column;
   gap: 20px;
   min-width: 0;
 }
 
-.crumbs {
-  display: flex;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--text-muted);
-}
-
-.crumbs a,
 .state a {
   color: var(--accent);
-}
-
-.head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-}
-
-h2 {
-  margin: 0;
-  font-size: 26px;
-  letter-spacing: -0.02em;
-  overflow-wrap: anywhere;
-}
-
-.chip {
-  padding: 3px 9px;
-  border-radius: var(--radius-chip);
-  background: var(--track);
-  font-size: 12px;
-}
-
-.lab {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.sha {
-  color: var(--text-muted);
-}
-
-.mono {
-  font-family: var(--font-mono);
-}
-
-.env-title {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
 }
 
 .state p {
@@ -240,10 +188,51 @@ h2 {
   border-radius: var(--radius-card);
 }
 
-.lower {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 20px;
+/* The design's two columns: the wide one takes the room, the side one holds 380 px. Heights are
+   the content's, and no card waits for its neighbour's. */
+.data {
+  container-type: inline-size;
+}
+
+.columns {
+  flex-direction: row;
   align-items: flex-start;
+}
+
+.wide {
+  flex: 1 1 0;
+}
+
+.side {
+  flex: 0 0 380px;
+}
+
+/* Below the design's 560 px wide column plus the gap and the side column there is one column. */
+@container (max-width: 959.98px) {
+  .columns {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .wide,
+  .side {
+    display: contents;
+  }
+
+  .comparison {
+    order: 1;
+  }
+
+  .people {
+    order: 2;
+  }
+
+  .delivery {
+    order: 3;
+  }
+
+  .practices {
+    order: 4;
+  }
 }
 </style>

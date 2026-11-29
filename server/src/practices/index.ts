@@ -20,7 +20,7 @@ export const PRACTICES_CACHE_TTL_MS = 10_000;
 export interface PracticesDeps {
   db: Db;
   collectors: Pick<CollectorStatusSource, "list">;
-  repos?: readonly Pick<RepoEntry, "name" | "kind">[];
+  repos?: readonly (Pick<RepoEntry, "name" | "kind"> & Partial<Pick<RepoEntry, "derivation">>)[];
   cacheTtlMs?: number;
 }
 

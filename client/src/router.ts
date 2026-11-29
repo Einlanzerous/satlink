@@ -38,7 +38,7 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
         name: "service",
         path: "/services/:name",
         component: () => import("./views/ServiceBoard.vue"),
-        meta: { title: "Service" },
+        meta: { title: "Service", ownHeading: true },
       },
     ],
   });

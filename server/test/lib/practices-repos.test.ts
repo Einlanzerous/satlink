@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import repos from "../../src/practices/repos.json";
 import {
+  composeServicesOf,
   deriveRepos,
   EXCLUDED_NAME_PATTERNS,
   isRepoCopy,
@@ -95,6 +96,18 @@ describe("repo scoping", () => {
 });
 
 describe("repos.json fixture", () => {
+  test("records each compose service against exactly one repo", () => {
+    const services = repos.repos.flatMap((r) => composeServicesOf(r.derivation));
+    expect(new Set(services).size).toBe(services.length);
+    // Every compose derivation line is one the join can read.
+    const lines = repos.repos.flatMap((r) => r.derivation).filter((l) => !l.startsWith("extra:"));
+    expect(services).toHaveLength(lines.length);
+    const repoOf = (s: string) =>
+      repos.repos.find((r) => composeServicesOf(r.derivation).includes(s))?.name;
+    expect(repoOf("asr")).toBe("chronicle");
+    expect(repoOf("eidolon")).toBe("project-eidolon");
+  });
+
   test("is well formed, unique, and free of worktree copies", () => {
     const names = repos.repos.map((r) => r.name);
     expect(new Set(names).size).toBe(names.length);

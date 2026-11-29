@@ -3,9 +3,11 @@ import type {
   DeliveryState,
   PointReading,
   Restarts,
+  StatusReading,
   TrafficPoint,
 } from "@satlink/shared";
 import { assertNever } from "./reading";
+import { STATE_SPECS, type Tone } from "./state-spec";
 
 const HOUR_MS = 3_600_000;
 
@@ -71,6 +73,23 @@ export const DELIVERY_STATE_TEXT: Record<DeliveryState, string> = {
   never_observed: "Never observed",
   not_probed: "Not probed",
 };
+
+/**
+ * The tone of the dot beside the service's name. Only a current observation gets a state's colour:
+ * a stale one, and every kind that is no observation, is the neutral hollow dot.
+ */
+export function statusDotTone(r: StatusReading): Tone {
+  switch (r.kind) {
+    case "value":
+      return r.stale ? "neutral" : STATE_SPECS[r.value.state].tone;
+    case "unprobed":
+    case "unavailable":
+    case "not_wired":
+      return "neutral";
+    default:
+      return assertNever(r);
+  }
+}
 
 /**
  * What the chart knows about 5xx for one hour. 5xx is a subset of requests and the collector writes a

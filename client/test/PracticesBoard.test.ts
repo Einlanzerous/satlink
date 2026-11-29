@@ -64,6 +64,7 @@ function oneState(state: PracticeState): Ok {
   s.rows = [
     {
       repo: "repo-solo",
+      composeServices: [],
       kind: "service",
       cells: Object.fromEntries(
         s.columns.map((c) => [

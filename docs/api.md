@@ -46,7 +46,9 @@ show the unreadable count beside it), the registry's `fix` ({`path`, `wording`},
 undefined) and `decidedBy`. Plan's column is "Plan doctrine". A scan stored before the Dispatch column was cut (SATL-52) still carries a `dispatch` cell in each row; no `columns` entry matches it and clients draw nothing for it.
 
 **`rows`**: one per repo, in the repo list's order: `repo`, `kind` (null once the repo has left the
-list), and `cells` keyed by practice id: `state` (`present`, `stale`, `missing`, `not_applicable`,
+list), `composeServices` (SATL-140: the compose services the repo list records as running a first-party
+image built from the repo, read from `repos.json`'s derivation, so `asr` is under `chronicle`; empty for a
+repo with no such record or one that left the list), and `cells` keyed by practice id: `state` (`present`, `stale`, `missing`, `not_applicable`,
 `unreadable`, `not_defined`, `not_implemented`), `evidence` (at most 300 characters) and `observedAt`. A
 practice with no entry in a row was not in that scan: show it as unknown.
 
