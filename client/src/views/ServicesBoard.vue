@@ -71,6 +71,7 @@ function open(event: KeyboardEvent) {
         <div v-else>
           <ServicesTable
             title="All services"
+            detailed
             :services="matches"
             :env="data.env"
             :generated-at="data.generatedAt"

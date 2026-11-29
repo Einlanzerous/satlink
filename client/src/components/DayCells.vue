@@ -43,8 +43,9 @@ const summary = computed(() => {
 <style scoped>
 .cells {
   display: inline-flex;
+  height: 18px;
   gap: 2px;
-  align-items: center;
+  align-items: flex-end;
 }
 
 .cell {
@@ -58,11 +59,14 @@ const summary = computed(() => {
   background: var(--state-ok);
 }
 
+/* A failed hour is shorter as well as another colour: the two failures differ in height too. */
 .cell[data-state="unhealthy"] {
+  height: 8px;
   background: var(--state-bad);
 }
 
 .cell[data-state="unreachable"] {
+  height: 12px;
   background: var(--state-warn);
 }
 

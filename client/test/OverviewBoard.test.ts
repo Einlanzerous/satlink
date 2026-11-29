@@ -181,13 +181,6 @@ describe("OverviewBoard", () => {
     expect(live()).toBe("");
   });
 
-  test("restarts and uptime that are unavailable for one reason are said once", async () => {
-    fetchMock.mockResolvedValue(json(200, syntheticOverview("prod")));
-    const w = await board();
-    const echo = w.findAll("tbody tr").find((r) => r.text().includes("svc-echo"))!;
-    expect(echo.findAll("td")[4]!.findAll(".reading")).toHaveLength(1);
-  });
-
   test("the stale treatment never dims text", () => {
     expect(boardSource).not.toMatch(/opacity/);
   });
@@ -213,22 +206,61 @@ describe("OverviewBoard", () => {
     expect(w.text()).not.toContain("under development");
   });
 
-  test("shows the coverage label on every p95 and request-rate cell, and the full text once", async () => {
+  test("draws four columns, with the coverage in the p95 header and in full once", async () => {
     fetchMock.mockResolvedValue(json(200, syntheticOverview("prod")));
     const w = await board();
-    const rows = w.findAll("tbody tr");
-    for (const row of rows) {
-      const cells = row.findAll("td");
-      expect(cells[2]!.text()).toContain("Traefik-routed only");
-      expect(cells[3]!.text()).toContain("Traefik-routed only");
-    }
+    const heads = w.findAll("thead th").map((th) => th.text());
+    expect(heads).toEqual(["Service", "Prod version", "p95 Traefik-routed only", "24 h"]);
+    for (const row of w.findAll("tbody tr")) expect(row.findAll("td")).toHaveLength(3);
+    expect(w.get(".footnote").text()).toContain("worst of the last 60 min");
     expect(w.get(".footnote").text()).toContain("LAN and tailnet hits are not counted");
+  });
+
+  const row = (w: Awaited<ReturnType<typeof board>>, name: string) =>
+    w.findAll("tbody tr").find((r) => r.get("a").text() === name)!;
+
+  test("every status has a glyph and words; only a fresh healthy one keeps them off screen", async () => {
+    fetchMock.mockResolvedValue(json(200, syntheticOverview("prod")));
+    const w = await board();
+    const seen = ["svc-alpha", "svc-bravo", "svc-charlie", "svc-echo", "svc-foxtrot"].map((n) => {
+      const mark = row(w, n).get(".mark");
+      const line = row(w, n).get(".status-line");
+      return [n, mark.attributes("data-state"), mark.text(), line.classes().includes("sr-only")];
+    });
+    expect(seen).toEqual([
+      ["svc-alpha", "healthy", "✓", true],
+      ["svc-bravo", "unhealthy", "✕", false],
+      ["svc-charlie", "unprobed", "?", false],
+      ["svc-echo", "no_data", "", false],
+      ["svc-foxtrot", "healthy", "✓", false],
+    ]);
+    const words = (n: string) => row(w, n).get(".status-line").text();
+    expect(words("svc-alpha")).toContain("Healthy");
+    expect(words("svc-bravo")).toContain("Unhealthy · http-503");
+    expect(words("svc-charlie")).toContain("No health endpoint is registered.");
+    expect(words("svc-echo")).toContain("Unavailable");
+    expect(words("svc-echo")).toContain("No sample in the last 24 hours.");
+    expect(words("svc-foxtrot")).toMatch(/Healthy.*stale, as of/);
+    expect(row(w, "svc-charlie").get(".mark").classes()).toContain("tone-neutral");
+    expect(row(w, "svc-echo").get(".mark").classes()).toContain("tone-neutral");
+  });
+
+  test("a stale or unavailable cell keeps its wording; dev ahead is a chip that says dev", async () => {
+    fetchMock.mockResolvedValue(json(200, syntheticOverview("prod")));
+    const w = await board();
+    expect(row(w, "svc-foxtrot").get(".version").text()).toContain("stale, as of");
+    expect(row(w, "svc-foxtrot").get(".p95").text()).toContain("stale, as of");
+    const gap = row(w, "svc-echo").get(".p95 .label");
+    expect(gap.text()).toBe("Unavailable");
+    expect(gap.attributes("title")).toContain("No sample in the last 24 hours.");
+    expect(row(w, "svc-alpha").get(".ahead").text()).toBe("dev 2.5.0 is ahead");
+    expect(row(w, "svc-delta").find(".dev .muted").exists()).toBe(false);
   });
 
   test("unprobed and not_wired are drawn as such, and a gap hour is never green", async () => {
     fetchMock.mockResolvedValue(json(200, syntheticOverview("prod")));
     const w = await board();
-    expect(w.find("tr [data-state='unprobed'].tone-neutral").exists()).toBe(true);
+    expect(w.find("tr .chip[data-state='unprobed'].tone-neutral").exists()).toBe(true);
     expect(w.text()).toContain("Wired by SATL-37");
     const echo = w.findAll("tbody tr").find((r) => r.text().includes("svc-echo"))!;
     const states = echo.findAll(".cell").map((c) => c.attributes("data-state"));
