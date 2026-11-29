@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.2](https://github.com/Einlanzerous/satlink/compare/v0.11.1...v0.11.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* **web:** label the Online tile and name the people card for the service (SATL-147) ([#82](https://github.com/Einlanzerous/satlink/issues/82)) ([a0bd046](https://github.com/Einlanzerous/satlink/commit/a0bd0461a6aa6d061663bb45c63849fd220dcf33))
+
 ## [0.11.1](https://github.com/Einlanzerous/satlink/compare/v0.11.0...v0.11.1) (2026-11-29)
 
 
