@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.13.0](https://github.com/Einlanzerous/satlink/compare/v0.12.1...v0.13.0) (2026-11-30)
+
+
+### Features
+
+* **host:** read GPU memory from sysfs (SATL-63) ([#88](https://github.com/Einlanzerous/satlink/issues/88)) ([69f38a8](https://github.com/Einlanzerous/satlink/commit/69f38a8fbfa1c8dba9155aeece12c0a1b3ce5453))
+* **probe:** derive unprobed targets from the construct.unprobed label (SATL-135) ([#89](https://github.com/Einlanzerous/satlink/issues/89)) ([3db1f9b](https://github.com/Einlanzerous/satlink/commit/3db1f9bbba6a4996de96400509afc6fd7327205d))
+
 ## [0.12.1](https://github.com/Einlanzerous/satlink/compare/v0.12.0...v0.12.1) (2026-11-30)
 
 
