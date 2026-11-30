@@ -56,6 +56,25 @@ export const SELF_REPO = "satlink";
 // `readBlocks` matches this key in mapping form; any other form is ignored, never guessed at.
 const HEALTHZ_PORT_LABEL = "construct.healthz-port";
 
+// A service's owner states why it is not probed (SATL-135), with the label construct-server's
+// healthcheck-coverage script reads. The reason becomes the target's `basis`. Only a quoted,
+// one-line value with no `$` is read, in mapping or list form. Any other form stops derivation:
+// ignoring it would probe a service its owner said not to.
+const UNPROBED_LABEL = "construct.unprobed";
+// The value inside double quotes (only \" and \\ escapes) or single quotes ('' is a quote).
+const DOUBLE = String.raw`(?:[^"\\$]|\\["\\])*`;
+const SINGLE = String.raw`(?:[^'$]|'')*`;
+const END = String.raw`(?:\s+#.*)?\s*$`;
+const UNPROBED_MAPPING = new RegExp(
+  String.raw`^ {6}(["']?)construct\.unprobed\1: +(?:"(${DOUBLE})"|'(${SINGLE})')${END}`,
+);
+const UNPROBED_LIST = new RegExp(
+  String.raw`^ {6}- +(?:"construct\.unprobed=(${DOUBLE})"|'construct\.unprobed=(${SINGLE})')${END}`,
+);
+// The label named as a key, in a form the two above may not read.
+const UNPROBED_LINE = /^\s*(?:- *)?["']?construct\.unprobed(?![\w.-])/;
+const UNPROBED_INLINE = /[{[,]\s*["']?construct\.unprobed(?![\w.-])/;
+
 // The estate wiki (SATL-98): a third-party nginx image serving a generated static site, so no
 // first-party rule reaches it. Its compose block has no port or healthcheck, which is why the
 // port and path are fixed here and checked against compose by verify-router-aliases.ts. A named
@@ -78,6 +97,10 @@ export interface Block {
   envPort: number | null;
   /** The `construct.healthz-port` entry of mapping-form `labels:`, when it is a valid port. */
   labelPort: number | null;
+  /** The `construct.unprobed` reason, trimmed; null when absent or blank. */
+  unprobedReason: string | null;
+  /** The label is there in a form this scan does not read, so its reason is unknown. */
+  unprobedUnreadable: boolean;
   /** Compose network keys. No `networks:` entry is compose's `default`; `network_mode` is none. */
   networks: string[];
   networkMode: boolean;
@@ -110,6 +133,8 @@ export function readBlocks(compose: string): Block[] {
         healthcheck: "",
         envPort: null,
         labelPort: null,
+        unprobedReason: null,
+        unprobedUnreadable: false,
         networks: [],
         networkMode: false,
       };
@@ -134,6 +159,7 @@ export function readBlocks(compose: string): Block[] {
           .trim()
           .split(/\s/)[0]!
           .replace(/[:@].*$/, "");
+      if (key[1] === "labels" && UNPROBED_INLINE.test(key[2]!)) cur.unprobedUnreadable = true;
       if (key[1] === "network_mode") cur.networkMode = true;
       if (key[1] === "restart" && /^\s*["']no["']/.test(key[2]!)) cur.oneShot = true;
       continue;
@@ -155,12 +181,27 @@ export function readBlocks(compose: string): Block[] {
       const label = /^ {6}construct\.healthz-port: *(["']?)(\d+)\1\s*(?:#.*)?$/.exec(line);
       const port = Number(label?.[2]);
       if (port >= 1 && port <= 65_535) cur.labelPort = port;
+      readUnprobedLine(cur, line);
     } else if (section === "healthcheck") cur.healthcheck += `${line}\n`;
   }
   for (const b of blocks) {
     if (b.networks.length === 0 && !b.networkMode) b.networks.push("default");
   }
   return blocks;
+}
+
+function readUnprobedLine(block: Block, line: string): void {
+  const mapping = UNPROBED_MAPPING.exec(line);
+  const list = mapping ? null : UNPROBED_LIST.exec(line);
+  const double = mapping?.[2] ?? list?.[1];
+  const single = mapping?.[3] ?? list?.[2];
+  if (double === undefined && single === undefined) {
+    if (UNPROBED_LINE.test(line)) block.unprobedUnreadable = true;
+    return;
+  }
+  const reason = double?.replace(/\\(["\\])/g, "$1") ?? single!.replaceAll("''", "'");
+  // Blank is no reason, as the coverage script judges it.
+  block.unprobedReason = reason.trim() || null;
 }
 
 // The port and path a healthcheck dials: an http URL, or the bash /dev/tcp form.
@@ -197,6 +238,8 @@ export interface Candidate {
   /** Where `port` came from, so a self row's basis does not claim more than the code did. */
   portSource: "label" | "healthcheck" | "published" | "environment" | null;
   networks: string[];
+  /** Why its owner says not to probe it (`construct.unprobed`); null when it does not. */
+  unprobedReason: string | null;
   /** True only for the service named SELF_REPO on the SELF_REPO image (see SELF_REPO). */
   self: boolean;
   /** True only for the service named WIKI_SERVICE on the WIKI_IMAGE image (see WIKI_SERVICE). */
@@ -206,19 +249,26 @@ export interface Candidate {
 /**
  * Candidates from compose text: first-party services only (image repo in `repoNames`, the
  * practices board's list), no one-shot containers, plus the one named wiki exception.
+ * Throws when a candidate's `construct.unprobed` label cannot be read.
  */
 export function readCandidates(compose: string, repoNames: ReadonlySet<string>): Candidate[] {
   const out: Candidate[] = [];
+  const candidate = (b: Block, rest: Omit<Candidate, "name" | "networks" | "unprobedReason">) => {
+    if (b.unprobedUnreadable) {
+      throw new Error(
+        `compose service ${b.name}: ${UNPROBED_LABEL} must be a quoted one-line reason without $`,
+      );
+    }
+    out.push({ name: b.name, networks: b.networks, unprobedReason: b.unprobedReason, ...rest });
+  };
   for (const b of readBlocks(compose)) {
     // Evaluated before the first-party filter, which would drop the nginx image.
     if (b.name === WIKI_SERVICE && b.image === WIKI_IMAGE && !b.oneShot) {
-      out.push({
-        name: b.name,
+      candidate(b, {
         port: WIKI_PORT,
         hostPort: null,
         healthPath: null,
         portSource: null,
-        networks: b.networks,
         self: false,
         wiki: true,
       });
@@ -245,13 +295,11 @@ export function readCandidates(compose: string, repoNames: ReadonlySet<string>):
               ? "environment"
               : null;
     const port = b.labelPort ?? hc?.port ?? published ?? (self ? b.envPort : null);
-    out.push({
-      name: b.name,
+    candidate(b, {
       port,
       hostPort: port === null ? null : publishedPort(b.ports, port),
       healthPath: hc?.path ?? null,
       portSource,
-      networks: b.networks,
       self,
       wiki: false,
     });
@@ -261,7 +309,12 @@ export function readCandidates(compose: string, repoNames: ReadonlySet<string>):
 
 /** Whether derivation should GET this candidate: only when compose alone does not settle it. */
 export function needsLiveCheck(c: Candidate): boolean {
-  return c.portSource !== "label" && c.healthPath !== CONTRACT_PATH && c.hostPort !== null;
+  return (
+    c.unprobedReason === null &&
+    c.portSource !== "label" &&
+    c.healthPath !== CONTRACT_PATH &&
+    c.hostPort !== null
+  );
 }
 
 /** What a read-only GET of /healthz at derivation time found. */
@@ -277,10 +330,12 @@ export function satlinkNetworks(compose: string): ReadonlySet<string> {
 }
 
 /**
- * The target for a candidate. A `construct.healthz-port` label, then compose's own
+ * The target for a candidate. A `construct.unprobed` label wins over everything: no URL, and
+ * the label's reason is the basis. Then a `construct.healthz-port` label, then compose's own
  * healthcheck on exactly /healthz, settles it; failing that, a service is probed when
- * `verified` says it answered the contract at derivation. Anything else is registered `unprobed` with the reason recorded. Unreachable
- * at derivation means unprobed, so re-derive when a service gains the contract.
+ * `verified` says it answered the contract at derivation. Anything else is registered
+ * `unprobed` with the reason recorded. Unreachable at derivation means unprobed, so re-derive
+ * when a service gains the contract.
  */
 export function toTarget(
   c: Candidate,
@@ -293,6 +348,7 @@ export function toTarget(
     hostPort: url === null ? null : c.hostPort,
     basis,
   });
+  if (c.unprobedReason !== null) return target(null, c.unprobedReason);
   // A URL Satlink cannot dial would read `unreachable` forever, which is a claim about the
   // service. Checked first: no other source makes such a target probable.
   if (c.port !== null && !c.networks.some((n) => reachable.has(n))) {

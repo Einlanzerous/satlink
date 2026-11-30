@@ -44,13 +44,24 @@ stored without the label. No board reads these series yet.
 reads `~/construct-server/docker-compose.yml` and `docker-compose.dev.yml` (the dev variants exist
 there as `*-dev` services). A service is a target when its image's repo is in
 `server/src/practices/repos.json` (first-party, the same list as the practices board) and it is not
-a one-shot (`restart: "no"`). The URL is `http://<service>:<port>/healthz`. A
+a one-shot (`restart: "no"`). The URL is `http://<service>:<port>/healthz`, unless the service
+carries a `construct.unprobed` label (below). A
 `construct.healthz-port` label (mapping form, a literal port, SATL-128) names that port: such a service is
 probed without a live check (basis `port from construct.healthz-port label, not verified at derivation`),
 and the label wins over any other port. Without it the port is the one the service's own compose
 healthcheck dials for exactly `/healthz` (a URL or the bash `/dev/tcp` form). A first-party service with an HTTP port but neither is checked live at derivation: one bounded, read-only `GET /healthz` on its host-published loopback port, judged by the probe's own contract check; it is probed when it answers the contract. A service sharing no compose network with the `satlink` block is `url: null` with basis `shares no Docker network with satlink`, whatever its healthcheck says (SATL-115): a URL Satlink cannot dial would read `unreachable` forever. With no `satlink` block on a network, derivation fails. Everything else is `url: null` (registered, `unprobed`). Each target records `basis`, why it is probed or not (no HTTP port in compose, no published port to verify, did not answer the contract, unreachable at derivation). Unreachable at derivation means unprobed, so re-derive when a service gains the contract or was down. `hostPort` is the
 host-published port for that container port (null if none) and is read only by `evidence.ts`.
 Review the diff when regenerating: a service that adds a `/healthz` healthcheck moves to probed.
+
+**`construct.unprobed` (SATL-135).** A service's owner states why it is not probed with this compose
+label, the same one construct-server's healthcheck-coverage script reads. A labelled target is
+`url: null` with the reason, trimmed, as its `basis`. The label wins over every port source,
+including the `construct.healthz-port` label, the self row and the wiki row, and over the network
+check; no live check runs. It is stored as `unprobed` like any `url: null` target, never healthy.
+A blank reason is no label. The reason is read from a quoted one-line value with no `$`, in mapping
+form (`construct.unprobed: "<reason>"`) or list form (`- "construct.unprobed=<reason>"`); the
+label on a target in any other form stops derivation, naming the service. It makes no service a
+target: third-party images and one-shots stay out whatever they are labelled.
 
 **The self row.** Satlink's own compose block has no healthcheck (the image's `HEALTHCHECK` checks the
 body, and an override would not) and no published port, so the generic rules cannot probe it. One named
