@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1](https://github.com/Einlanzerous/satlink/compare/v0.12.0...v0.12.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **web:** put the services legend behind an info tooltip and widen squeezed notes (SATL-151) ([#86](https://github.com/Einlanzerous/satlink/issues/86)) ([36e65c1](https://github.com/Einlanzerous/satlink/commit/36e65c18bce6d8e5695205a4c8443885357e51c8))
+
 ## [0.12.0](https://github.com/Einlanzerous/satlink/compare/v0.11.2...v0.12.0) (2026-11-29)
 
 
