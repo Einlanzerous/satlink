@@ -5,6 +5,7 @@ import { formatDuration, scaleLatency } from "../lib/format";
 import { describeReading } from "../lib/reading";
 import Card from "./Card.vue";
 import DayCells from "./DayCells.vue";
+import InfoTip from "./InfoTip.vue";
 import ReadingView from "./ReadingView.vue";
 import ServiceStatus from "./ServiceStatus.vue";
 
@@ -84,10 +85,14 @@ function devNeedsName({ devChip }: ServiceRow): boolean {
   <Card class="services">
     <header class="head">
       <h2>{{ title }}</h2>
-      <p class="legend">
-        Bars: last 24 h, one cell per hour. Shorter: a failed probe (shortest: unhealthy). Dashed:
-        an hour with no probe, never a good one. Blue chip: dev is ahead.
-      </p>
+      <InfoTip label="Services legend">
+        <ul class="legend">
+          <li>Bars: last 24 h, one cell per hour.</li>
+          <li>Shorter: a failed probe (shortest: unhealthy).</li>
+          <li>Dashed: an hour with no probe, never a good one.</li>
+          <li>Blue chip: dev is ahead.</li>
+        </ul>
+      </InfoTip>
     </header>
     <p v-if="lines.length === 0" class="empty">No services are registered yet.</p>
     <div v-else class="wrap" :class="{ detailed }">
@@ -222,19 +227,18 @@ function devNeedsName({ devChip }: ServiceRow): boolean {
 .services {
   flex: 999 1 640px;
   padding-inline: 0;
-  overflow: hidden;
 }
 
 .services > :not(.wrap) {
   margin-inline: 18px;
 }
 
+/* The legend note is placed against the header, so it is as wide as the card allows. */
 .head {
+  position: relative;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px 16px;
+  gap: 6px;
 }
 
 h2 {
@@ -243,7 +247,6 @@ h2 {
   font-weight: 650;
 }
 
-.legend,
 .footnote,
 .empty,
 .narrow-note {
@@ -253,7 +256,12 @@ h2 {
 }
 
 .legend {
-  flex: 0 1 52ch;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .empty {

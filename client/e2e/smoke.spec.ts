@@ -118,3 +118,99 @@ for (const [path, width, columns] of [
     expect(overflow).toBe(0);
   });
 }
+
+// Placement, hover, focus and touch are the browser's: happy-dom does no layout and no focus order.
+for (const path of ["/", "/services"]) {
+  for (const width of [390, 1280, 1440]) {
+    test(`the services legend opens inside the window on ${path} at ${width} px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(path);
+      const button = page.getByRole("button", { name: "Services legend" });
+      const note = page.getByRole("tooltip");
+      await expect(note).toBeHidden();
+      await button.hover();
+      await expect(note).toBeVisible();
+      const box = (await note.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height).toBeLessThanOrEqual(900);
+      expect(box.width).toBeGreaterThanOrEqual(240);
+      // Nothing is on top of it or clipping it.
+      for (const [x, y] of [
+        [box.x + 4, box.y + 4],
+        [box.x + box.width - 4, box.y + box.height - 4],
+      ] as const) {
+        const own = await page.evaluate(
+          ([px, py]) => !!document.elementFromPoint(px!, py!)?.closest('[role="tooltip"]'),
+          [x, y],
+        );
+        expect(own).toBe(true);
+      }
+      // The pointer can travel from the button into the note.
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 20 });
+      await expect(note).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(note).toBeHidden();
+    });
+  }
+}
+
+test("the services legend works from the keyboard", async ({ page }) => {
+  await page.goto("/");
+  const button = page.getByRole("button", { name: "Services legend" });
+  const note = page.getByRole("tooltip");
+  await expect(button).toHaveAccessibleDescription(/Dashed: an hour with no probe/);
+  await button.waitFor();
+  // Reached by Tab, so the focus ring is the keyboard's.
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press("Tab");
+    if (await button.evaluate((b) => b === document.activeElement)) break;
+  }
+  await expect(button).toBeFocused();
+  await expect(note).toBeVisible();
+  expect(await button.evaluate((b) => getComputedStyle(b).outlineStyle)).toBe("solid");
+  await page.keyboard.press("Escape");
+  await expect(note).toBeHidden();
+  await page.keyboard.press("Enter");
+  await expect(note).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(note).toBeHidden();
+});
+
+test("the services legend flips above the button at the bottom of the window", async ({ page }) => {
+  await page.goto("/");
+  const button = page.getByRole("button", { name: "Services legend" });
+  // Cut the window off just under the button.
+  const at = (await button.boundingBox())!;
+  await page.setViewportSize({ width: 1280, height: Math.ceil(at.y + at.height) + 10 });
+  await button.hover();
+  const note = (await page.getByRole("tooltip").boundingBox())!;
+  const trigger = (await button.boundingBox())!;
+  expect(note.y).toBeGreaterThanOrEqual(0);
+  expect(note.y + note.height).toBeLessThanOrEqual(trigger.y);
+  await page.mouse.move(note.x + 20, note.y + note.height / 2, { steps: 20 });
+  await expect(page.getByRole("tooltip")).toBeVisible();
+});
+
+test.describe("the services legend by touch", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("opens on a tap and closes on a second tap or a tap elsewhere", async ({ page }) => {
+    await page.goto("/");
+    const button = page.getByRole("button", { name: "Services legend" });
+    const note = page.getByRole("tooltip");
+    await button.tap();
+    await expect(note).toBeVisible();
+    await note.tap();
+    await expect(note).toBeVisible();
+    await button.tap();
+    await expect(note).toBeHidden();
+    await button.tap();
+    await expect(note).toBeVisible();
+    await page.getByRole("heading", { level: 1 }).tap();
+    await expect(note).toBeHidden();
+  });
+});

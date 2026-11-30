@@ -101,12 +101,16 @@ defineProps<{ kpis: OverviewKpis }>();
   gap: 8px 28px;
 }
 
+/* The note takes the tile's width and the line sits under it: side by side, both are squeezed. */
 .trend {
   flex-basis: 100%;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
   gap: 8px;
   color: var(--accent);
+}
+
+.spark {
+  align-self: flex-end;
 }
 </style>
