@@ -122,9 +122,6 @@ const Env = z
             .refine((a) => new Set(a).size === a.length, "must not repeat a mount"),
         ),
     ),
-    HOST_ROCM_SMI_BIN: blankAsDefault(z.string().default("rocm-smi")),
-    // Optional, no default: unset leaves rocm-smi as the only GPU source.
-    HOST_APERTURE_URL: blankAsUnset(z.httpUrl()),
     HOST_BACKUP_STATE_PATH: blankAsDefault(
       z.string().default("/var/lib/construct-backup/state.json"),
     ),

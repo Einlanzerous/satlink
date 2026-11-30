@@ -1,10 +1,7 @@
 Shapes recorded on the estate host on 2026-11-10; every number, name and timestamp is
 synthetic (health values stay out of the repo).
 
-rocm-smi-vram.json  `rocm-smi --showmeminfo vram --json`: one `cardN` key, decimal-string bytes.
 meminfo.txt         /proc/meminfo: same field names, kB units and unit-less lines; values replaced.
 backup-state.json   /var/lib/construct-backup/state.json as written by construct-server
                     scripts/backup-nightly.sh (keys as recorded; destination name invented).
                     The real file has one destination.
-aperture-resources.json  Hand-written from aperture backend/internal/system (resources.go, gpu.go)
-                    struct tags; Aperture was not queried.
