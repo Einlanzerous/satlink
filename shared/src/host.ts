@@ -10,6 +10,12 @@ export const HOST_METRIC = {
   memTotalBytes: "mem_total_bytes",
   gpuMemUsedBytes: "gpu_mem_used_bytes",
   gpuMemTotalBytes: "gpu_mem_total_bytes",
+  /** Stored, not shown (SATL-63). Each is absent when its sensor is unreadable. */
+  gpuTempEdgeC: "gpu_temp_edge_c",
+  gpuTempJunctionC: "gpu_temp_junction_c",
+  gpuTempMemC: "gpu_temp_mem_c",
+  gpuPowerW: "gpu_power_w",
+  gpuBusyPercent: "gpu_busy_percent",
   /** Epoch seconds of a destination's last successful backup. Absent until one succeeded. */
   backupLastSuccessEpochS: "backup_last_success_epoch_s",
   /** One of BACKUP_RESULT. */

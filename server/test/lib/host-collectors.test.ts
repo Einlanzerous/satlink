@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { BACKUP_RESULT, HOST_METRIC } from "@satlink/shared";
 import {
   createBackupCollector,
@@ -10,12 +11,13 @@ import {
 import { createDiskCollector, parseFsStats } from "../../src/collector/collectors/host/disk";
 import {
   createGpuCollector,
-  parseApertureResources,
-  parseRocmSmi,
+  GPU_SYSFS_ROOT,
+  type GpuDeps,
 } from "../../src/collector/collectors/host/gpu";
 import { createHostCollectors } from "../../src/collector/collectors/host/index";
 import { createMemoryCollector, parseMeminfo } from "../../src/collector/collectors/host/memory";
 import { buildCollectors } from "../../src/collector/registry";
+import type { Collector } from "../../src/collector/types";
 import { parseEnv } from "../../src/env";
 import { ACCESS_ENV } from "../access-fixture";
 
@@ -118,86 +120,6 @@ describe("memory", () => {
   });
 });
 
-describe("gpu", () => {
-  const base = { rocmSmiBin: "rocm-smi", apertureUrl: undefined, now };
-  test("rocm-smi fixture parses to per-card bytes", () => {
-    expect(parseRocmSmi(fx("rocm-smi-vram.json"))).toEqual({
-      readings: [{ subject: "host:gpu", used: 4294967296, total: 17163091968 }],
-    });
-  });
-  test("rocm-smi garbage is unreadable", () => {
-    for (const s of [
-      "",
-      "not json",
-      "[]",
-      "{}",
-      '{"card0":{"VRAM Total Memory (B)":"0","VRAM Total Used Memory (B)":"0"}}',
-      '{"card0":{"VRAM Total Memory (B)":"x","VRAM Total Used Memory (B)":"1"}}',
-    ])
-      expect(parseRocmSmi(s)).toHaveProperty("unreadable");
-  });
-  test("aperture fixture parses; unavailable or null gpu does not", () => {
-    expect(parseApertureResources(JSON.parse(fx("aperture-resources.json")))).toEqual({
-      readings: [{ subject: "host:gpu", used: 4294967296, total: 17163091968 }],
-    });
-    expect(parseApertureResources({ gpu: null })).toHaveProperty("unreadable");
-    expect(
-      parseApertureResources({ gpu: { available: false, vramUsed: 0, vramTotal: 0 } }),
-    ).toHaveProperty("unreadable");
-    expect(parseApertureResources(null)).toHaveProperty("unreadable");
-  });
-  test("rocm-smi wins and Aperture is not called", async () => {
-    let called = false;
-    const r = await createGpuCollector({
-      ...base,
-      apertureUrl: "http://aperture",
-      runRocmSmi: async () => fx("rocm-smi-vram.json"),
-      fetchJson: async () => {
-        called = true;
-        return {};
-      },
-    }).collect(ctx);
-    expect(called).toBe(false);
-    expect(r).toMatchObject({
-      samples: [{ subject: "host:gpu", metric: HOST_METRIC.gpuMemUsedBytes }, {}],
-    });
-  });
-  test("missing rocm-smi falls back to Aperture with a GET of the resources path", async () => {
-    let url = "";
-    const r = await createGpuCollector({
-      ...base,
-      apertureUrl: "http://aperture:8888/",
-      runRocmSmi: async () => {
-        throw errno("ENOENT");
-      },
-      fetchJson: async (u) => {
-        url = u;
-        return JSON.parse(fx("aperture-resources.json"));
-      },
-    }).collect(ctx);
-    expect(url).toBe("http://aperture:8888/api/system/resources");
-    expect(r).toMatchObject({ samples: [{ subject: "host:gpu" }, { subject: "host:gpu" }] });
-  });
-  test("neither source: unavailable naming both, nothing written", async () => {
-    const enoent = async () => {
-      throw errno("ENOENT");
-    };
-    const unconfigured = await createGpuCollector({ ...base, runRocmSmi: enoent }).collect(ctx);
-    expect(unconfigured).toEqual({
-      unavailable: "rocm-smi: not installed; aperture fallback not configured",
-    });
-    const down = await createGpuCollector({
-      ...base,
-      apertureUrl: "http://aperture",
-      runRocmSmi: enoent,
-      fetchJson: async () => {
-        throw new Error("HTTP 503");
-      },
-    }).collect(ctx);
-    expect(down).toEqual({ unavailable: "rocm-smi: not installed; aperture: HTTP 503" });
-  });
-});
-
 describe("backup", () => {
   test("fixture: a succeeded destination is ok with an epoch", () => {
     expect(parseBackupState(fx("backup-state.json"))).toEqual({
@@ -296,7 +218,7 @@ describe("registration", () => {
       ["host-gpu", 60_000],
       ["host-backup", 300_000],
     ]);
-    expect(cs.every((c) => c.timeoutMs <= 10_000)).toBe(true);
+    expect(cs.every((c) => c.timeoutMs <= 5_000)).toBe(true);
     const registered = buildCollectors({ env, db: {} as never }).map((c) => c.name);
     for (const c of cs) expect(registered).toContain(c.name);
   });
@@ -321,28 +243,242 @@ describe("registration", () => {
   });
 });
 
-describe("gpu series identity and hung child", () => {
-  const card = (t: string) => `{"VRAM Total Memory (B)":"${t}","VRAM Total Used Memory (B)":"1"}`;
-  test("rocm-smi and Aperture write the same subject for the first card; later cards are suffixed", () => {
-    const rocm = parseRocmSmi(`{"card0":${card("100")},"card1":${card("50")}}`);
-    expect(rocm).toMatchObject({
-      readings: [{ subject: "host:gpu" }, { subject: "host:gpu:card1" }],
-    });
-    const aperture = parseApertureResources(JSON.parse(fx("aperture-resources.json")));
-    expect((aperture as { readings: { subject: string }[] }).readings[0]!.subject).toBe("host:gpu");
+describe("gpu", () => {
+  const VRAM = { total: "34208743424", used: "1587302400" };
+  const SENSORS: Record<string, string> = {
+    gpu_busy_percent: "3",
+    // Index order differs from the real card's, so a reader going by index would mislabel.
+    "hwmon/hwmon7/temp1_label": "mem",
+    "hwmon/hwmon7/temp1_input": "30000",
+    "hwmon/hwmon7/temp2_label": "edge",
+    "hwmon/hwmon7/temp2_input": "29000",
+    "hwmon/hwmon7/temp3_label": "junction",
+    "hwmon/hwmon7/temp3_input": "0",
+    "hwmon/hwmon7/power1_average": "13000000",
+  };
+  let root: string;
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "drm-"));
   });
-  test("an aborted rocm-smi that ignores SIGTERM is killed, not left running", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "rocm-"));
-    const bin = join(dir, "rocm-smi");
-    writeFileSync(bin, "#!/bin/sh\ntrap '' TERM\nwhile :; do :; done\n", { mode: 0o755 });
-    const ac = new AbortController();
-    setTimeout(() => ac.abort(), 200);
-    const started = Date.now();
-    const r = await createGpuCollector({ rocmSmiBin: bin, apertureUrl: undefined, now }).collect({
-      signal: ac.signal,
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  /** A card as sysfs shows it: `cardN` is a symlink and every file ends in a newline. */
+  function card(name: string, pci: string | null, files: Record<string, string>) {
+    const device = join(root, "devices", name, "device");
+    const uevent = pci === null ? "DRIVER=amdgpu" : `DRIVER=amdgpu\nPCI_SLOT_NAME=${pci}`;
+    for (const [file, value] of Object.entries({ uevent, ...files })) {
+      mkdirSync(dirname(join(device, file)), { recursive: true });
+      writeFileSync(join(device, file), `${value}\n`);
+    }
+    symlinkSync(join(root, "devices", name), join(root, name));
+  }
+  const vram = (total = VRAM.total, used = VRAM.used) => ({
+    mem_info_vram_total: total,
+    mem_info_vram_used: used,
+  });
+  const gpu = (deps: GpuDeps = {}) => createGpuCollector({ root, now, ...deps });
+  const real = (path: string) => readFile(path, "utf8");
+  /** Reads the fake tree, except that paths ending in `suffix` do what `instead` does. */
+  const except = (suffix: string, instead: () => Promise<string>) => (path: string) =>
+    path.endsWith(suffix) ? instead() : real(path);
+  const denied = async () => {
+    throw errno("EACCES");
+  };
+  const samplesOf = async (c: Collector) => {
+    const r = await c.collect(ctx);
+    if (!("samples" in r)) throw new Error(r.unavailable);
+    return r.samples;
+  };
+  const byMetric = async (c: Collector) =>
+    Object.fromEntries((await samplesOf(c)).map((s) => [s.metric, s.value]));
+  const vramPair = (subject = "host:gpu", total = VRAM.total, used = VRAM.used) => [
+    { subject, metric: HOST_METRIC.gpuMemUsedBytes, ts: NOW, value: Number(used) },
+    { subject, metric: HOST_METRIC.gpuMemTotalBytes, ts: NOW, value: Number(total) },
+  ];
+
+  test("the default root is the kernel's", () => {
+    expect(GPU_SYSFS_ROOT).toBe("/sys/class/drm");
+  });
+
+  test("two samples from the one card with VRAM; connectors and render nodes are not cards", async () => {
+    card("card0", "0000:00:02.0", {});
+    card("card1", "0000:03:00.0", vram());
+    // Both carry figures that would be read, or fail the run, if they matched.
+    card("card1-DP-3", "0000:09:00.0", vram("1", "1"));
+    card("renderD128", null, vram("x", "x"));
+    expect(await gpu().collect(ctx)).toEqual({ samples: vramPair() });
+  });
+
+  test("subjects follow PCI address order, not the sysfs card number", async () => {
+    card("card0", "0000:0a:00.0", vram("200", "20"));
+    card("card1", "0000:03:00.0", vram("100", "10"));
+    expect(await gpu().collect(ctx)).toEqual({
+      samples: [...vramPair("host:gpu", "100", "10"), ...vramPair("host:gpu:card1", "200", "20")],
     });
-    rmSync(dir, { recursive: true });
-    expect(r).toHaveProperty("unavailable");
-    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
+  test("used 0 with a positive total is a measurement and is stored", async () => {
+    card("card0", "0000:03:00.0", vram("100", "0"));
+    expect(await gpu().collect(ctx)).toEqual({ samples: vramPair("host:gpu", "100", "0") });
+  });
+
+  const unavailable = async (reason: RegExp, deps: GpuDeps = {}) => {
+    const r = await gpu(deps).collect(ctx);
+    expect(r).not.toHaveProperty("samples");
+    expect((r as { unavailable: string }).unavailable).toMatch(reason);
+  };
+  test("a missing root is unavailable", async () => {
+    await unavailable(/^cannot list .*: ENOENT$/, { root: join(root, "absent") });
+  });
+  test("no card with a VRAM total is unavailable", async () => {
+    card("card0", "0000:00:02.0", {});
+    await unavailable(/^no card under .* reports VRAM$/);
+  });
+  test.each<[string, Record<string, string>, RegExp]>([
+    ["used file missing", { mem_info_vram_total: "100" }, /0000:03:00\.0: ENOENT$/],
+    ["a non-digit total", vram("12a", "1"), /0000:03:00\.0 is not a byte count/],
+    ["a non-digit used", vram("100", "-1"), /is not a byte count/],
+    ["an empty used", vram("100", ""), /is not a byte count/],
+    ["two trailing newlines", vram("100", "1\n"), /is not a byte count/],
+    ["total 0", vram("0", "0"), /total of 0000:03:00\.0 is 0/],
+    ["used above total", vram("100", "101"), /exceeds its total/],
+  ])("%s is unavailable", async (_name, files, reason) => {
+    card("card0", "0000:03:00.0", files);
+    await unavailable(reason);
+  });
+  test.each(["EACCES", "EPERM", "EINVAL"])(
+    "%s reading the total is unavailable, not a skipped card",
+    async (code) => {
+      card("card0", "0000:03:00.0", vram());
+      await unavailable(new RegExp(`mem_info_vram_total: ${code}$`), {
+        readFile: except("mem_info_vram_total", async () => {
+          throw errno(code);
+        }),
+      });
+    },
+  );
+  test("EACCES reading used is unavailable", async () => {
+    card("card0", "0000:03:00.0", vram());
+    await unavailable(/^cannot read VRAM of 0000:03:00\.0: EACCES$/, {
+      readFile: except("mem_info_vram_used", denied),
+    });
+  });
+  test("no PCI address, or an unreadable uevent, is unavailable", async () => {
+    card("card0", null, vram());
+    await unavailable(/names no PCI address/);
+    await unavailable(/uevent: EACCES$/, { readFile: except("uevent", denied) });
+  });
+  test("one good card beside one bad card writes nothing", async () => {
+    card("card0", "0000:03:00.0", vram());
+    card("card1", "0000:0a:00.0", vram("100", "x"));
+    await unavailable(/0000:0a:00\.0/);
+  });
+
+  test("a blocked VRAM read is not joined by another; once it settles the next call reads", async () => {
+    card("card0", "0000:03:00.0", vram());
+    const blocked = Promise.withResolvers<string>();
+    const started = Promise.withResolvers<void>();
+    let totalReads = 0;
+    const c = gpu({
+      readFile: except("mem_info_vram_total", () => {
+        if (++totalReads > 1) return Promise.resolve(`${VRAM.total}\n`);
+        started.resolve();
+        return blocked.promise;
+      }),
+    });
+    const first = c.collect(ctx);
+    await started.promise;
+    expect(await c.collect(ctx)).toEqual({ unavailable: "previous GPU read still pending" });
+    expect(await c.collect(ctx)).toEqual({ unavailable: "previous GPU read still pending" });
+    expect(totalReads).toBe(1);
+    blocked.resolve(`${VRAM.total}\n`);
+    expect(await first).toHaveProperty("samples");
+    expect(await c.collect(ctx)).toEqual({ samples: vramPair() });
+    expect(totalReads).toBe(2);
+  });
+
+  const ALL = {
+    [HOST_METRIC.gpuMemUsedBytes]: Number(VRAM.used),
+    [HOST_METRIC.gpuMemTotalBytes]: Number(VRAM.total),
+    [HOST_METRIC.gpuBusyPercent]: 3,
+    [HOST_METRIC.gpuTempEdgeC]: 29,
+    [HOST_METRIC.gpuTempJunctionC]: 0,
+    [HOST_METRIC.gpuTempMemC]: 30,
+    [HOST_METRIC.gpuPowerW]: 13,
+  };
+  const withSensors = (over: Record<string, string> = {}) =>
+    card("card0", "0000:03:00.0", { ...vram(), ...SENSORS, ...over });
+
+  test("sensors are converted to their units, temperatures by label, a read 0 included", async () => {
+    withSensors();
+    const samples = await samplesOf(gpu());
+    expect(samples).toHaveLength(7);
+    expect(samples.every((s) => s.subject === "host:gpu" && s.ts === NOW)).toBe(true);
+    expect(await byMetric(gpu())).toEqual(ALL);
+  });
+
+  const sensorFiles: [string, string][] = [
+    ["gpu_busy_percent", HOST_METRIC.gpuBusyPercent],
+    ["temp1_input", HOST_METRIC.gpuTempMemC],
+    ["temp2_input", HOST_METRIC.gpuTempEdgeC],
+    ["temp3_input", HOST_METRIC.gpuTempJunctionC],
+    ["temp2_label", HOST_METRIC.gpuTempEdgeC],
+    ["power1_average", HOST_METRIC.gpuPowerW],
+  ];
+  const without = (metric: string) =>
+    Object.fromEntries(Object.entries(ALL).filter(([m]) => m !== metric));
+  test.each(sensorFiles)("%s missing or unreadable drops only %s", async (file, metric) => {
+    withSensors();
+    for (const code of ["ENOENT", "EACCES"]) {
+      const readFile = except(file, async () => {
+        throw errno(code);
+      });
+      expect(await byMetric(gpu({ readFile }))).toEqual(without(metric));
+    }
+  });
+  test.each(sensorFiles)("%s holding garbage drops only %s", async (file, metric) => {
+    withSensors();
+    // The last would pass a digit check and get the whole batch, VRAM included, refused by the store.
+    for (const bad of ["", "n/a", "1.5", "9".repeat(30)]) {
+      const readFile = except(file, async () => `${bad}\n`);
+      expect(await byMetric(gpu({ readFile }))).toEqual(without(metric));
+    }
+  });
+  test("utilisation above 100 and negative power are dropped; a negative temperature is kept", async () => {
+    withSensors({
+      gpu_busy_percent: "101",
+      "hwmon/hwmon7/power1_average": "-1",
+      "hwmon/hwmon7/temp2_input": "-5000",
+    });
+    const got = await byMetric(gpu());
+    expect(got).not.toHaveProperty(HOST_METRIC.gpuBusyPercent);
+    expect(got).not.toHaveProperty(HOST_METRIC.gpuPowerW);
+    expect(got[HOST_METRIC.gpuTempEdgeC]).toBe(-5);
+  });
+
+  test("a sensor read that never settles still yields VRAM, on that call and the next", async () => {
+    withSensors();
+    const blocked = Promise.withResolvers<string>();
+    let powerReads = 0;
+    const c = gpu({
+      sensorTimeoutMs: 20,
+      readFile: except("power1_average", () => {
+        powerReads += 1;
+        return blocked.promise;
+      }),
+    });
+    const first = await samplesOf(c);
+    // What was read before the blocked file is kept.
+    expect(first.map((s) => s.metric).sort()).toEqual(
+      Object.keys(without(HOST_METRIC.gpuPowerW)).sort(),
+    );
+    expect(await c.collect(ctx)).toEqual({ samples: vramPair() });
+    expect(powerReads).toBe(1);
+    blocked.resolve("13000000\n");
+    await Bun.sleep(0);
+    // A late value is not added to a batch already returned.
+    expect(first).toHaveLength(6);
+    expect(await byMetric(c)).toEqual(ALL);
+    expect(powerReads).toBe(2);
   });
 });

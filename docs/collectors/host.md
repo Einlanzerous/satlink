@@ -2,18 +2,18 @@
 
 `server/src/collector/collectors/host/`, registered by one line in `collector/registry.ts`.
 Four independent collectors, because a collector returns one `samples` or one `unavailable`:
-a box without `rocm-smi` in the container must not hide disk and memory, and backup polls
+a box with no GPU must not hide disk and memory, and backup polls
 every 5 minutes against 60 seconds for the rest. Metric names and backup result codes are in
 `shared/src/host.ts`. Every unreadable source is `unavailable` with a reason and writes nothing.
 
-| collector           | subject                              | metrics                                        | every |
-| ------------------- | ------------------------------------ | ---------------------------------------------- | ----- |
-| `host-disk:<mount>` | `host:<mount>`                       | `disk_used_bytes`, `disk_total_bytes`          | 60 s  |
-| `host-memory`       | `host:memory`                        | `mem_used_bytes`, `mem_total_bytes`            | 60 s  |
-| `host-gpu`          | `host:gpu` (card0), `host:gpu:cardN` | `gpu_mem_used_bytes`, `gpu_mem_total_bytes`    | 60 s  |
-| `host-backup`       | `backup:<destination>`               | `backup_result`, `backup_last_success_epoch_s` | 5 min |
+| collector           | subject                      | metrics                                              | every |
+| ------------------- | ---------------------------- | ---------------------------------------------------- | ----- |
+| `host-disk:<mount>` | `host:<mount>`               | `disk_used_bytes`, `disk_total_bytes`                | 60 s  |
+| `host-memory`       | `host:memory`                | `mem_used_bytes`, `mem_total_bytes`                  | 60 s  |
+| `host-gpu`          | `host:gpu`, `host:gpu:cardN` | `gpu_mem_used_bytes`, `gpu_mem_total_bytes`, sensors | 60 s  |
+| `host-backup`       | `backup:<destination>`       | `backup_result`, `backup_last_success_epoch_s`       | 5 min |
 
-Timeouts are 5 s (10 s for the GPU, which may try two sources of 4 s each).
+Timeouts are 5 s.
 
 ## Disk
 
@@ -23,8 +23,8 @@ Env: `HOST_DISK_MOUNTS`, comma-separated absolute paths, default `/mnt/ssd_stora
 **Deployment must bind those paths into the container.** A path that is not a bind mount
 statfs-es the container's overlay: a real number about the wrong disk, which nothing here can
 detect. A path that does not exist is `unavailable`. `statfs` on a stale NFS mount blocks in the
-kernel and cannot be killed: the collector timeout bounds the run (it is recorded `error` and the
-slot stays held), an accepted limit.
+kernel and cannot be killed: the collector timeout bounds the run (it is recorded `error`) and frees
+the slot, so each later run starts another call that can block too, an accepted limit.
 
 **Device id (SATL-62).** A third sample, `disk_device_id` (`stat(mount).dev`), lets the Overview count two
 configured paths on one filesystem once. It is left out (never written as 0) when the `stat` fails or reports 0,
@@ -46,16 +46,49 @@ Per-container memory is NOT in this PR, although the ticket's What line lists it
 
 ## GPU
 
-1. `rocm-smi --showmeminfo vram --json` (`HOST_ROCM_SMI_BIN`, default `rocm-smi`), one subject
-   per `cardN`; `card0` is subject `host:gpu`, others `host:gpu:cardN`. rocm-smi is authoritative for VRAM (construct-server `docs/comfyui.md`).
-2. Else Aperture's `GET <HOST_APERTURE_URL>/api/system/resources`, field `gpu.vramUsed` and
-   `gpu.vramTotal`, subject `host:gpu` (Aperture shells out to rocm-smi, so this is the same card and the same series
-   as `card0`; a fallback does not start a second series). A small iGPU that rocm-smi lists would
-   appear as its own card with its own tiny VRAM total. Unset URL: no fallback.
-   GET only, 4 s timeout, redirects refused.
+The amdgpu driver's sysfs files under `/sys/class/drm`, which the container already sees through
+Docker's read-only `/sys`: no tool in the image, device, mount, privilege or env var. A runtime that
+masks the PCI device tree makes the tile `unavailable`. Only AMD cards that publish these files are read.
 
-Both failing is `unavailable`, and the reason names each source. The container image has no
-rocm-smi, so in the container the Aperture fallback is the normal path; set `HOST_APERTURE_URL`.
+Every `cardN` entry is looked at (not connectors or render nodes).
+`device/mem_info_vram_total` and `device/mem_info_vram_used` are decimal bytes with a trailing
+newline. A card whose read of the total fails with `ENOENT`, and only that, has no VRAM figure (an
+integrated GPU) and is skipped.
+
+**Subjects.** Cards are ordered by PCI address (`PCI_SLOT_NAME` in `device/uevent`), because the
+`cardN` number can change across a reboot. The first is `host:gpu` (`card0` on the board), the one
+at index n above it is `host:gpu:card{n}`.
+
+**Unavailable**, with no samples and a reason naming the path or PCI address and the error: the root
+cannot be listed; no card exposes a VRAM total; on any card with VRAM, a read fails (other than the
+skip above, so including a missing `used` file, `EACCES`, `EPERM` and `EINVAL`), a value is not all
+digits, the total is 0, used exceeds total, or there is no PCI address; or the previous VRAM read has
+not finished. A used figure of 0 with a positive total is a measurement and is stored.
+
+**Blocked reads.** A sysfs read can block in the kernel (a GPU reset) and cannot be cancelled. At the
+5 s timeout the run is recorded `error` and the slot is freed, so the collector remembers the
+unsettled read and reports `previous GPU read still pending` without starting another.
+
+**Sensors** are stored and not shown. They are read after VRAM, on the card's subject, under their own
+2 s bound with their own pending-read guard: while an earlier sensor read is unsettled they are skipped
+and VRAM is still written. Each is optional: a missing, unreadable or non-numeric file adds no sample,
+and the run carries no reason for it, so anything that draws one needs its own gap handling. A read 0
+is stored.
+
+| metric                | file under `device/`                     | stored as        |
+| --------------------- | ---------------------------------------- | ---------------- |
+| `gpu_busy_percent`    | `gpu_busy_percent`                       | %, 0 to 100 only |
+| `gpu_temp_edge_c`     | `hwmon/hwmon*/temp*_input`, label `edge` | m°C / 1000       |
+| `gpu_temp_junction_c` | the same, label `junction`               | m°C / 1000       |
+| `gpu_temp_mem_c`      | the same, label `mem`                    | m°C / 1000       |
+| `gpu_power_w`         | `hwmon/hwmon*/power1_average`            | µW / 1e6         |
+
+A card that publishes only `power1_input` stores no power.
+
+**Limits.** One sample a minute misses short peaks. With two or more cards with VRAM, a card whose
+total file disappears is skipped: its last sample stays on the board, flagged stale, for up to the
+24 h read window, and another card can move into `host:gpu`. A card added at a lower PCI address
+moves it too.
 
 ## Backup
 
