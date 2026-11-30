@@ -1,7 +1,8 @@
 // Regenerates targets.json: `bun server/src/collector/collectors/probe-docker/derive-targets.ts`.
 // Reads ~/construct-server/docker-compose.yml and docker-compose.dev.yml; the repo names come
-// from the practices board's repos.json. A construct.healthz-port label or compose's own
-// /healthz healthcheck settles it; any other first-party service with a host port is checked live:
+// from the practices board's repos.json. A construct.unprobed label leaves a service unprobed with
+// its reason. Failing that, a construct.healthz-port label or compose's own /healthz healthcheck
+// settles it; any other first-party service with a host port is checked live:
 // one bounded, read-only GET /healthz on its host-published loopback port, judged by the
 // probe's own contract check. Review the diff: a service that gains the contract moves to
 // probed, and one that is down while you derive stays unprobed until you derive again.

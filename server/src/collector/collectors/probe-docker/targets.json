@@ -3,13 +3,13 @@
     "name": "aperture-backend",
     "url": null,
     "hostPort": null,
-    "basis": "shares no Docker network with satlink"
+    "basis": "Aperture is to be retired (SERV-383), so it gets no healthcheck"
   },
   {
     "name": "aperture-frontend",
     "url": null,
     "hostPort": null,
-    "basis": "shares no Docker network with satlink"
+    "basis": "Aperture is to be retired (SERV-383), so it gets no healthcheck"
   },
   {
     "name": "plimsoll",

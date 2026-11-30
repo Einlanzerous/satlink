@@ -598,6 +598,152 @@ services:
       });
     });
   });
+  describe("construct.unprobed label (SATL-135)", () => {
+    const names = new Set(["satlink", "amber"]);
+    const REASON = "To be retired (SERV-383): it gets no healthcheck";
+    const compose = (extra: string, name = "x", image = "ghcr.io/einlanzerous/amber:1") =>
+      `services:\n  ${name}:\n    image: ${image}\n${extra}`;
+    const labels = (...lines: string[]) => `    labels:\n      # why\n${lines.join("\n")}\n`;
+    const LABEL = labels(`      construct.unprobed: "${REASON}"`);
+    // Every other source of a URL at once: a port label, a /healthz healthcheck, a host port.
+    const EVERY_PORT =
+      labels(`      construct.healthz-port: "4001"`, `      construct.unprobed: "${REASON}"`) +
+      '    ports:\n      - "9000:9000"\n    healthcheck:\n      test: ["CMD", "curl", "http://localhost:9000/healthz"]\n';
+    const unprobed = (name = "x") => ({ name, url: null, hostPort: null, basis: REASON });
+
+    test("the label wins over every port, whatever a live check said, and none is run", () => {
+      const [cand] = readCandidates(compose(EVERY_PORT), names);
+      expect(cand).toMatchObject({ port: 4001, hostPort: null, unprobedReason: REASON });
+      for (const verified of [null, "contract", "other", "unreachable"] as const) {
+        expect(toTarget(cand!, verified, ON_DEFAULT)).toEqual(unprobed());
+      }
+      const [published] = readCandidates(
+        compose(`${LABEL}    ports:\n      - "9000:9000"\n`),
+        names,
+      );
+      expect(published!.hostPort).toBe(9000);
+      expect(needsLiveCheck(published!)).toBe(false);
+      expect(toTarget(published!, "contract", ON_DEFAULT)).toEqual(unprobed());
+    });
+    test("the reason replaces the network, no-port, self and wiki bases", () => {
+      const cases = [
+        compose(`${LABEL}    ports:\n      - "9000:9000"\n    networks:\n      - walled\n`),
+        compose(LABEL),
+        compose(
+          `${LABEL}    environment:\n      - PORT=4018\n`,
+          "satlink",
+          "ghcr.io/einlanzerous/satlink:1",
+        ),
+        compose(LABEL, "wiki", "nginx:1.30-alpine"),
+      ];
+      for (const text of cases) {
+        const [cand] = readCandidates(text, names);
+        expect(toTarget(cand!, null, ON_DEFAULT), text).toEqual(unprobed(cand!.name));
+      }
+    });
+    test("the probe stores a labelled service as unprobed and requests nothing", async () => {
+      const [cand] = readCandidates(compose(EVERY_PORT), names);
+      const { name, url } = toTarget(cand!, "contract", ON_DEFAULT);
+      let requests = 0;
+      const result = await createProbeCollector(
+        { PROBE_TARGETS: JSON.stringify([{ name, url }]) },
+        {
+          fetch: async () => {
+            requests += 1;
+            return new Response(contract("ok"), { headers: { "content-type": JSON_CT } });
+          },
+        },
+      ).collect(ctx());
+      expect(requests).toBe(0);
+      expect(result).toEqual({
+        samples: [
+          {
+            subject: "x",
+            metric: PROBE_METRIC.state,
+            ts: expect.any(Date),
+            value: PROBE_STATE_CODES.unprobed,
+          },
+        ],
+      });
+    });
+    test("quoted values are read in mapping and list form, trimmed and unescaped", () => {
+      for (const [line, reason] of [
+        ['      construct.unprobed: "  no probe  " # why', "no probe"],
+        [`      "construct.unprobed": 'the image''s: no #shell'`, "the image's: no #shell"],
+        ['      construct.unprobed: "a \\"quoted\\" \\\\ word"', 'a "quoted" \\ word'],
+        ['      - "construct.unprobed=exits when done; k=v"', "exits when done; k=v"],
+        ["      - 'construct.unprobed=no probe' # why", "no probe"],
+      ] as const) {
+        const [b] = readBlocks(compose(labels(line)));
+        expect(b, line).toMatchObject({ unprobedReason: reason, unprobedUnreadable: false });
+      }
+    });
+    test("a blank reason is no label, as the coverage script judges it", () => {
+      for (const line of [
+        '      construct.unprobed: ""',
+        "      construct.unprobed: '   '",
+        '      - "construct.unprobed="',
+      ]) {
+        const [cand] = readCandidates(
+          compose(`${labels(line)}    ports:\n      - "9000:9000"\n`),
+          names,
+        );
+        expect(cand!.unprobedReason, line).toBeNull();
+        expect(needsLiveCheck(cand!), line).toBe(true);
+      }
+    });
+    test("a label in a form that is not read stops derivation, never a probed target", () => {
+      for (const extra of [
+        labels("      construct.unprobed: no probe"),
+        labels("      construct.unprobed: >-", "        no probe"),
+        labels('      construct.unprobed: "no probe', '        in the image"'),
+        labels('      construct.unprobed: "${WHY}"'),
+        labels('      construct.unprobed: "a\\nb"'),
+        labels("      construct.unprobed:"),
+        labels('        construct.unprobed: "no probe"'),
+        labels("      - construct.unprobed=no probe"),
+        labels("      - construct.unprobed"),
+        '    labels: { construct.unprobed: "no probe" }\n',
+        '    labels: ["construct.unprobed=no probe"]\n',
+      ]) {
+        expect(() => readCandidates(compose(extra), names), extra).toThrow(
+          "compose service x: construct.unprobed",
+        );
+      }
+    });
+    test("another key, a comment, or the same line outside labels is not the label", () => {
+      for (const extra of [
+        labels('      other.construct.unprobed: "no"'),
+        labels('      construct.unprobed-until: "no"'),
+        labels('      # construct.unprobed: "no"'),
+        labels('      construct.note: "see construct.unprobed"'),
+        '    environment:\n      construct.unprobed: "no"\n',
+      ]) {
+        const [cand] = readCandidates(compose(extra), names);
+        expect(cand!.unprobedReason, extra).toBeNull();
+      }
+    });
+    test("the label makes no third-party or one-shot service a target, readable or not", () => {
+      for (const text of [
+        compose(LABEL, "x", "cloudflare/cloudflared:latest"),
+        compose(labels("      construct.unprobed: bare"), "x", "postgres:17"),
+        compose(`    restart: "no"\n${LABEL}`),
+      ]) {
+        expect(readCandidates(text, names), text).toEqual([]);
+      }
+    });
+    test("the checked-in list records the reason for each labelled target", () => {
+      const reason = "Aperture is to be retired (SERV-383), so it gets no healthcheck";
+      for (const name of ["aperture-backend", "aperture-frontend"]) {
+        expect(targetsJson.find((t) => t.name === name)).toEqual({
+          name,
+          url: null,
+          hostPort: null,
+          basis: reason,
+        });
+      }
+    });
+  });
   describe("network reach (SATL-115)", () => {
     const names = new Set(["satlink", "amber"]);
     const service = (name: string, repo: string, networks: string) => `
