@@ -14,8 +14,6 @@ const props = defineProps<{
   name: string | null;
   prod: ServiceEnvBlock | null;
   comparison: Reading<Comparison> | null;
-  /** The readings are the last good ones after a failed refresh. */
-  outdated: boolean;
 }>();
 const env = defineModel<OverviewEnv>("env", { required: true });
 
@@ -35,7 +33,7 @@ const dot = computed(() => (props.prod === null ? null : statusDotTone(props.pro
         </template>
       </nav>
 
-      <div class="title" :class="{ outdated }">
+      <div class="title">
         <span v-if="dot !== null" class="dot" :data-tone="dot" aria-hidden="true"></span>
         <h1>{{ name ?? "Service" }}</h1>
         <template v-if="prod !== null">
@@ -69,7 +67,7 @@ const dot = computed(() => (props.prod === null ? null : statusDotTone(props.pro
         </template>
       </div>
 
-      <dl v-if="prod !== null" class="facts" :class="{ outdated }">
+      <dl v-if="prod !== null" class="facts">
         <div data-fact="uptime">
           <dt>Uptime</dt>
           <dd>
@@ -228,11 +226,5 @@ dd {
 .figure {
   font-family: var(--font-mono);
   color: var(--text);
-}
-
-.outdated {
-  outline: 2px dashed var(--chip-warn-fg);
-  outline-offset: 4px;
-  border-radius: var(--radius-chip);
 }
 </style>

@@ -45,6 +45,15 @@ Bun.serve({
       people = name;
       return new Response(people);
     }
+    // A cookie breaks the API for the one browser context that set it, never the whole mock, so
+    // browser tests can run side by side. `satlink-mock=down` answers 503; `signin` answers as the
+    // edge does for a lapsed session, with a redirect to another origin.
+    if (url.pathname.startsWith("/api/")) {
+      const mode = /(?:^|;\s*)satlink-mock=(\w+)/.exec(request.headers.get("cookie") ?? "")?.[1];
+      if (mode === "down") return Response.json({ error: "unavailable" }, { status: 503 });
+      if (mode === "signin") return Response.redirect(`http://localhost:${port}/__login`, 302);
+    }
+    if (url.pathname === "/__login") return new Response("synthetic sign-in page");
     if (url.pathname === "/api/version") return Response.json({ version: "1.4.2" });
     if (url.pathname === "/api/practices") return Response.json(syntheticPractices(scenario));
     const service = /^\/api\/services\/([^/]+)$/.exec(url.pathname);

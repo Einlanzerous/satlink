@@ -43,6 +43,14 @@ button {
   font-size: 13px;
 }
 
+/* A board's connection note stays in view however far the board is scrolled: above the pinned
+   matrix column and the tooltips, below the phone nav and its scrim. */
+.stale-note.pinned {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+}
+
 /* Future motion inherits this: nothing animates for a visitor who asked for less. */
 @media (prefers-reduced-motion: reduce) {
   *,

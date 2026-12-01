@@ -5,6 +5,7 @@ import { syntheticOverview } from "../dev/seed";
 import { createAppRouter } from "../src/router";
 import OverviewBoard from "../src/views/OverviewBoard.vue";
 import ServicesBoard from "../src/views/ServicesBoard.vue";
+import { toThreshold } from "./retries";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -86,7 +87,10 @@ describe("Services page", () => {
 
   test("a server error draws words and no list", async () => {
     fetchMock.mockImplementation(() => Promise.resolve(json(503, {})));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { w } = await board(ServicesBoard);
+    await toThreshold();
+    vi.useRealTimers();
     expect(w.get("[role='alert']").text()).toContain("The Satlink server reported an error.");
     expect(w.find("table").exists()).toBe(false);
     expect(w.find("input").exists()).toBe(false);

@@ -10,4 +10,9 @@ export const ERROR_TEXT: Record<Exclude<ApiError, "unauthorized">, string> = {
   not_found: "The Satlink server sent an answer this board cannot read.",
   config:
     "The API address is not allowed: calling a non-local host over plain http would expose the session. Use https or a local address (VITE_API_BASE).",
+  // "Appears": another redirect, such as a captive portal's, looks the same to the page.
+  signin: "Your sign-in appears to have ended. Reload the page to sign in again.",
 };
+
+/** Old data flagged before any failure has been counted: the one read so far proves nothing more. */
+export const UNCONFIRMED_TEXT = "The latest read did not succeed.";

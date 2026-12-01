@@ -5,6 +5,8 @@ import { OVERVIEW_ENVS, type OverviewEnv } from "@satlink/shared";
 import { getService, type ApiResult } from "../api/client";
 import Card from "../components/Card.vue";
 import AccessDenied from "../components/AccessDenied.vue";
+import ConnectionNote from "../components/ConnectionNote.vue";
+import ReloadButton from "../components/ReloadButton.vue";
 import DevNotice from "../components/DevNotice.vue";
 import ComparisonCard from "../components/service/ComparisonCard.vue";
 import DeliveryCard from "../components/service/DeliveryCard.vue";
@@ -15,7 +17,6 @@ import ServicePracticesCard from "../components/service/ServicePracticesCard.vue
 import TrafficCard from "../components/service/TrafficCard.vue";
 import { useBoardFeedback } from "../composables/useBoardFeedback";
 import { usePolled } from "../composables/usePolled";
-import { formatClock } from "../lib/format";
 
 // The name comes from the URL, so it is a request parameter and nothing else: checked against
 // the shape of a service name before it is sent (encoded by getService), and never written into
@@ -37,21 +38,25 @@ const env = computed<OverviewEnv>({
 // Only prod is read (see DevNotice), so the name alone decides when the data is dropped.
 const key = computed(() => name.value ?? "");
 const unknownName: ApiResult<never> = { ok: false, error: "not_found" };
-const { data, error, loading, updatedAt, refresh } = usePolled(
+const polled = usePolled(
   (signal) =>
     name.value === null ? Promise.resolve(unknownName) : getService(name.value, "prod", signal),
   key,
 );
-const { renderFailed, failure, recovered } = useBoardFeedback(data, error, key);
+const { data, error, notice, updatedAt, checkedAt, refresh } = polled;
+const { renderFailed, failure, recovered } = useBoardFeedback(polled, key);
+// The note stands over kept data, and alone for a lapsed sign-in with none to keep. With no data
+// otherwise, the card below says it.
+const noted = computed(
+  () => notice.value === "signin" || (data.value !== null && !renderFailed.value),
+);
 
 const unknown = computed(() => error.value === "not_found" && data.value === null);
 // The heading names a service only from an answer, and never behind a 403.
-const heading = computed(() =>
-  error.value === "unauthorized" ? null : (data.value?.name ?? null),
-);
+const heading = computed(() => (notice.value === "refused" ? null : (data.value?.name ?? null)));
 // The answer whose readings the page may draw: none under Dev, behind a 403, or once unreadable.
 const shown = computed(() =>
-  env.value === "dev" || error.value === "unauthorized" || renderFailed.value ? null : data.value,
+  env.value === "dev" || notice.value === "refused" || renderFailed.value ? null : data.value,
 );
 </script>
 
@@ -62,20 +67,22 @@ const shown = computed(() =>
       :name="heading"
       :prod="shown?.prod ?? null"
       :comparison="shown?.comparison ?? null"
-      :outdated="failure !== null"
     />
 
-    <DevNotice v-if="env !== 'prod' && error !== 'unauthorized'" :env="env" />
+    <DevNotice v-if="env !== 'prod' && notice !== 'refused'" :env="env" />
 
-    <div v-if="env !== 'dev'" class="live" role="status">
-      <p v-if="data !== null && failure !== null" class="stale-note">
-        {{ failure }} Showing the last good data from
-        {{ updatedAt !== null ? formatClock(updatedAt) : "earlier" }}: it may be out of date.
-      </p>
+    <div v-if="env !== 'dev' || notice === 'signin'" class="live" role="status">
+      <ConnectionNote
+        v-if="noted && failure !== null"
+        class="pinned"
+        :words="failure"
+        :since="data !== null && !renderFailed && env !== 'dev' ? updatedAt : null"
+        :now="checkedAt"
+      />
       <p v-else-if="recovered" class="recovered">Updates have resumed; the data is current.</p>
     </div>
 
-    <AccessDenied v-if="error === 'unauthorized'" @retry="refresh" />
+    <AccessDenied v-if="notice === 'refused'" @retry="refresh" />
     <template v-else-if="env === 'dev'" />
     <Card v-else-if="unknown" class="state" title="Unknown service">
       <p role="alert">
@@ -87,13 +94,15 @@ const shown = computed(() =>
         <RouterLink to="/">Back to the Overview</RouterLink>
       </p>
     </Card>
-    <Card v-else-if="loading && data === null" class="state" aria-busy="true">
+    <template v-else-if="data === null && notice === 'signin'" />
+    <Card v-else-if="data === null && notice === 'none'" class="state" aria-busy="true">
       <p>Loading the service…</p>
     </Card>
     <Card v-else-if="data === null || renderFailed" class="state" title="No service to show">
       <p role="alert">{{ failure }} Nothing is shown rather than a guess. Retrying every 30 s.</p>
+      <ReloadButton />
     </Card>
-    <div v-else class="data" :class="{ outdated: failure !== null }">
+    <div v-else-if="data !== null" class="data">
       <ServiceKpis
         v-if="data.prod !== undefined"
         :block="data.prod"
@@ -168,24 +177,6 @@ const shown = computed(() =>
   color: var(--chip-ok-fg);
   font-weight: 600;
   font-size: 13px;
-}
-
-.stale-note {
-  margin: 0;
-  padding: 10px 14px;
-  border-radius: var(--radius-control);
-  background: var(--chip-warn-bg);
-  color: var(--chip-warn-fg);
-  font-weight: 600;
-  font-size: 13px;
-}
-
-/* Last good data after a failed refresh: flagged by the note above and a dashed edge, never
-   dimmed, because dimming text drops it below AA contrast exactly when it matters. */
-.outdated {
-  outline: 2px dashed var(--chip-warn-fg);
-  outline-offset: 6px;
-  border-radius: var(--radius-card);
 }
 
 /* The design's two columns: the wide one takes the room, the side one holds 380 px. Heights are

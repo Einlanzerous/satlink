@@ -7,11 +7,12 @@ other kind (`unprobed`, `not_wired`, `unavailable`) is drawn as itself.
 ## Pieces to reuse (the Service board, SATL-47, imports these)
 
 - `src/api/client.ts`: `apiGet(path, parse, query)` returns `{ ok, data } | { ok: false, error }` where
-  `error` is `unauthorized` (403 or 401), `server` (5xx), `network` or `invalid` (any other status, bad JSON,
+  `error` is `unauthorized` (403 or 401), `signin` (a redirect, which is not followed), `not_found` (404),
+  `server` (5xx), `network`, `config` (a refused API base) or `invalid` (any other status, bad JSON,
   or a body `parse` refuses). `getOverview(env)` is one use of it. Base URL: `VITE_API_BASE`, default `/api`.
-- `src/composables/usePolled.ts`: polling (30 s), pause while the tab is hidden, last good data kept
-  when a refresh fails; a key change drops the old data and aborts the old request, and an answer for
-  a superseded key (or after unmount) is dropped.
+- `src/composables/usePolled.ts`: polling (30 s), retries and the shown `notice` ("Connection loss"),
+  pause while the tab is hidden; a key change drops the old data and aborts the old request, and an
+  answer for a superseded key (or after unmount) is dropped.
 - `src/api/overview-shape.ts`: the structural check on what the board reads; a body that fails it is
   the "unreadable" state, never a half-drawn board.
 - `src/components/ReadingView.vue` with `src/lib/reading.ts`: one reading of any kind. The `value`
@@ -27,8 +28,8 @@ other kind (`unprobed`, `not_wired`, `unavailable`) is drawn as itself.
   SATL-136 brings dev back; the API still answers `dev` and `both`.
 - The banner's tone is `Banner.severity`, never derived from counts. Stale data keeps its value and
   gets a "stale, as of" mark.
-- A failed refresh keeps the last good data, muted and flagged "may be out of date". With no data
-  yet, a failure shows words and no board.
+- A failed refresh keeps the last good data; once flagged it is marked "may be out of date"
+  ("Connection loss"). With no data yet, a flagged board shows words and no board.
 - p95 says "Traefik-routed only" in its column header (on a narrow card, in a line above the rows) and
   prints the API's full `coverage` text under the table (SATL-138, "The services table").
 - The header has the design's "Last 24 h" picker and "Ask Relay" (SATL-141,
@@ -168,7 +169,7 @@ what both boards say about a failing read.
   shown only when every applicable cell was read, otherwise the board's sentence ("5 of 7 present, 1 not
   known"). No scan, not wired, a 403 and a latest run that failed draw words and no cell (a failed run hides
   the earlier scan, as the Overview's coverage panel does); a stale or future-dated scan keeps its cells under
-  a warning; a failed refresh keeps the last good cells, flagged.
+  a warning; a failed refresh keeps the last good cells, flagged as "Connection loss" says.
 - **Cut from the design** (the API has no data for them): the description, language and Access line under the
   name, the p50 and outage notes and the 24 h distinct-people note on the tiles,
   the whole people table (user, last seen, errors, via; coming later, SATL-148) with its search, the `arin`
@@ -225,6 +226,50 @@ a bigger version of the Overview's card.
 - The layout follows the card's width (a container query, not the window's): under 560 px each service is a block
   (name and status, version and p95, bars) and the column headers are visually hidden. Nothing scrolls sideways.
 
+# Connection loss (SATL-157)
+
+The four boards and the Service board's practices card share these rules (`composables/usePolled.ts`,
+`lib/connection.ts`). No design draws these states: the owner waived the design for them.
+
+- **Reads.** A success waits the poll interval (30 s; Practices and the card 5 min). A failed read is
+  retried after 2 s, 5 s, 10 s and then every 30 s until one succeeds, on every reader. A hidden tab
+  holds no timer.
+- **At once.** The tab returning to view and the window's `online` event read immediately. A read in
+  flight is aborted and replaced, keeping the data and counting as no failure, at most once until a
+  read settles. `offline` and `navigator.onLine` flag nothing.
+- **Threshold.** Nothing is flagged before 4 consecutive failures (`network`, `server`, `invalid` and
+  `not_found` together). Until then the page looks as after the last success, or stays on "Loading".
+  A success or a key change resets the count.
+- **Old data.** A failed read, a first `signin` included, that finds the last good data older than the
+  poll interval plus 5 minutes (5.5 min; 10 min on Practices) flags at once.
+- **Shown at once, not counted:** a 401 or 403 ("Access required"), a refused API base, a render that
+  threw, and the Service board's unknown service (which ranks below "Access required").
+- **What shows**, from weakest: nothing, flagged, signed out, refused. A later failure never lowers it;
+  only a success or a key change clears it. A refusal drops the data.
+- **Flagged.** The amber note at the top of the board, pinned while scrolling, names the latest counted
+  failure and the time of the data (with the date when not today), with "Reload page". Before any
+  counted failure (old data, first `signin`) it says "The latest read did not succeed". With no data,
+  the "Nothing is shown rather than a guess" card has the button. Data is never dimmed. The card keeps
+  its own note, not pinned. "Updates have resumed" follows a success that clears flagged or signed out.
+- **Signed out.** The API never redirects, so a redirected read (`redirect: "manual"`) is the Access
+  login. The first is retried after 2 s; a second in a row shows "Your sign-in appears to have ended"
+  and "Reload page" (it "appears": a captive portal looks the same), over the kept data or alone, under
+  Dev too. A `signin` neither adds to the failure count nor resets it. Reads continue at the poll
+  interval.
+- **The one automatic reload** (`lib/signin-reload.ts`): when the lapse is first confirmed, the page
+  reloads. A path that caused a reload cannot cause another until it has succeeded, and a tab reloads at
+  most once in 10 minutes; the record is in `sessionStorage`, and without a usable one nothing reloads.
+- **A board that will not load** (`chunk-recovery.ts`): when a lazy chunk or its stylesheet fails,
+  `GET /api/version` is asked before the page is loaded afresh. No answer or a 5xx holds the navigation
+  and asks again on the same delays and on `online`; any other answer loads the page. Every later
+  navigation in that document takes the same path. After 4 failed asks a note at the bottom of the shell
+  says so, with "Reload page". Choosing another page replaces the held one. A path gets one such load
+  until it renders (`window.name`).
+- Each rise to flagged or signed out writes one `console.warn`: path, error class, status,
+  `response.type`, count and `navigator.onLine`.
+- **Mock:** the cookie `satlink-mock=down` (503) or `signin` (cross-origin 302) breaks `/api` for that
+  browser context only.
+
 # App shell layout (SATL-60)
 
 - The sidebar is 200 px expanded and 64 px collapsed (SATL-114). Its foot is the version line over one row: the
@@ -237,8 +282,8 @@ a bigger version of the Overview's card.
 - The menu is the design's: Overview, Services, The box, Practices, Evals, Delivery, Alerts, Ask (SATL-141,
   `nav.ts`). Alerts carries no badge: there is no figure to show. A page not built yet says it is coming later
   and names its ticket. Incident and Routing have no menu entry and are linked from the Ask and Alerts pages.
-- No board shows an "updated" time or a Refresh button (SATL-141): boards poll, and a failed refresh is still
-  flagged with the time of the last good data.
+- No board shows an "updated" time or a Refresh button (SATL-141): boards poll, and a flagged refresh gives
+  the time of the last good data.
 - Scope (Prod / Dev / Both) and the Overview's actions are drawn by the board through `HeaderControls.vue`, which
   teleports them into the app header (`header-slot.ts`) where the theme switcher used to be. The theme switcher
   carried no reading, so nothing the header showed was lost. Without a shell a board draws them in place.
@@ -272,7 +317,8 @@ kind goes through `ReadingView`, so an unreadable source is the usual `unavailab
 
 # Version footer (SATL-87)
 
-The sidebar's foot draws one quiet line, "Version <x>", read once on load from `GET /api/version`
-(`getVersion` in `api/client.ts`, drawn by `SideNav.vue`). `dev` is drawn as reported. A failed or malformed
+The sidebar's foot draws one quiet line, "Version <x>", read on load from `GET /api/version`
+(`getVersion` in `api/client.ts`, drawn by `SideNav.vue`), and again on `online` or a return to the tab
+while it is unknown. `dev` is drawn as reported. A failed or malformed
 read, and the moment before it answers, draw "Version unknown", never a guess. It is hidden on the collapsed
 rail (the `lbl` class). The mock serves a synthetic `1.4.2`.

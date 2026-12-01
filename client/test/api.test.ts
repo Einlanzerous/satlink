@@ -27,31 +27,31 @@ describe("getOverview", () => {
 
   test("403 (no valid Access assertion) is `unauthorized`", async () => {
     reply(403, { error: "forbidden" });
-    expect(await getOverview("prod")).toEqual({ ok: false, error: "unauthorized" });
+    expect(await getOverview("prod")).toMatchObject({ ok: false, error: "unauthorized" });
   });
 
   test("5xx is `server`", async () => {
     reply(503, { error: "overview unavailable" });
-    expect(await getOverview("prod")).toEqual({ ok: false, error: "server" });
+    expect(await getOverview("prod")).toMatchObject({ ok: false, error: "server" });
   });
 
   test("a network failure or timeout is `network`", async () => {
     fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
-    expect(await getOverview("prod")).toEqual({ ok: false, error: "network" });
+    expect(await getOverview("prod")).toMatchObject({ ok: false, error: "network" });
   });
 
   test("a 404 is `not_found`; another status, bad JSON, a wrong env or a missing section is `invalid`, never data", async () => {
     reply(404);
-    expect(await getOverview("prod")).toEqual({ ok: false, error: "not_found" });
+    expect(await getOverview("prod")).toMatchObject({ ok: false, error: "not_found" });
     reply(418);
-    expect(await getOverview("prod")).toEqual({ ok: false, error: "invalid" });
+    expect(await getOverview("prod")).toMatchObject({ ok: false, error: "invalid" });
     fetchMock.mockResolvedValueOnce(new Response("<html>", { status: 200 }));
-    expect(await getOverview("prod")).toEqual({ ok: false, error: "invalid" });
+    expect(await getOverview("prod")).toMatchObject({ ok: false, error: "invalid" });
     reply(200, syntheticOverview("dev"));
-    expect(await getOverview("prod")).toEqual({ ok: false, error: "invalid" });
+    expect(await getOverview("prod")).toMatchObject({ ok: false, error: "invalid" });
     const { box: _box, ...partial } = syntheticOverview("prod");
     reply(200, partial);
-    expect(await getOverview("prod")).toEqual({ ok: false, error: "invalid" });
+    expect(await getOverview("prod")).toMatchObject({ ok: false, error: "invalid" });
   });
 
   test("sends no credential of its own: the browser's Access session is the only one", async () => {
@@ -91,12 +91,33 @@ describe("getVersion", () => {
   test("a body without a usable version is `invalid`, never a made-up one", async () => {
     for (const body of [{}, { version: "" }, { version: 3 }, null, []]) {
       reply(200, body);
-      expect(await getVersion()).toEqual({ ok: false, error: "invalid" });
+      expect(await getVersion()).toMatchObject({ ok: false, error: "invalid" });
     }
   });
 
   test("403 is `unauthorized`", async () => {
     reply(403, { error: "forbidden" });
-    expect(await getVersion()).toEqual({ ok: false, error: "unauthorized" });
+    expect(await getVersion()).toMatchObject({ ok: false, error: "unauthorized" });
+  });
+});
+
+describe("a redirected read", () => {
+  test("is asked for with redirect manual, and an opaque redirect is `signin`", async () => {
+    fetchMock.mockResolvedValueOnce({ type: "opaqueredirect", status: 0, ok: false });
+    expect(await getOverview("prod")).toEqual({
+      ok: false,
+      error: "signin",
+      detail: { path: "/overview", status: 0, responseType: "opaqueredirect" },
+    });
+    expect(fetchMock.mock.calls[0]?.[1].redirect).toBe("manual");
+  });
+
+  test("a thrown fetch stays `network`", async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    expect(await getOverview("prod")).toEqual({
+      ok: false,
+      error: "network",
+      detail: { path: "/overview" },
+    });
   });
 });

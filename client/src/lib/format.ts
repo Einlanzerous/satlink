@@ -61,8 +61,12 @@ export function formatTime12(iso: string, now: Date = new Date()): string {
     : `${d.getDate()} ${d.toLocaleString("en-GB", { month: "short" })} ${clock}`;
 }
 
-export function formatClock(date: Date): string {
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+/** The time with seconds, and the date only when it is not today: "14:03:09" or "9 Nov 14:03:09". */
+export function formatClock(date: Date, now: Date = new Date()): string {
+  const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  return date.toDateString() === now.toDateString()
+    ? clock
+    : `${date.getDate()} ${date.toLocaleString("en-GB", { month: "short" })} ${clock}`;
 }
 
 export interface Latency {

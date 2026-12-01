@@ -1,4 +1,7 @@
-import { createRouter, createWebHistory, type RouterHistory } from "vue-router";
+import type { Ref } from "vue";
+import { createRouter, createWebHistory, type Router, type RouterHistory } from "vue-router";
+import type { ApiError } from "./api/client";
+import { installChunkRecovery } from "./chunk-recovery";
 import { LINKED_PAGES, NAV_ITEMS } from "./nav";
 
 // A board is a placeholder until its data exists; the route table is the nav table so the
@@ -10,7 +13,10 @@ const BUILT = {
   practices: () => import("./views/PracticesBoard.vue"),
 };
 
-const RELOADED = "satlink:chunk-reload:";
+const held = new WeakMap<Router, Readonly<Ref<ApiError | null>>>();
+
+/** Why a navigation is being held after a chunk failed to load, or null (chunk-recovery.ts). */
+export const heldNavigation = (router: Router) => held.get(router);
 
 export function createAppRouter(history: RouterHistory = createWebHistory()) {
   const router = createRouter({
@@ -43,15 +49,6 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
     ],
   });
 
-  // target fetches the new index; the window.name flag survives that load and stops a broken chunk
-  // looping.
-  router.onError((error, to) => {
-    const stale = /dynamically imported module|Importing a module script failed/i.test(
-      String(error?.message),
-    );
-    if (!stale || window.name === RELOADED + to.fullPath) return;
-    window.name = RELOADED + to.fullPath;
-    location.assign(to.fullPath);
-  });
+  held.set(router, installChunkRecovery(router));
   return router;
 }
