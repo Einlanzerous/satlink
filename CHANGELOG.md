@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.14.0](https://github.com/Einlanzerous/satlink/compare/v0.13.0...v0.14.0) (2026-12-01)
+
+
+### Features
+
+* **host:** collect CPU, load, uptime, temperatures and GPU fan (SATL-158) ([#93](https://github.com/Einlanzerous/satlink/issues/93)) ([031b110](https://github.com/Einlanzerous/satlink/commit/031b11038b1b0cb5e818e2996f1a4ee3ebb9255f))
+
+
+### Bug Fixes
+
+* **overview:** declare the codedrip router intentional (SATL-156) ([#92](https://github.com/Einlanzerous/satlink/issues/92)) ([6eeefac](https://github.com/Einlanzerous/satlink/commit/6eeeface361aa041c0e00757c0fe97daef507aaf))
+
 ## [0.13.0](https://github.com/Einlanzerous/satlink/compare/v0.12.1...v0.13.0) (2026-11-30)
 
 
