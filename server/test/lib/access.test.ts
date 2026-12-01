@@ -595,11 +595,18 @@ describe("the Access environment", () => {
 });
 
 describe("the server no longer carries the bearer gate", () => {
+  const grepSources = (...args: string[]) =>
+    Bun.spawnSync(["grep", ...args, "src", "../client/src"], {
+      cwd: new URL("../..", import.meta.url).pathname,
+    }).stdout.toString();
+
   test("no source under server/src or client/src reads API_TOKEN or builds an Authorization bearer", () => {
-    const grep = Bun.spawnSync(
-      ["grep", "-rnE", "API_TOKEN|apiToken|bearerAuth|sessionStorage", "src", "../client/src"],
-      { cwd: new URL("../..", import.meta.url).pathname },
-    );
-    expect(grep.stdout.toString()).toBe("");
+    expect(grepSources("-rnE", "API_TOKEN|apiToken|bearerAuth")).toBe("");
+  });
+
+  // The retired bearer token lived in sessionStorage, so its use stays closed to one file: the
+  // record that limits the sign-in reload (SATL-157), which holds a time and API paths.
+  test("only the sign-in reload record names sessionStorage", () => {
+    expect(grepSources("-rlE", "sessionStorage")).toBe("../client/src/lib/signin-reload.ts\n");
   });
 });
