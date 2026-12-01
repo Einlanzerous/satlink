@@ -16,6 +16,15 @@ export const HOST_METRIC = {
   gpuTempMemC: "gpu_temp_mem_c",
   gpuPowerW: "gpu_power_w",
   gpuBusyPercent: "gpu_busy_percent",
+  gpuFanRpm: "gpu_fan_rpm",
+  /** Stored, not shown (SATL-158), as are uptime, load and temperatures. Busy share of all CPUs. */
+  cpuBusyPercent: "cpu_busy_percent",
+  load1m: "load_1m",
+  load5m: "load_5m",
+  load15m: "load_15m",
+  uptimeS: "uptime_s",
+  /** One series per hwmon sensor, degrees Celsius. GPU temperatures have their own metrics. */
+  tempC: "temp_c",
   /** Epoch seconds of a destination's last successful backup. Absent until one succeeded. */
   backupLastSuccessEpochS: "backup_last_success_epoch_s",
   /** One of BACKUP_RESULT. */

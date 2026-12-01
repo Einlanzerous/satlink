@@ -445,7 +445,7 @@ The app shell and design tokens
 Collector docs live in `docs/collectors/` (the delivery ledger reader: `docs/collectors/ledger.md`).
 The active-users readers (Argosy watching now, Lyceum active in 15 minutes): `docs/collectors/active-users.md`.
 
-Host collectors (disk, memory, GPU, backup status) and the disk fill forecast: `docs/collectors/host.md`.
+Host collectors (disk, memory, CPU and uptime, temperatures, GPU, backup status) and the disk fill forecast: `docs/collectors/host.md`.
 
 ## Invariant detail moved from CLAUDE.md (SERV-317)
 

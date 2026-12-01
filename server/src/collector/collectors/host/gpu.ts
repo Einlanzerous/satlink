@@ -132,6 +132,11 @@ async function readSensors(
       if (micro !== undefined && micro >= 0) {
         out.push({ subject, metric: HOST_METRIC.gpuPowerW, value: micro / 1e6 });
       }
+      // Last, so that a blocked fan read costs no other sensor of this card. 0 is a stopped fan.
+      const rpm = await integer(join(hwmon, "fan1_input"));
+      if (rpm !== undefined && rpm >= 0) {
+        out.push({ subject, metric: HOST_METRIC.gpuFanRpm, value: rpm });
+      }
     }
   }
 }

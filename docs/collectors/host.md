@@ -1,15 +1,19 @@
 # Host collectors (SATL-20)
 
 `server/src/collector/collectors/host/`, registered by one line in `collector/registry.ts`.
-Four independent collectors, because a collector returns one `samples` or one `unavailable`:
+Independent collectors, because a collector returns one `samples` or one `unavailable`:
 a box with no GPU must not hide disk and memory, and backup polls
 every 5 minutes against 60 seconds for the rest. Metric names and backup result codes are in
-`shared/src/host.ts`. Every unreadable source is `unavailable` with a reason and writes nothing.
+`shared/src/host.ts`. An unreadable source writes nothing; a collector that has nothing at all to
+write is `unavailable` with a reason. Where one collector reads several sources (system,
+temperatures, GPU sensors), a failed one is left out of an otherwise ok run.
 
 | collector           | subject                      | metrics                                              | every |
 | ------------------- | ---------------------------- | ---------------------------------------------------- | ----- |
 | `host-disk:<mount>` | `host:<mount>`               | `disk_used_bytes`, `disk_total_bytes`                | 60 s  |
 | `host-memory`       | `host:memory`                | `mem_used_bytes`, `mem_total_bytes`                  | 60 s  |
+| `host-system`       | `host:system`                | `cpu_busy_percent`, `load_{1,5,15}m`, `uptime_s`     | 60 s  |
+| `host-temps`        | `host:temp:<chip>/<sensor>`  | `temp_c`                                             | 60 s  |
 | `host-gpu`          | `host:gpu`, `host:gpu:cardN` | `gpu_mem_used_bytes`, `gpu_mem_total_bytes`, sensors | 60 s  |
 | `host-backup`       | `backup:<destination>`       | `backup_result`, `backup_last_success_epoch_s`       | 5 min |
 
@@ -43,6 +47,70 @@ workload can get without swapping, so droppable page cache does not read as pres
 `MemAvailable` the read is `unavailable`; there is no `MemFree` fallback (it counts cache as
 used). Inside a container this is the host's figure unless the runtime virtualises `/proc`.
 Per-container memory is NOT in this PR, although the ticket's What line lists it: it is deferred to SATL-45.
+
+## System
+
+Stored and not shown. `/proc/stat`, `/proc/loadavg` and `/proc/uptime`, which inside the container are
+the host's unless the runtime virtualises `/proc`: no mount, privilege or env var.
+
+- `cpu_busy_percent`, 0 to 100 over all CPUs together: the busy share of the ticks between this run
+  and the previous one, from the aggregate `cpu` line. Busy is user, nice, system, irq, softirq and
+  steal; idle is idle plus iowait; guest time is already inside user and nice.
+- `load_1m`, `load_5m`, `load_15m`: the first three fields of `loadavg`, not divided by the CPU count.
+- `uptime_s`: the first field of `uptime`, the host's seconds since boot.
+
+**No utilisation sample**, never a 0, when there is nothing sound to compare: the first run of a
+process (the previous reading is held in memory only); a previous reading more than 120 s old or not
+older by the clock, as after failed runs; any busy counter, or idle plus iowait, lower than before (a
+counter reset; iowait alone may step back); or no ticks between the readings. The next run compares
+against the newest reading. A measured 0 is stored.
+
+**Unavailable** only when nothing at all can be written, with a reason naming each file that failed.
+Otherwise a missing, unreadable or unparseable file adds no sample and the run carries no reason.
+
+## Temperatures
+
+Stored and not shown. Every `temp*_input` of every chip under `/sys/class/hwmon` (millidegrees,
+stored as °C), which the container sees through Docker's read-only `/sys`. On the board: CPU package
+and cores (`coretemp`), both NVMe drives, the network card, the chipset (`pch_cometlake`) and the
+ACPI thermal zone. Chips named `amdgpu` are skipped: the GPU collector stores those. So an AMD
+integrated GPU, which that collector skips for having no VRAM figure, has no temperature stored.
+
+**Subjects** are `host:temp:<chip>/<sensor>` and use no `hwmonN`, `nvmeN` or `thermal_zoneN` number,
+which can change between boots.
+
+| chip kind           | `<chip>`                                     | on the board          |
+| ------------------- | -------------------------------------------- | --------------------- |
+| behind a PCI device | `name` / the nearest PCI address             | `nvme/0000:05:00.0`   |
+| platform device     | `name` / the device under `devices/platform` | `coretemp/coretemp.0` |
+| thermal zone        | zone `type` / its ACPI `device/path`, if any | `acpitz/\_TZ_.TZ00`   |
+| anything else       | `name`                                       | none                  |
+
+A thermal zone's own hwmon name can end in the zone number (`pch_cometlake_1`), hence the type.
+`<sensor>` is the `temp*_label` text (`Package id 0`, `Core 0`, `Composite`), or `temp<index>` for a
+sensor with no or an empty label. Spaces and backslashes are kept as read.
+
+**No sample** for a sensor whose input is missing, fails (`EIO`, `ENODATA` and the like), is not a
+whole number or is below absolute zero, or whose label exists and cannot be read; for a chip whose
+name, zone type or ACPI path cannot be read; and for chips or sensors that would share a subject
+(both are left out). A read 0 is stored, as is any other number the driver reports. The other
+sensors are still written, and the run carries no reason, so anything that draws one needs its own
+gap handling. **Unavailable** when the root cannot be listed or no sensor at all can be written.
+
+**Blocked reads.** Chips are read side by side, each under a 2 s bound, one sensor at a time. A chip
+with a read still unsettled is skipped until it settles, so at most one read per chip is outstanding;
+what it returned before blocking is kept for that run, and its later sensors are not read.
+
+**Limits.** A PCI address can move when hardware is added or moved, which starts a new series. Two
+sensors behind one PCI device that differ only by their bus address (such as I2C memory-module
+sensors) share a chip name and are left out.
+
+## Row volume
+
+On the board: `host-system` 5 series, `host-temps` 14 (nine of them `coretemp`), the GPU fan 1. At one
+a minute that is 20 × 1440 = 28,800 raw rows a day (less one utilisation row per restart), about
+864,000 held for the 30-day retention, and 480 hourly rollup rows a day, kept forever (about 175,000
+a year). No weighted metric and no migration: the existing rollup and retention cover them.
 
 ## GPU
 
@@ -82,8 +150,10 @@ is stored.
 | `gpu_temp_junction_c` | the same, label `junction`               | m°C / 1000       |
 | `gpu_temp_mem_c`      | the same, label `mem`                    | m°C / 1000       |
 | `gpu_power_w`         | `hwmon/hwmon*/power1_average`            | µW / 1e6         |
+| `gpu_fan_rpm`         | `hwmon/hwmon*/fan1_input`                | RPM, 0 or more   |
 
-A card that publishes only `power1_input` stores no power.
+A card that publishes only `power1_input` stores no power. A fan speed of 0 is a stopped fan and is
+stored. The fan is read after the other sensors of its card, so a blocked fan read costs none of them.
 
 **Limits.** One sample a minute misses short peaks. With two or more cards with VRAM, a card whose
 total file disappears is skipped: its last sample stays on the board, flagged stale, for up to the

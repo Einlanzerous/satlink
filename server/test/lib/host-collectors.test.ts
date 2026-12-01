@@ -208,13 +208,15 @@ describe("backup", () => {
 
 describe("registration", () => {
   const env = parseEnv({ ...ACCESS_ENV, DATABASE_URL: "postgres://localhost/x" });
-  test("defaults register disk per mount, memory, gpu and backup with their cadences", () => {
+  test("defaults register every host collector with its cadence", () => {
     const cs = createHostCollectors(env);
     expect(cs.map((c) => [c.name, c.intervalMs])).toEqual([
       ["host-disk:/mnt/ssd_storage", 60_000],
       ["host-disk:/data", 60_000],
       ["host-disk:/", 60_000],
       ["host-memory", 60_000],
+      ["host-system", 60_000],
+      ["host-temps", 60_000],
       ["host-gpu", 60_000],
       ["host-backup", 300_000],
     ]);
@@ -255,6 +257,7 @@ describe("gpu", () => {
     "hwmon/hwmon7/temp3_label": "junction",
     "hwmon/hwmon7/temp3_input": "0",
     "hwmon/hwmon7/power1_average": "13000000",
+    "hwmon/hwmon7/fan1_input": "891",
   };
   let root: string;
   beforeEach(() => {
@@ -405,6 +408,7 @@ describe("gpu", () => {
     [HOST_METRIC.gpuTempJunctionC]: 0,
     [HOST_METRIC.gpuTempMemC]: 30,
     [HOST_METRIC.gpuPowerW]: 13,
+    [HOST_METRIC.gpuFanRpm]: 891,
   };
   const withSensors = (over: Record<string, string> = {}) =>
     card("card0", "0000:03:00.0", { ...vram(), ...SENSORS, ...over });
@@ -412,7 +416,7 @@ describe("gpu", () => {
   test("sensors are converted to their units, temperatures by label, a read 0 included", async () => {
     withSensors();
     const samples = await samplesOf(gpu());
-    expect(samples).toHaveLength(7);
+    expect(samples).toHaveLength(8);
     expect(samples.every((s) => s.subject === "host:gpu" && s.ts === NOW)).toBe(true);
     expect(await byMetric(gpu())).toEqual(ALL);
   });
@@ -424,9 +428,10 @@ describe("gpu", () => {
     ["temp3_input", HOST_METRIC.gpuTempJunctionC],
     ["temp2_label", HOST_METRIC.gpuTempEdgeC],
     ["power1_average", HOST_METRIC.gpuPowerW],
+    ["fan1_input", HOST_METRIC.gpuFanRpm],
   ];
-  const without = (metric: string) =>
-    Object.fromEntries(Object.entries(ALL).filter(([m]) => m !== metric));
+  const without = (...metrics: string[]) =>
+    Object.fromEntries(Object.entries(ALL).filter(([m]) => !metrics.includes(m)));
   test.each(sensorFiles)("%s missing or unreadable drops only %s", async (file, metric) => {
     withSensors();
     for (const code of ["ENOENT", "EACCES"]) {
@@ -456,6 +461,13 @@ describe("gpu", () => {
     expect(got[HOST_METRIC.gpuTempEdgeC]).toBe(-5);
   });
 
+  test("a stopped fan is a measurement; a negative speed is dropped", async () => {
+    withSensors({ "hwmon/hwmon7/fan1_input": "0" });
+    expect((await byMetric(gpu()))[HOST_METRIC.gpuFanRpm]).toBe(0);
+    const readFile = except("fan1_input", async () => "-1\n");
+    expect(await byMetric(gpu({ readFile }))).toEqual(without(HOST_METRIC.gpuFanRpm));
+  });
+
   test("a sensor read that never settles still yields VRAM, on that call and the next", async () => {
     withSensors();
     const blocked = Promise.withResolvers<string>();
@@ -470,7 +482,7 @@ describe("gpu", () => {
     const first = await samplesOf(c);
     // What was read before the blocked file is kept.
     expect(first.map((s) => s.metric).sort()).toEqual(
-      Object.keys(without(HOST_METRIC.gpuPowerW)).sort(),
+      Object.keys(without(HOST_METRIC.gpuPowerW, HOST_METRIC.gpuFanRpm)).sort(),
     );
     expect(await c.collect(ctx)).toEqual({ samples: vramPair() });
     expect(powerReads).toBe(1);
@@ -478,6 +490,7 @@ describe("gpu", () => {
     await Bun.sleep(0);
     // A late value is not added to a batch already returned.
     expect(first).toHaveLength(6);
+    expect(first.map((s) => s.metric)).not.toContain(HOST_METRIC.gpuFanRpm);
     expect(await byMetric(c)).toEqual(ALL);
     expect(powerReads).toBe(2);
   });
