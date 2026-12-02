@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.1](https://github.com/Einlanzerous/satlink/compare/v0.14.0...v0.14.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **web:** recover from connection loss without a manual refresh (SATL-157) ([#95](https://github.com/Einlanzerous/satlink/issues/95)) ([6342b4e](https://github.com/Einlanzerous/satlink/commit/6342b4ee2bc25900aeb0d161e8937e2896df6ecc))
+
 ## [0.14.0](https://github.com/Einlanzerous/satlink/compare/v0.13.0...v0.14.0) (2026-12-01)
 
 
