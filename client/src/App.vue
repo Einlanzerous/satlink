@@ -1,15 +1,24 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { getVersion } from "./api/client";
 import { appTitle } from "./app";
+import ConnectionNote from "./components/ConnectionNote.vue";
 import SideNav from "./components/SideNav.vue";
 import { HEADER_SLOT } from "./header-slot";
+import { ERROR_TEXT } from "./lib/api-errors";
+import { heldNavigation } from "./router";
 import { useTheme } from "./theme";
 
 const PHONE = "(max-width: 900px)";
 
 const route = useRoute();
+const held = heldNavigation(useRouter());
+const heldWords = computed(() => {
+  const error = held?.value;
+  if (error !== "network" && error !== "server") return null;
+  return `${ERROR_TEXT[error]} The page you chose opens when the server answers. Retrying every 30 s.`;
+});
 const theme = useTheme();
 const phone = window.matchMedia(PHONE);
 const isPhone = ref(phone.matches);
@@ -17,6 +26,18 @@ const isPhone = ref(phone.matches);
 const collapsed = ref(phone.matches);
 // null until the read answers and after a failed one: the nav says "unknown", never a guess.
 const version = ref<string | null>(null);
+// While it is unknown it is read again when the connection or the tab comes back.
+let readingVersion = false;
+async function readVersion() {
+  if (readingVersion || version.value !== null) return;
+  readingVersion = true;
+  const r = await getVersion();
+  readingVersion = false;
+  version.value = r.ok ? r.data : null;
+}
+function readVersionOnReturn() {
+  if (!document.hidden) void readVersion();
+}
 // Expanded on a phone the nav floats over the page: the page behind is inert and a scrim catches taps.
 const overlayOpen = computed(() => isPhone.value && !collapsed.value);
 
@@ -54,13 +75,15 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 onMounted(() => {
-  void getVersion().then((r) => {
-    version.value = r.ok ? r.data : null;
-  });
+  void readVersion();
+  window.addEventListener("online", readVersion);
+  document.addEventListener("visibilitychange", readVersionOnReturn);
   phone.addEventListener("change", onViewportChange);
   document.addEventListener("keydown", onKeydown);
 });
 onUnmounted(() => {
+  window.removeEventListener("online", readVersion);
+  document.removeEventListener("visibilitychange", readVersionOnReturn);
   phone.removeEventListener("change", onViewportChange);
   document.removeEventListener("keydown", onKeydown);
 });
@@ -89,6 +112,10 @@ onUnmounted(() => {
         <div ref="headerSlot" class="header-slot"></div>
       </header>
       <RouterView />
+      <!-- At the bottom: a board's own note is pinned to the top. -->
+      <div class="held" role="status">
+        <ConnectionNote v-if="heldWords !== null" class="held-note" :words="heldWords" />
+      </div>
     </main>
   </div>
 </template>
@@ -123,6 +150,17 @@ header {
   align-items: center;
   justify-content: space-between;
   gap: 14px;
+}
+
+.held {
+  display: contents;
+}
+
+/* Reached from the pinned menu, so it must be in view wherever the board is scrolled. */
+.held-note {
+  position: sticky;
+  bottom: 12px;
+  z-index: 7;
 }
 
 .header-slot {

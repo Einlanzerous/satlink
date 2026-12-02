@@ -242,7 +242,9 @@ that reaches `satlink:4018` directly is refused (`server/src/lib/access.ts`).
 - **`/healthz`** is the one open route and only as `GET /healthz` exactly (PRINCIPLES.md section 4).
 - **The bearer gate is replaced.** `API_TOKEN` and the client's sessionStorage token are gone, and
   `SATLINK_API_TOKEN` is retired: Signet cannot delete a value, so the key stays in the vault,
-  unreferenced. There is no other path to the API.
+  unreferenced. There is no other path to the API. The client's one use of `sessionStorage` now is
+  the record that limits the sign-in reload (`client/src/lib/signin-reload.ts`, a time and API paths,
+  no credential; `docs/ui.md` "Connection loss"), and a test lets no other source name it.
 - **Required variables** (a blank fails boot): `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`,
   `ACCESS_ALLOWED_EMAILS`. The allowlist comes from Signet (`SATLINK_ACCESS_ALLOWED_EMAILS`), not the
   public compose file.

@@ -96,8 +96,15 @@ Numbers are cited from code, docs and `REVIEW.md`; do not renumber.
     interpreted in one exhaustive place (`ReadingView`, `DayCells`, `trendPoints`,
     `StatusBanner`, `BoxCard`, `lib/service.ts`), ending in a `never` check or a
     `Record` over the union, so a new kind is a compile error. `unprobed` is never
-    green, a gap hour is never a good one, a failed refresh keeps the last good
-    data flagged, and a 403 draws "Access required", never data. PR screenshots
+    green, a gap hour is never a good one, and a failed refresh keeps the last good
+    data. Failed reads retry after 2, 5, 10 and then every 30 s; once flagged (4
+    consecutive failures, or at once when the data is older than the poll interval
+    plus 5 minutes) it is marked in words with its time, never dimmed. A 403 draws
+    "Access required" at once, never data; a refused API base and a failed render
+    are also said at once. A second redirected read in a row says the sign-in
+    appears to have ended, with one limited automatic reload. A shown state is
+    lowered only by a successful read or a key change. Detail: `docs/ui.md`
+    "Connection loss". PR screenshots
     come from `client/dev/seed.ts` (synthetic), never a real server: Trestle is
     public.
 17. **A practices scan is atomic, and a scan with nothing readable is not a

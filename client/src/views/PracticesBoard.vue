@@ -3,12 +3,14 @@ import { computed, ref } from "vue";
 import { getPractices } from "../api/client";
 import Card from "../components/Card.vue";
 import AccessDenied from "../components/AccessDenied.vue";
+import ConnectionNote from "../components/ConnectionNote.vue";
+import ReloadButton from "../components/ReloadButton.vue";
 import GapDetail from "../components/GapDetail.vue";
 import PracticesKpis from "../components/PracticesKpis.vue";
 import PracticesMatrix from "../components/PracticesMatrix.vue";
 import { useBoardFeedback } from "../composables/useBoardFeedback";
 import { usePolled } from "../composables/usePolled";
-import { formatClock, formatTime } from "../lib/format";
+import { formatTime } from "../lib/format";
 import {
   PRACTICES_POLL_MS,
   UNAVAILABLE_TEXT,
@@ -19,13 +21,15 @@ import {
 } from "../lib/practices";
 
 const key = ref("practices");
-const { data, error, loading, updatedAt, refresh } = usePolled(
-  getPractices,
-  key,
-  PRACTICES_POLL_MS,
-);
+const polled = usePolled(getPractices, key, PRACTICES_POLL_MS);
+const { data, notice, updatedAt, checkedAt, refresh } = polled;
 
-const { renderFailed, failure } = useBoardFeedback(data, error, key);
+const { renderFailed, failure } = useBoardFeedback(polled, key);
+// The note stands over kept data, and alone for a lapsed sign-in with none to keep. With no data
+// otherwise, the card below says it.
+const noted = computed(
+  () => notice.value === "signin" || (data.value !== null && !renderFailed.value),
+);
 
 const ok = computed<PracticesOk | null>(() => (data.value?.kind === "ok" ? data.value : null));
 
@@ -80,18 +84,23 @@ const LATEST_RUN_TEXT = {
     </p>
 
     <div class="live" role="status">
-      <p v-if="data !== null && failure !== null" class="stale-note">
-        {{ failure }} Showing the last good data from
-        {{ updatedAt !== null ? formatClock(updatedAt) : "earlier" }}: it may be out of date.
-      </p>
+      <ConnectionNote
+        v-if="noted && failure !== null"
+        class="pinned"
+        :words="failure"
+        :since="data !== null && !renderFailed ? updatedAt : null"
+        :now="checkedAt"
+      />
     </div>
 
-    <AccessDenied v-if="error === 'unauthorized'" @retry="refresh" />
-    <Card v-else-if="loading && data === null" class="state" aria-busy="true">
+    <AccessDenied v-if="notice === 'refused'" @retry="refresh" />
+    <template v-else-if="data === null && notice === 'signin'" />
+    <Card v-else-if="data === null && notice === 'none'" class="state" aria-busy="true">
       <p>Loading the practices…</p>
     </Card>
     <Card v-else-if="data === null || renderFailed" class="state" title="No practices to show">
-      <p role="alert">{{ failure }} Nothing is shown rather than a guess. Retrying every 5 min.</p>
+      <p role="alert">{{ failure }} Nothing is shown rather than a guess. Retrying every 30 s.</p>
+      <ReloadButton />
     </Card>
     <Card v-else-if="data.kind === 'unavailable'" class="state" title="No practices scan to show">
       <p role="status" :data-reason="data.reason">
@@ -104,7 +113,7 @@ const LATEST_RUN_TEXT = {
         than a guess.
       </p>
     </Card>
-    <div v-else-if="ok !== null" class="data" :class="{ outdated: failure !== null }">
+    <div v-else-if="ok !== null" class="data">
       <p class="scan" :data-status="ok.scan.status">
         Scanned {{ formatTime(ok.scan.scannedAt) }} · scan {{ ok.scan.status }}
         <template v-if="ok.scan.reposUnreadable > 0"
@@ -206,13 +215,6 @@ const LATEST_RUN_TEXT = {
 
 .live {
   display: contents;
-}
-
-/* Last good data after a failed refresh: flagged by the note and a dashed edge, never dimmed. */
-.outdated {
-  outline: 2px dashed var(--chip-warn-fg);
-  outline-offset: 6px;
-  border-radius: var(--radius-card);
 }
 
 .lower {

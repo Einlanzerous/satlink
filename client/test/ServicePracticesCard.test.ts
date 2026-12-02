@@ -5,6 +5,7 @@ import { syntheticPractices } from "../dev/seed";
 import { isPractices } from "../src/api/practices-shape";
 import ServicePracticesCard from "../src/components/service/ServicePracticesCard.vue";
 import { PRACTICES_POLL_MS, rowForService, type PracticesOk } from "../src/lib/practices";
+import { toThreshold } from "./retries";
 
 const NOW = new Date("2026-11-10T12:30:00.000Z");
 const fetchMock = vi.fn();
@@ -116,7 +117,7 @@ describe("the Practices for this repo card", () => {
     const w = await cardFor("svc-alpha");
     fetchMock.mockImplementation(() => Promise.resolve(json(503)));
     await vi.advanceTimersByTimeAsync(PRACTICES_POLL_MS);
-    await flushPromises();
+    await toThreshold();
     expect(w.text()).toContain("it may be out of date");
     expect(w.findAll("li")).toHaveLength(7);
   });
@@ -125,7 +126,7 @@ describe("the Practices for this repo card", () => {
     const w = await cardFor("svc-delta");
     fetchMock.mockImplementation(() => Promise.resolve(json(503)));
     await vi.advanceTimersByTimeAsync(PRACTICES_POLL_MS);
-    await flushPromises();
+    await toThreshold();
     expect(w.text()).toContain("it may be out of date");
     expect(w.text()).toContain("No confident match");
   });
@@ -145,6 +146,7 @@ describe("the Practices for this repo card", () => {
     const w = mount(ServicePracticesCard, { props: { service: "svc-alpha" } });
     mounted.push(w);
     await flushPromises();
+    await toThreshold();
     expect(w.text()).toContain("Nothing is shown.");
     expect(w.find("li").exists()).toBe(false);
   });

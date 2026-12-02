@@ -4,6 +4,7 @@ import type { PracticeState, PracticesResponse } from "@satlink/shared";
 import { PRACTICES_POLL_MS } from "../src/lib/practices";
 import PracticesBoard from "../src/views/PracticesBoard.vue";
 import { syntheticPractices, type PracticesScenario } from "../dev/seed";
+import { toThreshold } from "./retries";
 
 const fetchMock = vi.fn();
 const json = (status: number, body: unknown = {}) => new Response(JSON.stringify(body), { status });
@@ -392,6 +393,7 @@ describe("whole-board states", () => {
     const bad = seed();
     delete (bad.rows[0]!.cells.pr as { state?: unknown }).state;
     const w = await board(bad);
+    await toThreshold();
     expect(w.find("table").exists()).toBe(false);
     expect(w.text()).toContain("cannot read");
   });
@@ -407,6 +409,7 @@ describe("whole-board states", () => {
     const w = mount(PracticesBoard);
     mounted.push(w);
     await flushPromises();
+    await toThreshold();
     expect(w.get("[role='alert']").text()).toContain("The Satlink server reported an error.");
   });
 
@@ -432,7 +435,7 @@ describe("whole-board states", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     fetchMock.mockRejectedValue(new TypeError("offline"));
     await vi.advanceTimersByTimeAsync(1);
-    await flushPromises();
+    await toThreshold();
     expect(w.find("table").exists()).toBe(true);
     expect(w.get(".stale-note").text()).toContain("may be out of date");
   });

@@ -3,7 +3,7 @@ import { computed, ref } from "vue";
 import { getPractices } from "../../api/client";
 import { useBoardFeedback } from "../../composables/useBoardFeedback";
 import { usePolled } from "../../composables/usePolled";
-import { formatClock, formatTime } from "../../lib/format";
+import { formatTime } from "../../lib/format";
 import {
   PRACTICES_POLL_MS,
   UNAVAILABLE_TEXT,
@@ -15,6 +15,7 @@ import {
 import { assertNever } from "../../lib/reading";
 import { STATE_SPECS, type CellState } from "../../lib/state-spec";
 import Card from "../Card.vue";
+import ConnectionNote from "../ConnectionNote.vue";
 import PracticeMark from "../PracticeMark.vue";
 
 // One repo's row of `GET /api/practices`, matched to the service by the repo list's record of
@@ -23,8 +24,9 @@ import PracticeMark from "../PracticeMark.vue";
 const props = defineProps<{ service: string }>();
 
 const key = ref("practices");
-const { data, error, updatedAt } = usePolled(getPractices, key, PRACTICES_POLL_MS);
-const { renderFailed, failure } = useBoardFeedback(data, error, key);
+const polled = usePolled(getPractices, key, PRACTICES_POLL_MS);
+const { data, notice, updatedAt, checkedAt } = polled;
+const { renderFailed, failure } = useBoardFeedback(polled, key);
 
 const LATEST_RUN_FAILED = {
   unavailable: "The newest scan attempt was unavailable",
@@ -33,15 +35,24 @@ const LATEST_RUN_FAILED = {
 
 // Everything the card can be, decided once. A failed latest run hides the earlier scan here, as on
 // the Overview (invariants 15 and 18): the Practices board is where the old scan is still shown.
+// With no data the note also carries "nothing is shown": there is no old time to give.
+const note = computed(() => {
+  if (failure.value === null || renderFailed.value) return null;
+  if (data.value !== null || notice.value === "signin") return failure.value;
+  return `${failure.value} Nothing is shown.`;
+});
+
 const view = computed(() => {
-  if (error.value === "unauthorized") return { kind: "words", text: "Access required." } as const;
+  if (notice.value === "refused") return { kind: "words", text: "Access required." } as const;
   const body = data.value;
-  if (renderFailed.value || body === null) {
-    return {
-      kind: "words",
-      text:
-        failure.value === null ? "Loading the practices…" : `${failure.value} Nothing is shown.`,
-    } as const;
+  if (renderFailed.value) {
+    return { kind: "words", text: `${failure.value} Nothing is shown.` } as const;
+  }
+  if (body === null) {
+    // Flagged or signed out with nothing to keep: the note says it.
+    return failure.value === null
+      ? ({ kind: "words", text: "Loading the practices…" } as const)
+      : ({ kind: "none" } as const);
   }
   switch (body.kind) {
     case "unavailable":
@@ -106,16 +117,11 @@ const view = computed(() => {
       >
     </div>
     <!-- Words from an earlier answer are flagged like its cells would be. -->
-    <p
-      v-if="data !== null && failure !== null && !renderFailed && error !== 'unauthorized'"
-      class="stale-note"
-      role="status"
-    >
-      {{ failure }} Showing the last good data from
-      {{ updatedAt !== null ? formatClock(updatedAt) : "earlier" }}: it may be out of date.
-    </p>
+    <div class="live" role="status">
+      <ConnectionNote v-if="note !== null" :words="note" :since="updatedAt" :now="checkedAt" />
+    </div>
     <p v-if="view.kind === 'words'" class="words" role="status">{{ view.text }}</p>
-    <template v-else>
+    <template v-else-if="view.kind === 'row'">
       <p v-if="view.scan.datedInFuture" class="stale-note">
         This scan is dated in the future ({{ formatTime(view.scan.scannedAt) }}): do not read it as
         fresh.
@@ -168,6 +174,10 @@ h2 {
 
 .count {
   color: var(--text-muted);
+}
+
+.live {
+  display: contents;
 }
 
 .words {

@@ -352,4 +352,30 @@ describe("version footer", () => {
     await flushPromises();
     expect(wrapper.find(".version").text()).toBe("Version unknown");
   });
+
+  test.each([
+    ["online", () => window.dispatchEvent(new Event("online"))],
+    ["a return to the tab", () => document.dispatchEvent(new Event("visibilitychange"))],
+  ])("an unknown version is read again on %s, and a known one is not", async (_, trigger) => {
+    let up = false;
+    const read = vi.fn(() =>
+      up
+        ? Promise.resolve(new Response(JSON.stringify({ version: "1.2.3" }), { status: 200 }))
+        : Promise.reject(new TypeError("offline")),
+    );
+    vi.stubGlobal("fetch", (url: string) =>
+      String(url) === "/api/version" ? read() : new Promise(() => undefined),
+    );
+    const { wrapper } = await mountAt("/alerts");
+    await flushPromises();
+    up = true;
+    trigger();
+    await flushPromises();
+    expect(wrapper.find(".version").text()).toBe("Version 1.2.3");
+    const reads = read.mock.calls.length;
+    trigger();
+    await flushPromises();
+    expect(read).toHaveBeenCalledTimes(reads);
+    wrapper.unmount();
+  });
 });

@@ -5,6 +5,7 @@ import { POLL_INTERVAL_MS } from "../src/composables/usePolled";
 import OverviewBoard from "../src/views/OverviewBoard.vue";
 import boardSource from "../src/views/OverviewBoard.vue?raw";
 import { syntheticOverview } from "../dev/seed";
+import { toThreshold } from "./retries";
 
 // The services table links to the Service board; these tests mount the board without a router.
 config.global.stubs = { RouterLink: RouterLinkStub };
@@ -153,6 +154,7 @@ describe("OverviewBoard", () => {
     delete (bad.services[0]!.prod as { status?: unknown }).status;
     fetchMock.mockResolvedValue(json(200, bad));
     const w = await board();
+    await toThreshold();
     expect(w.find("table").exists()).toBe(false);
     expect(w.text()).toContain("cannot read");
   });
@@ -170,12 +172,15 @@ describe("OverviewBoard", () => {
     const w = await board();
     const live = () => w.get("[role='status']").text();
     expect(live()).toBe("");
-    fetchMock.mockRejectedValueOnce(new TypeError("offline"));
+    fetchMock.mockRejectedValue(new TypeError("offline"));
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    expect(live()).toBe("");
+    await toThreshold();
     expect(live()).toContain("may be out of date");
     // A fresh Response per call: a body can be read once.
     fetchMock.mockImplementation(() => Promise.resolve(json(200, syntheticOverview("prod"))));
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    await flushPromises();
     expect(live()).toContain("Updates have resumed");
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
     expect(live()).toBe("");
@@ -318,6 +323,7 @@ describe("OverviewBoard", () => {
   test("with no data, a server error is words, not a blank or a raw error", async () => {
     fetchMock.mockResolvedValue(json(503, { error: "overview unavailable" }));
     const w = await board();
+    await toThreshold();
     expect(w.get("[role='alert']").text()).toContain("The Satlink server reported an error.");
     expect(w.find("table").exists()).toBe(false);
   });
@@ -361,11 +367,11 @@ describe("OverviewBoard", () => {
     const w = await board();
     fetchMock.mockRejectedValue(new TypeError("offline"));
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
-    await flushPromises();
+    await toThreshold();
     expect(w.find("table").exists()).toBe(true);
     expect(w.get(".stale-note").text()).toContain("could not be reached");
     expect(w.get(".stale-note").text()).toContain("may be out of date");
-    expect(w.get(".data").classes()).toContain("outdated");
+    expect(w.find(".outdated").exists()).toBe(false);
   });
 });
 

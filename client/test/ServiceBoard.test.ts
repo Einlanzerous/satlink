@@ -17,6 +17,7 @@ import ServiceHead from "../src/components/service/ServiceHead.vue";
 import ServiceKpis from "../src/components/service/ServiceKpis.vue";
 import { POLL_INTERVAL_MS } from "../src/composables/usePolled";
 import { describeAvailability, formatAvailability, formatCoverage } from "../src/lib/service";
+import { toThreshold } from "./retries";
 import { createAppRouter } from "../src/router";
 import ServiceBoard from "../src/views/ServiceBoard.vue";
 
@@ -232,7 +233,6 @@ describe("the heading's facts and state dot", () => {
         env: "prod" as const,
         prod: block,
         comparison: null,
-        outdated: false,
       },
       global: { plugins: [router] },
     });
@@ -382,6 +382,7 @@ describe("the board", () => {
     const broken = { ...rest, prod: { ...prodOf(), traffic: undefined } };
     fetchMock.mockResolvedValue(json(200, broken));
     const { w } = await boardAt("/services/svc-alpha");
+    await toThreshold();
     expect(w.text()).toContain("sent an answer this board cannot read");
     expect(w.find(".kpis").exists()).toBe(false);
     expect(isService(broken, "svc-alpha", "prod")).toBe(false);
@@ -393,10 +394,10 @@ describe("the board", () => {
     const { w } = await boardAt("/services/svc-alpha");
     serve(() => json(503, {}));
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
-    await flushPromises();
+    await toThreshold();
     expect(w.text()).toContain("it may be out of date");
     expect(headingOf(w)).toEqual(["svc-alpha"]);
-    expect(w.find(".head .facts.outdated").exists()).toBe(true);
+    expect(w.find(".outdated").exists()).toBe(false);
   });
 
   test("a 403 shows the Access required state instead of drawing anything", async () => {

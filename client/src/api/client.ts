@@ -4,6 +4,7 @@ import type {
   PracticesResponse,
   ServiceResponse,
 } from "@satlink/shared";
+import { signInRecovered } from "../lib/signin-reload";
 import { isOverview } from "./overview-shape";
 import { isPractices } from "./practices-shape";
 import { isService } from "./service-shape";
@@ -12,10 +13,24 @@ import { isService } from "./service-shape";
  * Why a read produced no data. A caller renders the class, never a raw error or a half-parsed
  * body: `unauthorized` (403, or 401), `server` (5xx), `network` (no answer, or too slow) and `invalid`
  * (an answer that is not the contract: another status, bad JSON, or the wrong shape), `not_found`
- * (404: the server's fixed answer for a name it does not know, never read for its body) and `config` (the API base is not one this page may call).
+ * (404: the server's fixed answer for a name it does not know, never read for its body), `config`
+ * (the API base is not one this page may call) and `signin` (the answer was a redirect, which the
+ * API never sends: the Access session appears to have ended).
  */
-export type ApiError = "unauthorized" | "server" | "network" | "invalid" | "not_found" | "config";
-export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: ApiError };
+export type ApiError =
+  "unauthorized" | "server" | "network" | "invalid" | "not_found" | "config" | "signin";
+
+/** What a failed request looked like, for the console. Never a body, a header or a cookie. */
+export interface FailureDetail {
+  /** The API path, without the query. */
+  path: string;
+  /** Absent when no answer arrived. */
+  status?: number;
+  responseType?: string;
+}
+
+export type ApiResult<T> =
+  { ok: true; data: T } | { ok: false; error: ApiError; detail?: FailureDetail };
 
 const TIMEOUT_MS = 10_000;
 
@@ -42,7 +57,9 @@ export function resolveBase(): string | null {
 /**
  * One authenticated GET under the API base. `parse` is the boundary check: it returns the typed
  * value or null, and null is `invalid`, so a body that is not the contract is never presented as
- * data. The Service board (SATL-47) reuses this with its own `parse`.
+ * data. A redirect is not followed: the edge answers a lapsed Access session with a 302 to its
+ * cross-origin login, which `fetch` would fail to follow and report as a network failure, so it
+ * is answered as `signin` instead. The Service board (SATL-47) reuses this with its own `parse`.
  */
 export async function apiGet<T>(
   path: string,
@@ -60,32 +77,40 @@ export async function apiGet<T>(
     response = await fetch(`${base}${path}${qs === "" ? "" : `?${qs}`}`, {
       headers,
       cache: "no-store",
+      redirect: "manual",
       signal:
         signal === undefined
           ? AbortSignal.timeout(TIMEOUT_MS)
           : AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
     });
   } catch {
-    return { ok: false, error: "network" };
+    return { ok: false, error: "network", detail: { path } };
   }
 
-  // The origin answers 403 to a request without a valid Access assertion (the edge answers a
-  // 302 to the login, which fetch cannot follow and reports as `network`).
-  if (response.status === 401 || response.status === 403) {
-    return { ok: false, error: "unauthorized" };
-  }
-  if (response.status === 404) return { ok: false, error: "not_found" };
-  if (response.status >= 500) return { ok: false, error: "server" };
-  if (!response.ok) return { ok: false, error: "invalid" };
+  const failed = (error: ApiError): ApiResult<T> => ({
+    ok: false,
+    error,
+    detail: { path, status: response.status, responseType: response.type },
+  });
+
+  // Before any status check: an opaque redirect has status 0 and nothing readable.
+  if (response.type === "opaqueredirect") return failed("signin");
+  // The origin answers 403 to a request without a valid Access assertion.
+  if (response.status === 401 || response.status === 403) return failed("unauthorized");
+  if (response.status === 404) return failed("not_found");
+  if (response.status >= 500) return failed("server");
+  if (!response.ok) return failed("invalid");
 
   let body: unknown;
   try {
     body = await response.json();
   } catch {
-    return { ok: false, error: "invalid" };
+    return failed("invalid");
   }
   const data = parse(body);
-  return data === null ? { ok: false, error: "invalid" } : { ok: true, data };
+  if (data === null) return failed("invalid");
+  signInRecovered(path);
+  return { ok: true, data };
 }
 
 export function getOverview(
