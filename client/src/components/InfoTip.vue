@@ -4,12 +4,12 @@ import { computed, nextTick, onUnmounted, ref, useId, watch } from "vue";
 // A note behind an "i". A hovering mouse, keyboard focus or a tap shows it; Escape, a second
 // activation, leaving it or a press elsewhere hides it. The text stays in the DOM while hidden, so
 // the button's description is there for a screen reader without opening anything.
-// `glyph` swaps the "i" for a character that already means something where the tip sits (the "?" of
-// an Unprobed chip), so the tip never adds a second icon.
+// The `trigger` slot replaces the "i" with content that already says something where the tip sits (an
+// Unprobed chip), so the tip adds no icon; the whole slot is then the button, and its text is its name.
 // The note is placed against the nearest positioned ancestor, not the button: give it one that
 // fits the window, and the note takes its width from it and cannot leave it sideways.
-defineProps<{ label: string; glyph?: string }>();
-defineSlots<{ default(): unknown }>();
+defineProps<{ label?: string }>();
+defineSlots<{ default(): unknown; trigger?(): unknown }>();
 
 const id = useId();
 const root = ref<HTMLElement | null>(null);
@@ -84,12 +84,13 @@ onUnmounted(() => listen(false));
     <button
       type="button"
       class="trigger"
+      :class="{ wrapping: $slots.trigger !== undefined }"
       :aria-label="label"
       :aria-describedby="id"
       @focus="focused = true"
       @click="toggle"
     >
-      <span v-if="glyph !== undefined" aria-hidden="true" class="glyph">{{ glyph }}</span>
+      <slot v-if="$slots.trigger" name="trigger" />
       <svg
         v-else
         aria-hidden="true"
@@ -140,15 +141,23 @@ onUnmounted(() => listen(false));
   cursor: pointer;
 }
 
-/* The chip's own glyph: same size and tone as before, inside the chip rather than beside it. */
-.trigger:has(.glyph) {
-  width: 22px;
-  height: 22px;
-  margin-block: -3px;
-  margin-inline: -3px 0;
+/* Wrapping content (a chip's glyph and text): the button is the whole of it, so the target, the
+   hover and the focus ring are the content's own size and shape. */
+.trigger.wrapping {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+  height: auto;
+  margin: 0;
+  border-radius: inherit;
   color: inherit;
   font: inherit;
-  font-weight: 700;
+  cursor: help;
+}
+
+.trigger.wrapping:hover {
+  background: transparent;
+  color: inherit;
 }
 
 .trigger:hover {

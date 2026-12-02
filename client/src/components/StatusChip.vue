@@ -6,16 +6,30 @@ import { STATE_SPECS, type CellState } from "../lib/state-spec";
 
 const props = defineProps<{ state: ServiceHealthState | CellState; note?: string }>();
 
+// With a note the whole chip is the tooltip's trigger: one button, no second icon.
 const spec = computed(() => STATE_SPECS[props.state]);
 </script>
 
 <template>
-  <span class="chip" :class="[`tone-${spec.tone}`, { unknown: spec.unknown }]" :data-state="state">
-    <!-- With a note the glyph is the tooltip's trigger: no second icon beside the chip. -->
-    <InfoTip v-if="note !== undefined" :label="`About ${spec.label}`" :glyph="spec.glyph">{{
-      note
-    }}</InfoTip>
-    <span v-else aria-hidden="true" class="glyph">{{ spec.glyph }}</span>
+  <InfoTip
+    v-if="note !== undefined"
+    class="chip tipped"
+    :class="[`tone-${spec.tone}`, { unknown: spec.unknown }]"
+    :data-state="state"
+  >
+    <template #trigger>
+      <span aria-hidden="true" class="glyph">{{ spec.glyph }}</span>
+      <span>{{ spec.label }}</span>
+    </template>
+    {{ note }}
+  </InfoTip>
+  <span
+    v-else
+    class="chip"
+    :class="[`tone-${spec.tone}`, { unknown: spec.unknown }]"
+    :data-state="state"
+  >
+    <span aria-hidden="true" class="glyph">{{ spec.glyph }}</span>
     <span>{{ spec.label }}</span>
   </span>
 </template>
@@ -30,6 +44,16 @@ const spec = computed(() => STATE_SPECS[props.state]);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+}
+
+/* The padding moves to the button, so the whole chip is the target. */
+.tipped {
+  padding: 0;
+}
+
+.tipped :deep(.trigger) {
+  padding: 3px 9px;
+  gap: 6px;
 }
 
 .glyph {

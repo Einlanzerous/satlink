@@ -225,8 +225,13 @@ test.describe("an unprobed service", () => {
       await expect(row.getByText("Unprobed")).toBeVisible();
       const note = row.getByRole("tooltip");
       await expect(note).toBeHidden();
-      const trigger = row.getByRole("button", { name: "About Unprobed" });
-      await expect(trigger).toHaveText("?");
+      const trigger = row.getByRole("button", { name: "Unprobed" });
+      await expect(trigger).toHaveText("?Unprobed");
+      // The text, not only the glyph, is the target.
+      await row.getByText("Unprobed", { exact: true }).hover();
+      await expect(note).toBeVisible();
+      await page.mouse.move(0, 0);
+      await expect(note).toBeHidden();
       await trigger.focus();
       await expect(note).toBeVisible();
       await expect(note).toHaveText(sentence);
