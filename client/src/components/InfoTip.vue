@@ -4,9 +4,11 @@ import { computed, nextTick, onUnmounted, ref, useId, watch } from "vue";
 // A note behind an "i". A hovering mouse, keyboard focus or a tap shows it; Escape, a second
 // activation, leaving it or a press elsewhere hides it. The text stays in the DOM while hidden, so
 // the button's description is there for a screen reader without opening anything.
+// `glyph` swaps the "i" for a character that already means something where the tip sits (the "?" of
+// an Unprobed chip), so the tip never adds a second icon.
 // The note is placed against the nearest positioned ancestor, not the button: give it one that
 // fits the window, and the note takes its width from it and cannot leave it sideways.
-defineProps<{ label: string }>();
+defineProps<{ label: string; glyph?: string }>();
 defineSlots<{ default(): unknown }>();
 
 const id = useId();
@@ -87,7 +89,9 @@ onUnmounted(() => listen(false));
       @focus="focused = true"
       @click="toggle"
     >
+      <span v-if="glyph !== undefined" aria-hidden="true" class="glyph">{{ glyph }}</span>
       <svg
+        v-else
         aria-hidden="true"
         width="16"
         height="16"
@@ -134,6 +138,17 @@ onUnmounted(() => listen(false));
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+}
+
+/* The chip's own glyph: same size and tone as before, inside the chip rather than beside it. */
+.trigger:has(.glyph) {
+  width: 22px;
+  height: 22px;
+  margin-block: -3px;
+  margin-inline: -3px 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
 }
 
 .trigger:hover {

@@ -141,6 +141,8 @@ describe("the detailed table", () => {
       const status = row.get(".status-line");
       expect(status.text()).toContain("Unprobed");
       expect(status.find(".detail").exists()).toBe(false);
+      expect(status.findAll("button")).toHaveLength(1);
+      expect(status.find("svg").exists()).toBe(false);
       expect(row.find(".chip[data-state='unprobed']").exists()).toBe(true);
       expect(status.get('[role="tooltip"]').text()).toBe("No health endpoint is registered.");
       expect(row.find("[data-state=healthy]").exists()).toBe(false);

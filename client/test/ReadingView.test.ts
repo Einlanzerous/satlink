@@ -85,7 +85,13 @@ describe("ReadingView", () => {
       expect(w.find(".detail").exists()).toBe(false);
       const note = w.get('[role="tooltip"]');
       expect(note.text()).toBe(sentence);
-      expect(w.get("button").attributes("aria-describedby")).toBe(note.attributes("id"));
+      // The chip's own "?" is the trigger: one button, inside the chip, and no icon beside it.
+      const buttons = w.findAll("button");
+      expect(buttons).toHaveLength(1);
+      expect(w.get(".chip").find("button").text()).toBe("?");
+      expect(buttons[0]!.attributes("aria-label")).toBe("About Unprobed");
+      expect(buttons[0]!.attributes("aria-describedby")).toBe(note.attributes("id"));
+      expect(w.find("svg").exists()).toBe(false);
       expect(w.findAll(".chip, .label, .detail").map((e) => e.text())).not.toContain(sentence);
     }
   });

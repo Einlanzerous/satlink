@@ -2,7 +2,6 @@
 import { computed } from "vue";
 import { formatTime } from "../lib/format";
 import { describeReading, staleAsOf, type AnyReading } from "../lib/reading";
-import InfoTip from "./InfoTip.vue";
 import StatusChip from "./StatusChip.vue";
 
 // Draws one reading of any kind, honestly. The `value` slot draws a measurement; every other
@@ -29,8 +28,7 @@ const staleAt = computed(() => {
       <!-- The sentence lives in the tooltip on every surface, so an unprobed row is as tall as a
            probed one; the label stays visible and the note is reachable by focus and touch. -->
       <span class="unprobed">
-        <StatusChip state="unprobed" />
-        <InfoTip label="About Unprobed">{{ text.detail }}</InfoTip>
+        <StatusChip state="unprobed" :note="text.detail" />
       </span>
     </template>
     <template v-else-if="reading.kind === 'not_wired' || reading.kind === 'unavailable'">

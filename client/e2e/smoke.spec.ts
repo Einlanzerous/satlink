@@ -225,7 +225,9 @@ test.describe("an unprobed service", () => {
       await expect(row.getByText("Unprobed")).toBeVisible();
       const note = row.getByRole("tooltip");
       await expect(note).toBeHidden();
-      await row.getByRole("button", { name: "About Unprobed" }).focus();
+      const trigger = row.getByRole("button", { name: "About Unprobed" });
+      await expect(trigger).toHaveText("?");
+      await trigger.focus();
       await expect(note).toBeVisible();
       await expect(note).toHaveText(sentence);
       await page.keyboard.press("Escape");

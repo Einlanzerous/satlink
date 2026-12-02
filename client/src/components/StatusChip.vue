@@ -1,16 +1,21 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { ServiceHealthState } from "@satlink/shared";
+import InfoTip from "./InfoTip.vue";
 import { STATE_SPECS, type CellState } from "../lib/state-spec";
 
-const props = defineProps<{ state: ServiceHealthState | CellState }>();
+const props = defineProps<{ state: ServiceHealthState | CellState; note?: string }>();
 
 const spec = computed(() => STATE_SPECS[props.state]);
 </script>
 
 <template>
   <span class="chip" :class="[`tone-${spec.tone}`, { unknown: spec.unknown }]" :data-state="state">
-    <span aria-hidden="true" class="glyph">{{ spec.glyph }}</span>
+    <!-- With a note the glyph is the tooltip's trigger: no second icon beside the chip. -->
+    <InfoTip v-if="note !== undefined" :label="`About ${spec.label}`" :glyph="spec.glyph">{{
+      note
+    }}</InfoTip>
+    <span v-else aria-hidden="true" class="glyph">{{ spec.glyph }}</span>
     <span>{{ spec.label }}</span>
   </span>
 </template>
