@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.2](https://github.com/Einlanzerous/satlink/compare/v0.14.1...v0.14.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **web:** show the unprobed sentence as a tooltip on the label (SATL-160) ([#97](https://github.com/Einlanzerous/satlink/issues/97)) ([e8afa31](https://github.com/Einlanzerous/satlink/commit/e8afa316330f6d1970a9df7b7bf9bf73d05380aa))
+
 ## [0.14.1](https://github.com/Einlanzerous/satlink/compare/v0.14.0...v0.14.1) (2026-12-02)
 
 
