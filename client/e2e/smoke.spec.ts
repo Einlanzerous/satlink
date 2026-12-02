@@ -214,3 +214,22 @@ test.describe("the services legend by touch", () => {
     await expect(note).toBeHidden();
   });
 });
+
+test.describe("an unprobed service", () => {
+  const sentence = "No health endpoint is registered.";
+
+  for (const path of ["/", "/services"]) {
+    test(`${path} keeps the label and shows the sentence only in its tooltip`, async ({ page }) => {
+      await page.goto(path);
+      const row = page.getByRole("row").filter({ hasText: "svc-charlie" });
+      await expect(row.getByText("Unprobed")).toBeVisible();
+      const note = row.getByRole("tooltip");
+      await expect(note).toBeHidden();
+      await row.getByRole("button", { name: "About Unprobed" }).focus();
+      await expect(note).toBeVisible();
+      await expect(note).toHaveText(sentence);
+      await page.keyboard.press("Escape");
+      await expect(note).toBeHidden();
+    });
+  }
+});

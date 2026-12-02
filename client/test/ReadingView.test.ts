@@ -75,6 +75,21 @@ describe("ReadingView", () => {
     expect(w.find(".v").exists()).toBe(false);
   });
 
+  test("unprobed keeps its label and puts the sentence in a tooltip, in the full and compact view", () => {
+    for (const compact of [false, true]) {
+      const w = mount(ReadingView<number>, { props: { reading: unprobed, compact } });
+      const sentence = describeReading(unprobed).detail;
+      expect(sentence).toBe("No health endpoint is registered.");
+      // Visible text is the label alone; the sentence is only in the tooltip, described by the button.
+      expect(w.get(".chip").text()).toContain("Unprobed");
+      expect(w.find(".detail").exists()).toBe(false);
+      const note = w.get('[role="tooltip"]');
+      expect(note.text()).toBe(sentence);
+      expect(w.get("button").attributes("aria-describedby")).toBe(note.attributes("id"));
+      expect(w.findAll(".chip, .label, .detail").map((e) => e.text())).not.toContain(sentence);
+    }
+  });
+
   test("not_wired says what wires it and draws no value", () => {
     const w = render(notWired);
     expect(w.text()).toContain("Not wired");
