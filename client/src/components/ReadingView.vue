@@ -6,7 +6,8 @@ import StatusChip from "./StatusChip.vue";
 
 // Draws one reading of any kind, honestly. The `value` slot draws a measurement; every other
 // kind is drawn here and none of them can pass for a number, a zero or a healthy state.
-// `compact` keeps the label and moves the explanation into a tooltip, for dense cells.
+// `compact` keeps the label and moves the explanation into a tooltip, for dense cells; an unprobed
+// reading always does, since its one sentence is the same on every row.
 const props = defineProps<{ reading: AnyReading<T>; compact?: boolean }>();
 defineSlots<{ value(props: { value: T }): unknown }>();
 
@@ -24,8 +25,11 @@ const staleAt = computed(() => {
       <slot name="value" :value="reading.value" />
     </template>
     <template v-else-if="reading.kind === 'unprobed'">
-      <StatusChip state="unprobed" :title="text.detail" />
-      <span v-if="!compact" class="detail">{{ text.detail }}</span>
+      <!-- The sentence lives in the tooltip on every surface, so an unprobed row is as tall as a
+           probed one; the label stays visible and the note is reachable by focus and touch. -->
+      <span class="unprobed">
+        <StatusChip state="unprobed" :note="text.detail" />
+      </span>
     </template>
     <template v-else-if="reading.kind === 'not_wired' || reading.kind === 'unavailable'">
       <span class="label" :title="compact ? text.detail : undefined">{{ text.label }}</span>
@@ -43,6 +47,19 @@ const staleAt = computed(() => {
   align-items: baseline;
   gap: 2px 8px;
   min-width: 0;
+}
+
+/* The note is placed against the nearest positioned ancestor (InfoTip), so this is the anchor; its
+   width would be the label's, so the note gets the window's instead. */
+.unprobed {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.unprobed :deep(.note) {
+  max-width: min(52ch, calc(100vw - 48px));
 }
 
 .label {

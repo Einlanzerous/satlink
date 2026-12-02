@@ -133,6 +133,22 @@ describe("the detailed table", () => {
     expect(w.get(".footnote").text()).toContain("since the container was last recreated");
   });
 
+  test("an unprobed service prints no sentence under its label, on either board", async () => {
+    seeded();
+    for (const component of [ServicesBoard, OverviewBoard]) {
+      const { w } = await board(component);
+      const row = w.findAll("tbody tr").find((r) => r.get("a").text() === "svc-charlie")!;
+      const status = row.get(".status-line");
+      expect(status.text()).toContain("Unprobed");
+      expect(status.find(".detail").exists()).toBe(false);
+      expect(status.findAll("button")).toHaveLength(1);
+      expect(status.find("svg").exists()).toBe(false);
+      expect(row.find(".chip[data-state='unprobed']").exists()).toBe(true);
+      expect(status.get('[role="tooltip"]').text()).toBe("No health endpoint is registered.");
+      expect(row.find("[data-state=healthy]").exists()).toBe(false);
+    }
+  });
+
   test("a measured zero is a 0, and a gap is words with its reason said once per pair", async () => {
     seeded();
     const { w } = await board(ServicesBoard);

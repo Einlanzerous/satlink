@@ -75,6 +75,44 @@ describe("ReadingView", () => {
     expect(w.find(".v").exists()).toBe(false);
   });
 
+  test("unprobed keeps its label and puts the sentence in a tooltip, in the full and compact view", () => {
+    for (const compact of [false, true]) {
+      const w = mount(ReadingView<number>, { props: { reading: unprobed, compact } });
+      const sentence = describeReading(unprobed).detail;
+      expect(sentence).toBe("No health endpoint is registered.");
+      // Visible text is the label alone; the sentence is only in the tooltip, described by the button.
+      expect(w.get(".chip").text()).toContain("Unprobed");
+      expect(w.find(".detail").exists()).toBe(false);
+      const note = w.get('[role="tooltip"]');
+      expect(note.text()).toBe(sentence);
+      // The whole chip is the one trigger: glyph and text inside a single button, no icon beside it.
+      const buttons = w.findAll("button");
+      expect(buttons).toHaveLength(1);
+      const button = buttons[0]!;
+      expect(button.text()).toBe("?Unprobed");
+      // Name is the visible text (the glyph is aria-hidden); no aria-label that could drop it.
+      expect(button.attributes("aria-label")).toBeUndefined();
+      expect(button.get(".glyph").attributes("aria-hidden")).toBe("true");
+      expect(button.attributes("aria-describedby")).toBe(note.attributes("id"));
+      expect(w.find("svg").exists()).toBe(false);
+      expect(w.findAll(".chip, .label, .detail").map((e) => e.text())).not.toContain(sentence);
+    }
+  });
+
+  test("hovering the text, not only the glyph, opens the tooltip; Escape closes it", async () => {
+    const w = mount(ReadingView<number>, { props: { reading: unprobed }, attachTo: document.body });
+    const note = w.get('[role="tooltip"]').element as HTMLElement;
+    expect(note.style.display).toBe("none");
+    // pointerenter does not bubble: the chip is the tip's root, so entering any part of it (text
+    // included) is this event on it. The e2e hovers the text itself.
+    await w.get(".chip").trigger("pointerenter", { pointerType: "mouse" });
+    expect(note.style.display).not.toBe("none");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await w.vm.$nextTick();
+    expect(note.style.display).toBe("none");
+    w.unmount();
+  });
+
   test("not_wired says what wires it and draws no value", () => {
     const w = render(notWired);
     expect(w.text()).toContain("Not wired");
