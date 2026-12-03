@@ -6,7 +6,8 @@ import ReadingView from "./ReadingView.vue";
 
 // A service's name with its probe status: a mark whose glyph differs per state, and words under
 // the name. Only a fresh healthy reading keeps the words off screen (the mark and the legend say
-// it); every other state, and any stale one, prints them.
+// it); every other state, and any stale one, prints them. A status with no value keeps its label
+// and says why in the same tooltip as every other cell of the table, so the row stays short.
 const props = defineProps<{ reading: StatusReading }>();
 defineSlots<{ default(): unknown }>();
 
@@ -26,7 +27,7 @@ const mark = computed(() => statusMark(props.reading));
     <span class="name-line"><slot /></span>
     <span class="status-line" :class="{ 'sr-only': mark.quiet }">
       <span class="sr-only">Status: </span>
-      <ReadingView :reading="reading">
+      <ReadingView :reading="reading" compact>
         <template #value="{ value }">
           <span class="words" :class="`text-${mark.tone}`"
             >{{ mark.label
