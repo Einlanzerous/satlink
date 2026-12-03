@@ -208,10 +208,11 @@ a bigger version of the Overview's card.
   980 px or more it adds Requests, Restarts and Uptime columns and the short sha beside the version, one line per
   ordinary service. Windows and coverage are in the headers and under the table, never per cell. A narrower card
   draws the Overview's set.
-- In the four-column set a version or p95 with no value draws its label ("Unavailable", "Not wired") with the
-  reason in the tooltip, so a gap does not make the row several times taller. The wide detailed table prints the
-  reason under the label in every cell; when p95 and Requests, or Restarts and Uptime, have the same reason, only the
-  first of the pair prints it.
+- A version, p95, requests, restarts or uptime with no value draws its label ("Unavailable", "Not wired") with the
+  reason in the same `InfoTip` an Unprobed chip uses (hover, focus, tap; the label is the button's name), on the
+  Overview's card and on the Services page alike, so a gap never makes a row taller and no sentence is printed in a
+  cell. A "stale, as of" mark stays printed beside the value. The cards (`ReadingView` without `compact`) print the
+  reason, where they have room.
 - The dev chip reads "dev <version>" and is drawn only when dev is ahead. A ledger gap or a stale "in sync" is
   drawn with the word "dev" beside it.
 - The 24 h bars differ in height as well as colour: a healthy hour is full, unreachable shorter, unhealthy

@@ -109,6 +109,10 @@ describe("the detailed table", () => {
     const row = w.findAll("tbody tr").find((r) => r.get("a").text() === name)!;
     return (selector: string) => row.get(selector);
   };
+  const cellsOfBoard = async (
+    component: typeof ServicesBoard | typeof OverviewBoard,
+    name: string,
+  ) => cellsOf((await board(component)).w, name);
   const seeded = () =>
     fetchMock.mockImplementation(() => Promise.resolve(json(200, syntheticOverview("prod"))));
 
@@ -149,27 +153,30 @@ describe("the detailed table", () => {
     }
   });
 
-  test("a measured zero is a 0, and a gap is words with its reason said once per pair", async () => {
+  test("a measured zero is a 0, and a gap is its label with the reason in a tooltip, on either board", async () => {
     seeded();
-    const { w } = await board(ServicesBoard);
-    expect(cellsOf(w, "svc-delta")(".rate").text()).toBe("0 / min");
-    const echo = cellsOf(w, "svc-echo");
+    expect((await cellsOfBoard(ServicesBoard, "svc-delta"))(".rate").text()).toBe("0 / min");
     const reason = "No sample in the last 24 hours.";
-    for (const [first, second] of [
-      [".p95", ".rate"],
-      [".restarts", ".uptime"],
-    ] as const) {
-      expect(echo(first).get(".detail").text()).toBe(reason);
-      expect(echo(second).get(".label").text()).toBe("Unavailable");
-      expect(echo(second).find(".detail").exists()).toBe(false);
-      expect(echo(second).attributes("title")).toBe(reason);
-    }
-    for (const cell of [".rate", ".restarts", ".uptime"]) {
-      expect(echo(cell).text()).not.toMatch(/\d+ (\/ min|[dhs]\b)|^0/);
+    for (const component of [ServicesBoard, OverviewBoard]) {
+      const echo = await cellsOfBoard(component, "svc-echo");
+      const cells =
+        component === ServicesBoard ? [".p95", ".rate", ".restarts", ".uptime"] : [".p95"];
+      expect(echo(".status-line").find(".detail").exists()).toBe(false);
+      for (const cell of cells) {
+        const td = echo(cell);
+        expect(td.get(".label").text()).toBe("Unavailable");
+        expect(td.find(".detail").exists()).toBe(false);
+        expect(td.attributes("title")).toBeUndefined();
+        expect(td.get('[role="tooltip"]').text()).toBe(reason);
+        expect(td.get("button").attributes("aria-describedby")).toBe(
+          td.get('[role="tooltip"]').attributes("id"),
+        );
+        expect(td.text()).not.toMatch(/\d+ (\/ min|[dhs]\b)|^0/);
+      }
     }
   });
 
-  test("two cells that fail for different reasons each say their own", async () => {
+  test("two cells that fail for different reasons each say their own, in their own tooltip", async () => {
     const body = syntheticOverview("prod");
     const row = body.services.find((s) => s.name === "svc-echo")!;
     row.prod!.startedAt = {
@@ -181,7 +188,11 @@ describe("the detailed table", () => {
     };
     fetchMock.mockImplementation(() => Promise.resolve(json(200, body)));
     const { w } = await board(ServicesBoard);
-    expect(cellsOf(w, "svc-echo")(".uptime .detail").text()).toContain("nothing for this service");
+    const echo = cellsOf(w, "svc-echo");
+    expect(echo(".uptime").get('[role="tooltip"]').text()).toContain("nothing for this service");
+    expect(echo(".restarts").get('[role="tooltip"]').text()).toBe(
+      "No sample in the last 24 hours.",
+    );
   });
 
   test("the Overview's card has none of it", async () => {

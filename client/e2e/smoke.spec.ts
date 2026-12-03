@@ -240,3 +240,58 @@ test.describe("an unprobed service", () => {
     });
   }
 });
+
+// The same tooltip on the Services page and the Overview's card for a reading with no value; the
+// sentence is never printed in a cell and the rows stay as they were.
+for (const [path, width] of [
+  ["/services", 1440],
+  ["/services", 1280],
+  ["/", 1440],
+] as const) {
+  test(`a gap's reason is a tooltip on its label on ${path} at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(path);
+    const row = page.locator("tbody tr", { hasText: "svc-echo" }).first();
+    await row.waitFor();
+    const sentence = "No sample in the last 24 hours.";
+    const trigger = row.locator("td.p95").getByRole("button", { name: "Unavailable" });
+    await expect(trigger).toBeVisible();
+    // Printed nowhere in the table, and no native title to compete with the tooltip.
+    await expect(page.locator("tbody .detail")).toHaveCount(0);
+    await expect(page.locator("tbody").getByText(sentence).locator("visible=true")).toHaveCount(0);
+    await expect(row.locator("td[title]")).toHaveCount(0);
+    await expect(trigger).toHaveAccessibleDescription(sentence);
+    await trigger.hover();
+    await expect(page.getByRole("tooltip").filter({ hasText: sentence })).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect(page.getByRole("tooltip").filter({ hasText: sentence })).toBeHidden();
+    await trigger.focus();
+    await expect(page.getByRole("tooltip").filter({ hasText: sentence })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("tooltip").filter({ hasText: sentence })).toBeHidden();
+    // Inside the card, and nothing scrolls sideways.
+    await trigger.hover();
+    const box = (await page.getByRole("tooltip").filter({ hasText: sentence }).boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  });
+}
+
+test("on the Services page a reason wraps to at most two lines and an ordinary row stays one", async ({
+  page,
+}) => {
+  for (const width of [1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/services");
+    await page.locator("tbody tr").first().waitFor();
+    const heights = await page
+      .locator("tbody tr")
+      .evaluateAll((rows) =>
+        Object.fromEntries(
+          rows.map((r) => [r.querySelector("a")!.textContent, r.getBoundingClientRect().height]),
+        ),
+      );
+    expect(heights["svc-alpha"]).toBe(44);
+    for (const h of Object.values(heights)) expect(h).toBeLessThanOrEqual(2 * 44);
+  }
+});

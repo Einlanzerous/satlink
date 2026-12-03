@@ -2,12 +2,15 @@
 import { computed } from "vue";
 import { formatTime } from "../lib/format";
 import { describeReading, staleAsOf, type AnyReading } from "../lib/reading";
+import InfoTip from "./InfoTip.vue";
 import StatusChip from "./StatusChip.vue";
 
 // Draws one reading of any kind, honestly. The `value` slot draws a measurement; every other
 // kind is drawn here and none of them can pass for a number, a zero or a healthy state.
-// `compact` keeps the label and moves the explanation into a tooltip, for dense cells; an unprobed
-// reading always does, since its one sentence is the same on every row.
+// `compact` keeps the label and moves the explanation into the same InfoTip an unprobed chip uses
+// (hover, focus, tap), for dense cells and every table; an unprobed reading always does, since its
+// one sentence is the same on every row. Without it the sentence is printed, where a card has room
+// and an operator should not have to ask for it.
 const props = defineProps<{ reading: AnyReading<T>; compact?: boolean }>();
 defineSlots<{ value(props: { value: T }): unknown }>();
 
@@ -32,7 +35,15 @@ const staleAt = computed(() => {
       </span>
     </template>
     <template v-else-if="reading.kind === 'not_wired' || reading.kind === 'unavailable'">
-      <span class="label" :title="compact ? text.detail : undefined">{{ text.label }}</span>
+      <span v-if="compact" class="tip">
+        <InfoTip>
+          <template #trigger
+            ><span class="label">{{ text.label }}</span></template
+          >
+          {{ text.detail }}
+        </InfoTip>
+      </span>
+      <span v-else class="label">{{ text.label }}</span>
       <span v-if="reading.kind === 'not_wired'" class="ticket">{{ reading.ticket }}</span>
       <span v-if="!compact" class="detail">{{ text.detail }}</span>
     </template>
@@ -51,14 +62,16 @@ const staleAt = computed(() => {
 
 /* The note is placed against the nearest positioned ancestor (InfoTip), so this is the anchor; its
    width would be the label's, so the note gets the window's instead. */
-.unprobed {
+.unprobed,
+.tip {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 2px;
 }
 
-.unprobed :deep(.note) {
+.unprobed :deep(.note),
+.tip :deep(.note) {
   max-width: min(52ch, calc(100vw - 48px));
 }
 

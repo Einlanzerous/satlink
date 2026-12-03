@@ -1,16 +1,15 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { EnvBlock, OverviewEnv, Reading, ServiceRow } from "@satlink/shared";
+import type { EnvBlock, OverviewEnv, ServiceRow } from "@satlink/shared";
 import { formatDuration, scaleLatency } from "../lib/format";
-import { describeReading } from "../lib/reading";
 import Card from "./Card.vue";
 import DayCells from "./DayCells.vue";
 import InfoTip from "./InfoTip.vue";
 import ReadingView from "./ReadingView.vue";
 import ServiceStatus from "./ServiceStatus.vue";
 
-// `detailed` is the Services page: on a wide card it adds the commit, requests, restarts and uptime,
-// and prints why a cell has no value. A narrower card draws the Overview's set.
+// `detailed` is the Services page: on a wide card it adds the commit, requests, restarts and uptime.
+// A narrower card draws the Overview's set. Both say why a cell has no value in the same tooltip.
 const props = withDefaults(
   defineProps<{
     services: ServiceRow[];
@@ -50,17 +49,6 @@ function windowOf(key: "p95" | "requestRate"): string | null {
 }
 const p95Window = computed(() => windowOf("p95"));
 const rateWindow = computed(() => windowOf("requestRate"));
-
-// Why a cell has no value, for its tooltip on a card too narrow to print it.
-function why<T>(r: Reading<T>): string | undefined {
-  return r.kind === "value" ? undefined : describeReading(r).detail;
-}
-
-// Two neighbouring cells from one source usually fail for one reason: the second keeps its label
-// and leaves the sentence to the first.
-function saidBefore<A, B>(first: Reading<A>, second: Reading<B>): boolean {
-  return second.kind !== "value" && why(first) === why(second);
-}
 
 function uptime(startedAt: string): string {
   return formatDuration((Date.parse(props.generatedAt) - Date.parse(startedAt)) / 1000);
@@ -130,9 +118,9 @@ function devNeedsName({ devChip }: ServiceRow): boolean {
                 <span v-if="env === 'both'" class="env-tag">{{ block.env }}</span>
               </ServiceStatus>
             </th>
-            <td role="cell" class="version" :title="why(block.identity)">
+            <td role="cell" class="version">
               <div class="version-line">
-                <ReadingView :reading="block.identity" :compact="!detailed">
+                <ReadingView :reading="block.identity" compact>
                   <template #value="{ value }">
                     <span
                       v-if="value.version !== null"
@@ -153,7 +141,7 @@ function devNeedsName({ devChip }: ServiceRow): boolean {
                 </ReadingView>
                 <span v-if="showDevChip(block, row)" class="dev">
                   <span v-if="devNeedsName(row)" class="muted">dev</span>
-                  <ReadingView :reading="row.devChip" :compact="!detailed">
+                  <ReadingView :reading="row.devChip" compact>
                     <template #value="{ value }">
                       <span v-if="value.releasesAhead > 0" class="ahead"
                         >dev {{ value.devVersion ?? "ahead"
@@ -164,9 +152,9 @@ function devNeedsName({ devChip }: ServiceRow): boolean {
                 </span>
               </div>
             </td>
-            <td role="cell" class="p95" :title="why(block.p95)">
+            <td role="cell" class="p95">
               <span class="narrow-label" aria-hidden="true">p95</span>
-              <ReadingView :reading="block.p95" :compact="!detailed">
+              <ReadingView :reading="block.p95" compact>
                 <template #value="{ value }">
                   <span class="mono figure" :title="`Worst of last ${value.windowMinutes} min`"
                     >{{ scaleLatency(value.ms).value }} {{ scaleLatency(value.ms).unit }}</span
@@ -175,11 +163,8 @@ function devNeedsName({ devChip }: ServiceRow): boolean {
               </ReadingView>
             </td>
             <template v-if="detailed">
-              <td role="cell" class="extra rate" :title="why(block.requestRate)">
-                <ReadingView
-                  :reading="block.requestRate"
-                  :compact="saidBefore(block.p95, block.requestRate)"
-                >
+              <td role="cell" class="extra rate">
+                <ReadingView :reading="block.requestRate" compact>
                   <template #value="{ value }">
                     <span class="mono figure" :title="`Mean of last ${value.windowMinutes} min`"
                       >{{ Math.round(value.perMinute * 10) / 10 }} / min</span
@@ -187,18 +172,15 @@ function devNeedsName({ devChip }: ServiceRow): boolean {
                   </template>
                 </ReadingView>
               </td>
-              <td role="cell" class="extra restarts" :title="why(block.restarts)">
-                <ReadingView :reading="block.restarts">
+              <td role="cell" class="extra restarts">
+                <ReadingView :reading="block.restarts" compact>
                   <template #value="{ value }">
                     <span class="mono figure">{{ value }}</span>
                   </template>
                 </ReadingView>
               </td>
-              <td role="cell" class="extra uptime" :title="why(block.startedAt)">
-                <ReadingView
-                  :reading="block.startedAt"
-                  :compact="saidBefore(block.restarts, block.startedAt)"
-                >
+              <td role="cell" class="extra uptime">
+                <ReadingView :reading="block.startedAt" compact>
                   <template #value="{ value }">
                     <span class="mono figure">{{ uptime(value) }}</span>
                   </template>
@@ -293,12 +275,11 @@ table {
   padding: 12px 18px 0;
 }
 
-/* The Services page's extra columns, commit and printed reasons wait for a card wide enough. */
+/* The Services page's extra columns and commit wait for a card wide enough. */
 th.extra,
 td.extra,
 .sha,
-.extra-note,
-td :deep(.detail) {
+.extra-note {
   display: none;
 }
 
@@ -417,10 +398,6 @@ td :deep(.stale-mark),
     display: inline;
   }
 
-  .detailed td :deep(.detail) {
-    display: block;
-  }
-
   .detailed .col-version {
     width: 23%;
   }
@@ -439,7 +416,7 @@ td :deep(.stale-mark),
   }
 }
 
-/* With more room, "stale, as of" fits on one line and a printed reason wraps less. */
+/* With more room, "stale, as of" fits on one line. */
 @container (min-width: 1140px) {
   .detailed .col-version {
     width: 21%;

@@ -136,10 +136,35 @@ describe("ReadingView", () => {
     expect(texts.every((t) => t.length > 10)).toBe(true);
   });
 
-  test("compact keeps the label and moves the explanation to the tooltip", () => {
-    const w = mount(ReadingView<number>, { props: { reading: notWired, compact: true } });
-    expect(w.text()).toContain("Not wired");
-    expect(w.text()).not.toContain("No alerts yet.");
-    expect(w.get(".label").attributes("title")).toContain("No alerts yet.");
+  test("compact keeps the label and moves the explanation into the shared InfoTip", () => {
+    for (const reading of [notWired, unavailable]) {
+      const sentence = describeReading(reading).detail;
+      const w = mount(ReadingView<number>, { props: { reading, compact: true } });
+      expect(w.find(".detail").exists()).toBe(false);
+      expect(w.find("[title]").exists()).toBe(false);
+      const note = w.get('[role="tooltip"]');
+      expect(note.text()).toBe(sentence);
+      // One button, named by the visible label alone, no icon beside it.
+      const button = w.get("button");
+      expect(w.findAll("button")).toHaveLength(1);
+      expect(button.text()).toBe(describeReading(reading).label);
+      expect(button.attributes("aria-label")).toBeUndefined();
+      expect(button.attributes("aria-describedby")).toBe(note.attributes("id"));
+      expect(w.find("svg").exists()).toBe(false);
+      expect(button.find("[data-kind]").exists()).toBe(false);
+    }
+  });
+
+  test("not compact still prints the sentence, with no tooltip", () => {
+    const w = render(notWired);
+    expect(w.get(".detail").text()).toContain("No alerts yet.");
+    expect(w.find("button").exists()).toBe(false);
+  });
+
+  test("a compact stale unavailable reading keeps its as-of mark printed", () => {
+    const stale: AnyReading<number> = { ...unavailable, stale: true, asOf: "2026-01-01T10:00:00Z" };
+    const w = mount(ReadingView<number>, { props: { reading: stale, compact: true } });
+    expect(w.get(".stale-mark").text()).toContain("stale, as of");
+    expect(w.get("button").text()).not.toContain("stale");
   });
 });

@@ -257,7 +257,9 @@ describe("OverviewBoard", () => {
     expect(row(w, "svc-foxtrot").get(".p95").text()).toContain("stale, as of");
     const gap = row(w, "svc-echo").get(".p95 .label");
     expect(gap.text()).toBe("Unavailable");
-    expect(gap.attributes("title")).toContain("No sample in the last 24 hours.");
+    expect(row(w, "svc-echo").get('.p95 [role="tooltip"]').text()).toContain(
+      "No sample in the last 24 hours.",
+    );
     expect(row(w, "svc-alpha").get(".ahead").text()).toBe("dev 2.5.0 is ahead");
     expect(row(w, "svc-delta").find(".dev .muted").exists()).toBe(false);
   });
