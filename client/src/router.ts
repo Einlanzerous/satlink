@@ -1,6 +1,4 @@
-import type { Ref } from "vue";
 import { createRouter, createWebHistory, type Router, type RouterHistory } from "vue-router";
-import type { ApiError } from "./api/client";
 import { installChunkRecovery } from "./chunk-recovery";
 import { LINKED_PAGES, NAV_ITEMS } from "./nav";
 
@@ -13,10 +11,13 @@ const BUILT = {
   practices: () => import("./views/PracticesBoard.vue"),
 };
 
-const held = new WeakMap<Router, Readonly<Ref<ApiError | null>>>();
+const recoveries = new WeakMap<Router, ReturnType<typeof installChunkRecovery>>();
 
 /** Why a navigation is being held after a chunk failed to load, or null (chunk-recovery.ts). */
-export const heldNavigation = (router: Router) => held.get(router);
+export const heldNavigation = (router: Router) => recoveries.get(router)?.stalled;
+
+/** The path that failed to load again after its one load, or null (chunk-recovery.ts). */
+export const blockedNavigation = (router: Router) => recoveries.get(router)?.blocked;
 
 export function createAppRouter(history: RouterHistory = createWebHistory()) {
   const router = createRouter({
@@ -49,6 +50,6 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
     ],
   });
 
-  held.set(router, installChunkRecovery(router));
+  recoveries.set(router, installChunkRecovery(router));
   return router;
 }

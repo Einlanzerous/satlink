@@ -104,3 +104,39 @@ test("a board whose files cannot load is held, then loads styled by itself", asy
   await expect(page.locator(".pill").first()).toHaveCSS("min-height", "36px");
   await expect.poll(() => page.evaluate(() => window.name)).toBe("");
 });
+
+test("a board whose files fail again after its one load says so, and loads on the reader's button", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.locator("tbody tr").first().waitFor();
+  const stylesheet = /\/assets\/PracticesBoard-.*\.css$/;
+  await page.route(stylesheet, (route) => route.abort());
+
+  // The server answers, so the one automatic load happens; the stylesheet fails in it too.
+  await page.getByRole("link", { name: "Practices" }).click();
+  const note = page.locator(".held-note");
+  await expect(note).toContainText("could not be loaded", { timeout: 30_000 });
+  await expect(note).not.toContainText("opens when the server answers");
+  await expect(note.getByRole("button", { name: "Reload page" })).toBeVisible();
+  // Words, never a board or a number.
+  await expect(page.locator("table")).toHaveCount(0);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+
+  // Nothing loops: the page stays put until the reader chooses.
+  let loads = 0;
+  page.on("load", () => loads++);
+  await page.waitForTimeout(3_000);
+  expect(loads).toBe(0);
+
+  // The button tries once, and says so again while the files are still out of reach.
+  await note.getByRole("button", { name: "Reload page" }).click();
+  await expect.poll(() => loads).toBe(1);
+  await expect(note).toContainText("could not be loaded");
+
+  await page.unroute(stylesheet);
+  await note.getByRole("button", { name: "Reload page" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Practices" })).toBeVisible();
+  await expect(page.locator("table")).toBeVisible();
+  await expect(page.locator(".held-note")).toHaveCount(0);
+});
