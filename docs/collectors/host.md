@@ -28,7 +28,9 @@ Env: `HOST_DISK_MOUNTS`, comma-separated absolute paths, default `/mnt/ssd_stora
 statfs-es the container's overlay: a real number about the wrong disk, which nothing here can
 detect. A path that does not exist is `unavailable`. `statfs` on a stale NFS mount blocks in the
 kernel and cannot be killed: the collector timeout bounds the run (it is recorded `error`) and frees
-the slot, so each later run starts another call that can block too, an accepted limit.
+the slot, so the collector remembers the unsettled call and, while it is pending, a run is `unavailable`
+("previous statfs of <mount> still pending") without starting another (SATL-155). It reads again once the
+call settles. At most one blocked call per mount.
 
 **Device id (SATL-62).** A third sample, `disk_device_id` (`stat(mount).dev`), lets the Overview count two
 configured paths on one filesystem once. It is left out (never written as 0) when the `stat` fails or reports 0,

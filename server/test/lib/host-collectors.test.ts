@@ -86,6 +86,49 @@ describe("disk", () => {
   });
 });
 
+describe("disk overlap guard (SATL-155)", () => {
+  test("a statfs that never settles is not stacked; the next read waits for it, never zero", async () => {
+    let calls = 0;
+    let settle!: (s: { bsize: number; blocks: number; bfree: number }) => void;
+    const c = createDiskCollector("/stale", {
+      statfs: () => {
+        calls++;
+        return new Promise((resolve) => {
+          settle = resolve;
+        });
+      },
+      deviceOf: async () => 2049,
+      now,
+    });
+    // The first run is abandoned at its deadline, as collectorTask does.
+    void c.collect(ctx);
+    for (let i = 0; i < 3; i++) {
+      expect(await c.collect(ctx)).toEqual({
+        unavailable: "previous statfs of /stale still pending",
+      });
+    }
+    expect(calls).toBe(1);
+    settle({ bsize: 4096, blocks: 1000, bfree: 250 });
+    await new Promise((r) => setTimeout(r, 0));
+    const again = c.collect(ctx);
+    settle({ bsize: 4096, blocks: 1000, bfree: 250 });
+    expect(await again).toHaveProperty("samples");
+    expect(calls).toBe(2);
+  });
+  test("a rejected statfs also releases the guard", async () => {
+    let calls = 0;
+    const c = createDiskCollector("/d", {
+      statfs: async () => {
+        calls++;
+        throw errno("EIO");
+      },
+    });
+    expect(await c.collect(ctx)).toEqual({ unavailable: "cannot statfs /d: EIO" });
+    expect(await c.collect(ctx)).toEqual({ unavailable: "cannot statfs /d: EIO" });
+    expect(calls).toBe(2);
+  });
+});
+
 describe("memory", () => {
   test("used is MemTotal - MemAvailable, in bytes", () => {
     expect(parseMeminfo(fx("meminfo.txt"))).toEqual({

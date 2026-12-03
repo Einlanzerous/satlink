@@ -50,14 +50,25 @@ export function createDiskCollector(mount: string, deps: DiskDeps = {}): Collect
   const stat = deps.statfs ?? (statfs as StatFs);
   const deviceOf = deps.deviceOf ?? (async (p: string) => (await fsStat(p)).dev);
   const now = deps.now ?? clock.now;
+  // statfs on a stale network mount blocks in the kernel and cannot be cancelled, and the run's
+  // timeout only frees the slot. Remember the unsettled call so a later tick does not start
+  // another behind it (same guard as the GPU collector).
+  let pending: Promise<FsStats> | undefined;
   return {
     name: `host-disk:${mount}`,
     intervalMs: 60_000,
     timeoutMs: 5_000,
     async collect() {
+      if (pending) return { unavailable: `previous statfs of ${mount} still pending` };
       let raw: FsStats;
       try {
-        raw = await stat(mount);
+        const call = (async () => stat(mount))();
+        pending = call;
+        const clear = () => {
+          pending = undefined;
+        };
+        call.then(clear, clear);
+        raw = await call;
       } catch (err) {
         const code = (err as NodeJS.ErrnoException).code;
         return { unavailable: `cannot statfs ${mount}: ${code ?? (err as Error).message}` };
