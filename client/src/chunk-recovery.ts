@@ -16,8 +16,13 @@ const CHUNK_FAILED =
   /dynamically imported module|Importing a module script failed|Unable to preload CSS/i;
 
 /** Installs the recovery. The answer is why a held navigation is still held, once worth saying. */
-export function installChunkRecovery(router: Router): Readonly<Ref<ApiError | null>> {
+export function installChunkRecovery(router: Router): {
+  stalled: Readonly<Ref<ApiError | null>>;
+  /** The path whose one load has been spent and whose files failed again, or null. */
+  blocked: Readonly<Ref<string | null>>;
+} {
   const stalled = shallowRef<ApiError | null>(null);
+  const blocked = shallowRef<string | null>(null);
   // Set by the first failure, for the life of the document.
   let broken = false;
   /** The path the reader chose last: a failure for any other is not worth holding. */
@@ -59,7 +64,12 @@ export function installChunkRecovery(router: Router): Readonly<Ref<ApiError | nu
 
   function hold(path: string) {
     // This path already had its one load and has not rendered since.
-    if (window.name === RELOADED + path) return release();
+    // Said in words: the reader's own "Reload page" is the only way to try it again, so it cannot loop.
+    if (window.name === RELOADED + path) {
+      release();
+      blocked.value = path;
+      return;
+    }
     if (held === null) window.addEventListener("online", ask);
     held = path;
     void ask();
@@ -67,6 +77,7 @@ export function installChunkRecovery(router: Router): Readonly<Ref<ApiError | nu
 
   router.beforeEach((to) => {
     chosen = to.fullPath;
+    blocked.value = null;
     // The failed stylesheet is still in this document, so an in-page retry could draw an
     // unstyled board: every later navigation is a full load too.
     if (!broken) return true;
@@ -83,12 +94,14 @@ export function installChunkRecovery(router: Router): Readonly<Ref<ApiError | nu
       if (window.name === RELOADED + to.fullPath) window.name = "";
       // The reader is on another page now.
       release();
+      blocked.value = null;
     } else if (isNavigationFailure(failure, NavigationFailureType.duplicated)) {
       // Choosing the page already shown replaces the held target with nothing to load.
       chosen = to.fullPath;
       release();
+      blocked.value = null;
     }
   });
 
-  return stalled;
+  return { stalled, blocked };
 }

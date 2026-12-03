@@ -265,6 +265,9 @@ The four boards and the Service board's practices card share these rules (`compo
   navigation in that document takes the same path. After 4 failed asks a note at the bottom of the shell
   says so, with "Reload page". Choosing another page replaces the held one. A path gets one such load
   until it renders (`window.name`).
+  When that one load is spent and the path's files fail again (SATL-159), the shell's bottom note says "The page
+  you chose could not be loaded" with "Reload page", which loads that path afresh. Nothing reloads by itself, so
+  it cannot loop; choosing another page, or the one shown, clears it. The board area stays empty (no board, no figure).
 - Each rise to flagged or signed out writes one `console.warn`: path, error class, status,
   `response.type`, count and `navigator.onLine`.
 - **Mock:** the cookie `satlink-mock=down` (503) or `signin` (cross-origin 302) breaks `/api` for that

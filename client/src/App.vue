@@ -7,14 +7,19 @@ import ConnectionNote from "./components/ConnectionNote.vue";
 import SideNav from "./components/SideNav.vue";
 import { HEADER_SLOT } from "./header-slot";
 import { ERROR_TEXT } from "./lib/api-errors";
-import { heldNavigation } from "./router";
+import { blockedNavigation, heldNavigation } from "./router";
 import { useTheme } from "./theme";
 
 const PHONE = "(max-width: 900px)";
 
 const route = useRoute();
-const held = heldNavigation(useRouter());
+const router = useRouter();
+const held = heldNavigation(router);
+const blocked = blockedNavigation(router);
 const heldWords = computed(() => {
+  if (blocked?.value != null) {
+    return "The page you chose could not be loaded: some of its files did not arrive, even after the page was loaded afresh once. Reload the page to try again.";
+  }
   const error = held?.value;
   if (error !== "network" && error !== "server") return null;
   return `${ERROR_TEXT[error]} The page you chose opens when the server answers. Retrying every 30 s.`;
@@ -114,7 +119,12 @@ onUnmounted(() => {
       <RouterView />
       <!-- At the bottom: a board's own note is pinned to the top. -->
       <div class="held" role="status">
-        <ConnectionNote v-if="heldWords !== null" class="held-note" :words="heldWords" />
+        <ConnectionNote
+          v-if="heldWords !== null"
+          class="held-note"
+          :words="heldWords"
+          :reload-to="blocked ?? undefined"
+        />
       </div>
     </main>
   </div>

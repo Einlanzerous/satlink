@@ -4,7 +4,7 @@ import ReloadButton from "./ReloadButton.vue";
 
 // What a flagged or signed-out reader is told, in words, with the reload button. `since` is the
 // time of the last good data still drawn below, or null when none is.
-defineProps<{ words: string; since?: Date | null; now?: Date }>();
+defineProps<{ words: string; since?: Date | null; now?: Date; reloadTo?: string }>();
 </script>
 
 <template>
@@ -15,7 +15,7 @@ defineProps<{ words: string; since?: Date | null; now?: Date }>();
         Showing the last good data from {{ formatClock(since, now) }}: it may be out of date.
       </template>
     </p>
-    <ReloadButton />
+    <ReloadButton :to="reloadTo" />
   </div>
 </template>
 

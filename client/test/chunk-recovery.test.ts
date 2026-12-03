@@ -3,7 +3,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { createMemoryHistory } from "vue-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import App from "../src/App.vue";
-import { createAppRouter, heldNavigation } from "../src/router";
+import { blockedNavigation, createAppRouter, heldNavigation } from "../src/router";
 
 const CSS = "Unable to preload CSS for /assets/PracticesBoard-abc.css";
 const MESSAGES = [
@@ -32,7 +32,7 @@ function routerWith(message = CSS) {
     await router.push(path).catch(() => undefined);
     await flushPromises();
   };
-  return { router, load, go, held: heldNavigation(router)! };
+  return { router, load, go, held: heldNavigation(router)!, blocked: blockedNavigation(router)! };
 }
 
 async function after(ms: number) {
@@ -140,12 +140,15 @@ describe("a chunk that fails to load", () => {
     // The document after the load: the same path fails again, and is not loaded again.
     const second = routerWith();
     await second.go("/broken");
+    expect(second.blocked.value).toBe("/broken");
     await second.go("/broken");
+    expect(second.blocked.value).toBe("/broken");
     expect(assign).not.toHaveBeenCalled();
     expect(window.name).toBe("satlink:chunk-reload:/broken");
     // Another path may still be loaded.
     await second.go("/alerts");
     expect(assign.mock.calls).toEqual([["/alerts"]]);
+    expect(second.blocked.value).toBeNull();
     // Once the path renders, the guard clears.
     window.name = "satlink:chunk-reload:/fine";
     await routerWith().go("/fine");
@@ -169,5 +172,36 @@ describe("a chunk that fails to load", () => {
     expect(note.text()).toContain("The Satlink server could not be reached.");
     expect(note.text()).toContain("The page you chose opens when the server answers.");
     expect(note.find("button").text()).toBe("Reload page");
+  });
+
+  test("a path whose one load is spent says so in words, with a button that loads it afresh", async () => {
+    window.matchMedia = (() => ({
+      matches: false,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })) as unknown as typeof window.matchMedia;
+    window.name = "satlink:chunk-reload:/broken";
+    const { router, go, blocked } = routerWith();
+    await go("/fine");
+    const w = mount(App, { global: { plugins: [router] } });
+    mounted.push(w);
+    expect(w.find(".held-note").exists()).toBe(false);
+    // The shell reads the version for the nav on its own.
+    const before = probes();
+    await go("/broken");
+    const note = w.get(".held-note");
+    expect(note.text()).toContain("could not be loaded");
+    expect(note.text()).not.toContain("opens when the server answers");
+    // No server question and no automatic load: only the reader's button tries again.
+    expect(probes()).toBe(before);
+    await after(60_000);
+    expect(assign).not.toHaveBeenCalled();
+    await note.get("button").trigger("click");
+    expect(assign.mock.calls).toEqual([["/broken"]]);
+    // Choosing a page that loads takes the note away.
+    await go("/fine");
+    expect(blocked.value).toBeNull();
+    await flushPromises();
+    expect(w.find(".held-note").exists()).toBe(false);
   });
 });

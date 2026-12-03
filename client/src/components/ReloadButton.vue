@@ -1,6 +1,9 @@
 <script setup lang="ts">
 // The way out when waiting does not help: a fresh document, which also passes the Access login.
-const reload = () => window.location.reload();
+// `to` is a page to load afresh instead of the one shown, for a board whose files failed twice.
+const props = defineProps<{ to?: string }>();
+const reload = () =>
+  props.to === undefined ? window.location.reload() : window.location.assign(props.to);
 </script>
 
 <template>
