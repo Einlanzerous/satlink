@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.14.3](https://github.com/Einlanzerous/satlink/compare/v0.14.2...v0.14.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **collector:** do not stack statfs calls on a blocked mount (SATL-155) ([#99](https://github.com/Einlanzerous/satlink/issues/99)) ([68fbfc6](https://github.com/Einlanzerous/satlink/commit/68fbfc6ecd69f781a737b7c5943e3f6c7816cf97))
+* **web:** same tooltip for readings with no value on the Services page (SATL-160) ([#101](https://github.com/Einlanzerous/satlink/issues/101)) ([2431c30](https://github.com/Einlanzerous/satlink/commit/2431c3085fc6f84cfab29eb2b0f5790540c6c816))
+* **web:** say in words when a board's files fail again after its one load (SATL-159) ([#100](https://github.com/Einlanzerous/satlink/issues/100)) ([1b5dd7e](https://github.com/Einlanzerous/satlink/commit/1b5dd7e3efca3cd4bc03cbeb760f717f5d9296b8))
+
 ## [0.14.2](https://github.com/Einlanzerous/satlink/compare/v0.14.1...v0.14.2) (2026-12-02)
 
 
