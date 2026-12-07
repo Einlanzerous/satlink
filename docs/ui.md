@@ -326,3 +326,31 @@ The sidebar's foot draws one quiet line, "Version <x>", read on load from `GET /
 while it is unknown. `dev` is drawn as reported. A failed or malformed
 read, and the moment before it answers, draw "Version unknown", never a guess. It is hidden on the collapsed
 rail (the `lbl` class). The mock serves a synthetic `1.4.2`.
+
+# LLM usage card (SATL-102)
+
+A full-width card on the Overview between the Services / The box row and the lower row (`LlmUsageCard.vue`),
+drawn from `panels.llmUsage` (`docs/api.md`, `docs/collectors/llm-usage.md`) and the design's `LlmUsage*`
+frames (Claude Design artifact `NftrwLWgGHi4vtGDiapqZj`, version 1796597257-8ba1). It links nowhere and there
+is no Service card or drill-down for it (the figure is an estate total, not Switchyard's health).
+
+- **One place decides** (`lib/llm-usage.ts`): every reading kind (`cardView`, `figure`, ending in a `never`
+  check) and every reason class (`REASON_VIEW`, a `Record` over `UnavailableReason`), so a new kind or class
+  is a compile error. The component only draws.
+- **States:** a measured day (five figures and the 7 day share-of-tokens strip); a lower bound (an unpriced
+  model: "at least" on both spend figures, the "excludes unpriced models" chip, an "unpriced" tag; the tooltip
+  is hedged because "unpriced" is inferred); stale (the collector missed runs: figures kept, amber border,
+  window chip "to HH:00" from the producer sweep hour, "hasn't completed a run since" the collector's last run);
+  unavailable (earlier figures hidden; one sentence each for `switchyard_unreachable`, `producer_stale`,
+  `token_not_instance_wide`; any other class is the generic chip with no cause sentence); not wired (the
+  collector is not registered or has never run: "This is not zero usage."); zero calls (0, $0.00 and 0 are
+  numbers, the p95 reads "no calls", never 0). The error rate is always the dashed "Not wired: needs SWY-535"
+  chip.
+- **Times are UTC** (the windows are UTC days): `formatUtc`, `formatUtcClock`.
+- **Width, not viewport:** the card sizes itself by container query. Below 720 px figures go two by two with
+  the error rate as one row; below 460 px the legend names the top model and counts the rest, the strip still
+  draws all of them. The phone (390) and the Fold's inner screen (1088 x 821) are web viewports, not native
+  clients; the Fold has no two-pane Glance here, so the card follows the board's single column.
+- **Mock:** `GET /__llm/<value|lower_bound|stale|unreachable|producer_stale|token_not_instance_wide|`
+  `generic_unavailable|not_wired|not_run|zero_calls|fold>` on the mock (`client/dev/seed.ts`, invented names),
+  or a `satlink-llm=<name>` cookie for one browser context (the e2e tests use it).

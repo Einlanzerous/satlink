@@ -11,6 +11,7 @@ import HeaderControls from "../components/HeaderControls.vue";
 import EnvToggle from "../components/EnvToggle.vue";
 import DevNotice from "../components/DevNotice.vue";
 import OverviewActions from "../components/OverviewActions.vue";
+import LlmUsageCard from "../components/LlmUsageCard.vue";
 import OverviewKpis from "../components/OverviewKpis.vue";
 import OverviewPanels from "../components/OverviewPanels.vue";
 import ServicesTable from "../components/ServicesTable.vue";
@@ -90,6 +91,7 @@ const noted = computed(
           </ServicesTable>
           <BoxCard :box="data.box" />
         </div>
+        <LlmUsageCard :reading="data.panels.llmUsage" :generated-at="data.generatedAt" />
         <OverviewPanels :panels="data.panels" />
       </div>
     </template>

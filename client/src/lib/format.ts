@@ -82,3 +82,37 @@ export function scaleLatency(ms: number): Latency {
   if (Math.round(ms / 100) / 10 < 60) return { value: one(ms / 1000), unit: "s" };
   return { value: one(ms / 60_000), unit: "min" };
 }
+
+/** A whole count with thousands separators: 1,284. */
+export const formatCount = (n: number): string => Math.round(n).toLocaleString("en-US");
+
+/** US dollars to the cent: $38.40, $1,204.00. */
+export function formatUsd(usd: number): string {
+  return `$${usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/** A token count in the unit it is read in: 812, 41.2 M, 3.1 B. Round first, then pick the unit. */
+export function formatTokens(n: number): string {
+  const one = (v: number) => String(Math.round(v * 10) / 10);
+  if (Math.round(n) < 1000) return String(Math.round(n));
+  if (Math.round(n / 100) / 10 < 1000) return `${one(n / 1000)} k`;
+  if (Math.round(n / 100_000) / 10 < 1000) return `${one(n / 1_000_000)} M`;
+  return `${one(n / 1_000_000_000)} B`;
+}
+
+/** The UTC clock time of an instant: "11:00". The LLM usage windows are UTC days, so the card says UTC. */
+export function formatUtcClock(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "an unknown time";
+  return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+}
+
+/** An instant in UTC, with its date only when it is not the UTC day of `now`: "11:00 UTC" or "3 Dec, 14:00 UTC". */
+export function formatUtc(iso: string, now: Date): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "an unknown time";
+  const sameDay = d.toISOString().slice(0, 10) === now.toISOString().slice(0, 10);
+  return sameDay
+    ? `${formatUtcClock(iso)} UTC`
+    : `${d.getUTCDate()} ${d.toLocaleString("en-GB", { month: "short", timeZone: "UTC" })}, ${formatUtcClock(iso)} UTC`;
+}
