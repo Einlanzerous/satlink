@@ -217,3 +217,25 @@ async function readCapped(res: Response, max: number): Promise<string | null> {
   }
   return Buffer.concat(chunks).toString("utf8");
 }
+
+/**
+ * The failure kind a fixed reason phrase belongs to, or null for a phrase this client does not
+ * produce. The collector run history stores only the phrase, so a reader that must act on the
+ * cause (the Overview gate) classifies it here instead of keeping a second copy of the table.
+ */
+export function switchyardReasonKind(reason: string): SwitchyardFailureKind | null {
+  const table: Array<[RegExp, SwitchyardFailureKind]> = [
+    [/^SWITCHYARD_URL is not set$/, "url_unset"],
+    [/^SWITCHYARD_TOKEN is not set/, "token_unset"],
+    [/^Switchyard refused the token \(HTTP \d{3}\)$/, "refused"],
+    [/^Switchyard redirected; /, "redirect"],
+    [/^Switchyard answered HTTP \d{3}$/, "http_status"],
+    [/^Switchyard did not answer within \d+ms$/, "timeout"],
+    [/^Switchyard request failed$/, "network"],
+    [/^Switchyard response could not be read in time$/, "network"],
+    [/^Switchyard answered with an oversized body$/, "oversize"],
+    [/^Switchyard answered with a body that is not JSON$/, "not_json"],
+    [/^Switchyard's .+ did not have the expected shape$/, "shape"],
+  ];
+  return table.find(([re]) => re.test(reason))?.[1] ?? null;
+}

@@ -117,6 +117,7 @@ export function buildService(s: ServiceSnapshot, env: OverviewEnv): ServiceRespo
       source: name,
       intervalMs: s.statuses.get(name)!.intervalMs,
       collectorStale: true,
+      lastRunAt: s.statuses.get(name)!.lastRun?.finishedAt ?? null,
     };
   };
 

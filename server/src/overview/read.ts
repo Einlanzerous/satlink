@@ -10,7 +10,8 @@ import { METRICS as LEDGER_METRIC } from "../collector/collectors/ledger/matrix.
 import { rollupRange } from "../store/rollup.js";
 import { DAY_MS, HOUR_MS, METRIC, type Db } from "../store/types.js";
 import type { DailyDiskPoint } from "../forecast.js";
-import type { Latest, LedgerRow, Snapshot, TrafficRow } from "./types.js";
+import { LLM_METRIC, LLM_SUBJECT } from "../collector/collectors/llm-usage/metrics.js";
+import type { Latest, LedgerRow, LlmUsageRun, Snapshot, TrafficRow } from "./types.js";
 import { dailyDiskSeries, latestKey } from "./shape.js";
 
 /**
@@ -146,6 +147,24 @@ export async function readLedger(db: Db, from: Date): Promise<Snapshot["ledger"]
   return { ts, rows: [...rows] };
 }
 
+/**
+ * The newest `llm-usage` run as one snapshot: every sample of a run carries the run's timestamp, so
+ * reading exactly that timestamp cannot keep a model or a p95 an older run wrote.
+ */
+export async function readLlmUsage(db: Db, from: Date): Promise<LlmUsageRun | null> {
+  const [newest] = await db.execute<{ ts_ms: number | null }>(sql`
+    SELECT (extract(epoch FROM max(ts)) * 1000)::float8 AS ts_ms FROM samples
+    WHERE subject = ${LLM_SUBJECT} AND metric = ${LLM_METRIC.callsToday} AND ts >= ${iso(from)}::timestamptz
+  `);
+  if (newest?.ts_ms == null) return null;
+  const ts = new Date(newest.ts_ms);
+  const rows = await db.execute<LedgerRow>(sql`
+    SELECT subject, metric, value, labels FROM samples
+    WHERE ts = ${iso(ts)}::timestamptz AND metric IN (${list(Object.values(LLM_METRIC))})
+  `);
+  return { ts, rows: [...rows] };
+}
+
 async function readDisk(db: Db, mount: string, now: Date): Promise<DailyDiskPoint[]> {
   const rows = await rollupRange(
     db,
@@ -169,12 +188,13 @@ export async function readSnapshot(
   >
 > {
   const from = new Date(now.getTime() - READ_WINDOW_MS);
-  const [latest, probeHistory, traffic, ledger, disks] = await Promise.all([
+  const [latest, probeHistory, traffic, ledger, llmUsage, disks] = await Promise.all([
     readLatest(db, from),
     readProbeHistory(db, from),
     readTraffic(db, from),
     readLedger(db, from),
+    readLlmUsage(db, from),
     Promise.all(mounts.map(async (m) => [m, await readDisk(db, m, now)] as const)),
   ]);
-  return { latest, probeHistory, traffic, ledger, diskDaily: new Map(disks) };
+  return { latest, probeHistory, traffic, ledger, llmUsage, diskDaily: new Map(disks) };
 }

@@ -1,6 +1,7 @@
 import type { Env } from "../env";
 import type { Db } from "../store/types";
 import { createLedgerCollector } from "./collectors/ledger";
+import { createLlmUsageCollector } from "./collectors/llm-usage";
 import { createPostgresCollector } from "./collectors/postgres/index";
 import { createTraefikCollector } from "./collectors/traefik";
 import type { Collector } from "./types";
@@ -29,6 +30,7 @@ export function buildCollectors(deps: CollectorDeps): Collector[] {
     ...createProbeDockerCollectors(deps),
     ...createHostCollectors(deps.env),
     createLedgerCollector({ env: deps.env }),
+    createLlmUsageCollector({ env: deps.env }),
     createTraefikCollector(deps),
     ...createActiveUsersCollectors(deps),
   ];

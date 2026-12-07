@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   createSwitchyardClient,
   readWhoAmI,
+  switchyardReasonKind,
   type SwitchyardFailureKind,
   type SwitchyardGetOptions,
   type SwitchyardResult,
@@ -106,6 +107,14 @@ describe("switchyard client: one kind, one fixed phrase", () => {
       expect(r.reason).toMatch(c.phrase);
     });
   }
+
+  test("a stored reason phrase maps back to its kind", async () => {
+    for (const [kind, c] of Object.entries(cases)) {
+      const r = await failure(setup(c.respond, c.env).client.get("/v1/x", Thing));
+      expect(switchyardReasonKind(r.reason)).toBe(kind as SwitchyardFailureKind);
+    }
+    expect(switchyardReasonKind("producer sweep stale")).toBeNull();
+  });
 
   test("the cases cover the whole union", () => {
     // A new kind added to the type makes `cases` fail to compile; this guards a stale list.
