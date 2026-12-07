@@ -12,6 +12,7 @@ import {
   type PracticeCoverageRow,
   type PracticesRow,
   type EnvBlock,
+  type LlmUsage,
   type OverviewEnv,
   type OverviewResponse,
   type DiskForecastView,
@@ -114,6 +115,32 @@ function hourStart(now: Date, back: number): string {
 
 function value<T>(v: T, now: Date, source: string, stale = false): Reading<T> {
   return { kind: "value", value: v, source, asOf: now.toISOString(), stale };
+}
+
+/** Synthetic: names, counts and dollars are invented (Trestle is public, invariant 16). */
+function syntheticLlmUsage(now: Date): Reading<LlmUsage> {
+  const n = (v: number) => value(v, now, "llm-usage");
+  const sweep = new Date(Math.floor(now.getTime() / 3_600_000) * 3_600_000);
+  return value(
+    {
+      calls: n(1284),
+      notionalUsd: { today: n(38.4), sevenDay: n(212.75), floor: false },
+      inputTokens: n(41_200_000),
+      outputTokens: n(2_900_000),
+      turnP95Ms: n(48_000),
+      models: [
+        { name: "model-alpha", provider: "provider-a", tokens: 54_000_000, unpriced: false },
+        { name: "model-beta", provider: "provider-a", tokens: 31_000_000, unpriced: false },
+        { name: "model-gamma", provider: "provider-a", tokens: 11_000_000, unpriced: false },
+        { name: "other", provider: "multiple", tokens: 4_000_000, unpriced: false, folded: 2 },
+      ],
+      producerSweepAt: sweep.toISOString(),
+      lastRunAt: now.toISOString(),
+      errorRate: { kind: "not_wired", ticket: "SWY-535", note: "Nothing records failed calls." },
+    },
+    now,
+    "llm-usage",
+  );
 }
 
 function cells(spec: Spec, now: Date): StatusCell[] {
@@ -420,6 +447,7 @@ export function syntheticOverview(
     panels: {
       practiceCoverage: syntheticCoverage(syntheticPractices(practices, now)),
       evals: wired("SATL-37"),
+      llmUsage: syntheticLlmUsage(now),
     },
     traffic: value({ routers: 9, unattributed: 0, intentional: 2 }, now, "traefik-rollup"),
     services: SPECS.map((s) => row(s, env, now)),

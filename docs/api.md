@@ -108,9 +108,13 @@ names every one.
 `collector_unavailable`, `collector_error`, `collector_not_run` (the collector's latest run, or none),
 `no_samples` (collector fine, no sample in the last 24 h), `not_in_source` (collector fine, the
 source has nothing for this service), `not_comparable` (dev and prod not both observed),
-`unrecognised_value` (a stored code newer than this reader). A collector whose latest run failed
+`unrecognised_value` (a stored code newer than this reader). Three more are only ever the `llm-usage`
+card's (SATL-102): `switchyard_unreachable` (Switchyard gave no usable answer), `producer_stale`
+(Switchyard's transcript sweep is stale, never ran or is not ok) and `token_not_instance_wide` (Satlink's
+token cannot see the whole estate); `docs/collectors/llm-usage.md` lists which stored reason is which
+class, and an unknown phrase stays `collector_unavailable`. A collector whose latest run failed
 reports `unavailable` for everything it feeds, even if it wrote samples earlier; on a failing run
-(`collector_unavailable`, `collector_error`) the reading carries `lastGoodAt`, the sample time of the
+(`collector_unavailable`, `collector_error` and those three) the reading carries `lastGoodAt`, the sample time of the
 newest good sample in the 24 h window (absent when there is none), so a client can say "last good 12
 min ago" without being handed a value. `series24h` and the trend are HISTORY: they are not gated by
 the latest run, so a row whose `status` is `unavailable` can still show its earlier cells.
@@ -135,7 +139,21 @@ the latest run, so a row whose `status` is `unavailable` can still show its earl
   un-promoted version), `activeUsers` (SATL-32: `{argosy, lyceum}`, two readings of `{measure, count}`, `watching_now` and `active_last_15m`, never summed; see `docs/collectors/active-users.md`; `not_wired` only while a collector is not registered, a measured 0 is a `value`), and `openAlerts`, `mtta` as `not_wired`
   naming SATL-9. The row is the design's four tiles; Practices and Evals are not KPI tiles but `panels`. The per-service Users column of the design
   is cut.
-- `panels` (SATL-110): `practiceCoverage` and `evals`. `practiceCoverage` is the Practices board's own
+- `panels.llmUsage` (SATL-102): `Reading<LlmUsage>`, the full-width LLM usage card; it is not in `kpis`.
+  `LlmUsage` is `{calls, notionalUsd: {today, sevenDay, floor}, inputTokens, outputTokens, turnP95Ms,
+models, producerSweepAt, lastRunAt, errorRate}`. Each figure is its own `Reading<number>`: a window
+  with no calls has a `turnP95Ms` of `unavailable` / `no_samples`, never 0, while a measured quiet day
+  has `calls`, spend and tokens of a real `value` 0. `notionalUsd` is the API list-price equivalent, not
+  money paid; `floor` is true when any model is unpriced, so both figures are a lower bound. `models` is
+  the 7 day share of tokens (input plus output), biggest first, at most 8 entries with `other` (and its
+  `folded` count) last; shares are `tokens` over the sum of the entries and `models` is empty when that is 0. `unpriced` on a model is an inference (docs/collectors/llm-usage.md). `producerSweepAt` is the hour
+  the figures run to and `lastRunAt` is the collector's last completed run. `errorRate` is always
+  `not_wired` with ticket `SWY-535`: it is never a number. The reading is `unavailable` with one of
+  `switchyard_unreachable`, `producer_stale`, `token_not_instance_wide` (or the generic classes) while the
+  latest run fails, hiding earlier figures; a `value` with `stale: true` keeps them when the collector
+  has not completed a run for 60 minutes after an `ok` run. No ticket, project, actor or session is ever
+  in the response.
+- `panels` (SATL-110): `practiceCoverage`, `evals` and (SATL-102, above) `llmUsage`. `practiceCoverage` is the Practices board's own
   per-column figures for the latest scan (`columns[].presentCells` and `applicableCells` of `GET /api/practices`),
   copied, never recounted: `{columns, scanStatus, reposUnreadable}`, one row per board column in board order.
   A row is `value` (`present`, `of` >= 1, `unreadable` counted apart) or `not_measured` with `why`

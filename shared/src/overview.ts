@@ -20,6 +20,15 @@ export const UNAVAILABLE_REASONS = [
   "collector_unavailable",
   /** The collector's latest run ended in `error`. */
   "collector_error",
+  /**
+   * `llm-usage` could not get an answer from Switchyard (timeout, network, a 5xx, a body that is not
+   * the shape asked for). Its own class so the card can say so and when Satlink tries again.
+   */
+  "switchyard_unreachable",
+  /** Switchyard answered, but its transcript sweep is stale, never ran, or its status is not ok. */
+  "producer_stale",
+  /** Switchyard answered, but the token is not instance-wide, so its totals would be a partial view. */
+  "token_not_instance_wide",
   /** The collector is registered but has not finished a run yet. */
   "collector_not_run",
   /** The collector is fine but this series has no sample in the read window. */
@@ -62,7 +71,8 @@ export interface Unavailable {
   /** When this was observed (a failing run's end), or null when there is no such moment. */
   asOf: string | null;
   /**
-   * Only on a failing run (`collector_unavailable`, `collector_error`): the sample time of the newest
+   * Only on a failing run (`collector_unavailable`, `collector_error` and the three `llm-usage`
+   * classes): the sample time of the newest
    * good sample the collector wrote, so a client can say "last good 12 min ago" without being handed
    * a value. Absent when there is none in the read window.
    */
@@ -307,10 +317,64 @@ export interface OverviewKpis {
   activeUsers: ActiveUsersKpi;
 }
 
+/**
+ * One model's share of the 7 day token total. `name` is as Switchyard recorded it, or `other` for
+ * everything past the cap (then `folded` counts the models in it). Shares are `tokens` over the sum
+ * of every entry, which is the whole 7 day total: they add to 100 percent.
+ */
+export interface LlmModelShare {
+  name: string;
+  /** The provider, or `multiple` for `other` and for a model served by more than one. */
+  provider: string;
+  /** Input plus output tokens; cache tokens are never counted. */
+  tokens: number;
+  /**
+   * Switchyard's own cost for this model summed to $0 over tokens above 0. An inference, not a flag
+   * Switchyard sets: wrong for a model priced at $0 and for one priced for only part of the window
+   * (docs/collectors/llm-usage.md).
+   */
+  unpriced: boolean;
+  /** Only on `other`: how many models it holds. */
+  folded?: number;
+  /** Only on `other`: at least one of them is unpriced. */
+  containsUnpriced?: boolean;
+}
+
+/**
+ * Switchyard's recorded LLM usage as estate totals (SATL-102): UTC-day windows, notional (API
+ * list-price equivalent) spend, never per ticket, project, session or prompt. Every figure is its
+ * own Reading, so a window with no calls has a p95 that is `unavailable / no_samples`, never 0,
+ * while a measured quiet day has calls, spend and tokens of a real 0.
+ */
+export interface LlmUsage {
+  /** Calls since 00:00 UTC. */
+  calls: Reading<number>;
+  notionalUsd: {
+    today: Reading<number>;
+    sevenDay: Reading<number>;
+    /** At least one model is unpriced, so both spend figures are a lower bound. */
+    floor: boolean;
+  };
+  inputTokens: Reading<number>;
+  outputTokens: Reading<number>;
+  /** Approximate: a call-weighted mean of daily p95s of turn time, not API latency. */
+  turnP95Ms: Reading<number>;
+  /** Biggest first, `other` last. Empty when the 7 day total is 0: no split, never 0 percent. */
+  models: LlmModelShare[];
+  /** The producer hour the figures run to: Switchyard's last completed sweep. */
+  producerSweepAt: string;
+  /** When this collector last completed a run (the stale sentence's "since HH:MM"). */
+  lastRunAt: string;
+  /** Always not wired: the producer records finished calls, never failed ones (SWY-535). */
+  errorRate: NotWired;
+}
+
 /** The lower row's panels (the design has no Practices or Evals KPI tile). */
 export interface OverviewPanels {
   practiceCoverage: Reading<PracticeCoverage>;
   evals: NotWired;
+  /** The full-width LLM usage card, between the Services/The box row and the lower row. */
+  llmUsage: Reading<LlmUsage>;
 }
 
 /** How the Traefik routers seen in the last day map to services (SATL-48). */

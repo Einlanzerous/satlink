@@ -36,6 +36,12 @@ export type LedgerRow = {
   labels: Record<string, unknown> | null;
 };
 
+/** The newest `llm-usage` run's samples: one run, so the model set and the p95 cannot mix runs. */
+export interface LlmUsageRun {
+  ts: Date;
+  rows: LedgerRow[];
+}
+
 /**
  * Everything the pure assembly reads: store contents plus the registered collectors' status.
  * Built by `readSnapshot` in production and by hand in unit tests.
@@ -55,6 +61,8 @@ export interface Snapshot {
   intentionalRouters: ReadonlyMap<string, string>;
   /** The newest ledger run, or null when no ledger sample exists in the window. */
   ledger: { ts: Date; rows: LedgerRow[] } | null;
+  /** The newest `llm-usage` run, or null when none exists in the window. */
+  llmUsage: LlmUsageRun | null;
   diskDaily: ReadonlyMap<string, DailyDiskPoint[]>;
   /** The practices board's own answer, so the tile cannot differ from it; null when its read failed. */
   practices: PracticesResponse | null;

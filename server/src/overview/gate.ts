@@ -4,6 +4,8 @@ import { CONTAINER_MEMORY_COLLECTOR } from "../collector/collectors/probe-docker
 import { TRAEFIK_COLLECTOR } from "../collector/collectors/traefik/index.js";
 import { ARGOSY_COLLECTOR } from "../collector/collectors/active-users/argosy.js";
 import { LYCEUM_COLLECTOR } from "../collector/collectors/active-users/lyceum.js";
+import { LLM_USAGE_COLLECTOR } from "../collector/collectors/llm-usage/metrics.js";
+import { llmUsageReasonClass } from "../collector/collectors/llm-usage/reasons.js";
 
 /** The collector behind each source, and the ticket that wires it when it is not registered. */
 export const COLLECTOR = {
@@ -18,7 +20,17 @@ export const COLLECTOR = {
   traefik: TRAEFIK_COLLECTOR,
   argosy: ARGOSY_COLLECTOR,
   lyceum: LYCEUM_COLLECTOR,
+  llmUsage: LLM_USAGE_COLLECTOR,
 } as const;
+
+/** The classes that say why a failing run failed; each also carries `lastGoodAt`. */
+const FAILING_CLASSES: ReadonlySet<Unavailable["reason"]> = new Set([
+  "collector_unavailable",
+  "collector_error",
+  "switchyard_unreachable",
+  "producer_stale",
+  "token_not_instance_wide",
+]);
 
 /** Registration is one line in collector/registry.ts, so a missing one means its ticket has not landed. */
 function wiredBy(name: string): string {
@@ -27,11 +39,19 @@ function wiredBy(name: string): string {
   if (name === COLLECTOR.ledger) return "SATL-22";
   if (name === COLLECTOR.traefik) return "SATL-21";
   if (name === COLLECTOR.argosy || name === COLLECTOR.lyceum) return "SATL-32";
+  if (name === COLLECTOR.llmUsage) return "SATL-102";
   return "SATL-20";
 }
 
 export type Gate =
-  | { open: true; source: string; intervalMs: number; collectorStale: boolean }
+  | {
+      open: true;
+      source: string;
+      intervalMs: number;
+      collectorStale: boolean;
+      /** When the collector's latest run finished (it was `ok`). */
+      lastRunAt: string | null;
+    }
   | { open: false; reading: NotWired | Unavailable };
 
 /**
@@ -65,18 +85,28 @@ export function gateFor(
       reason,
       asOf,
       stale: status.stale,
-      ...(lastGood && (reason === "collector_unavailable" || reason === "collector_error")
-        ? { lastGoodAt: lastGood.toISOString() }
-        : {}),
+      ...(lastGood && FAILING_CLASSES.has(reason) ? { lastGoodAt: lastGood.toISOString() } : {}),
     },
   });
   if (!status.lastRun) return closed("collector_not_run", null);
   if (status.lastRun.status === "unavailable") {
-    return closed("collector_unavailable", status.lastRun.finishedAt);
+    // Only llm-usage's reasons are classified: its closed phrase table is matched exactly, and any
+    // other phrase (or any other collector) stays the generic class. The API never carries the text.
+    const reason =
+      name === COLLECTOR.llmUsage
+        ? llmUsageReasonClass(status.lastRun.reason)
+        : "collector_unavailable";
+    return closed(reason, status.lastRun.finishedAt);
   }
   if (status.lastRun.status === "error")
     return closed("collector_error", status.lastRun.finishedAt);
-  return { open: true, source: name, intervalMs: status.intervalMs, collectorStale: status.stale };
+  return {
+    open: true,
+    source: name,
+    intervalMs: status.intervalMs,
+    collectorStale: status.stale,
+    lastRunAt: status.lastRun.finishedAt,
+  };
 }
 
 /** `stale` for a sample: its collector is overdue, or the sample itself is older than 2 intervals. */

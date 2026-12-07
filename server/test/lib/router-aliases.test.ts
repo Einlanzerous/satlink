@@ -60,6 +60,7 @@ const overview = (
       routerAliases: aliases,
       intentionalRouters: intentional,
       ledger: null,
+      llmUsage: null,
       diskDaily: new Map(),
       practices: null,
     } satisfies Snapshot,

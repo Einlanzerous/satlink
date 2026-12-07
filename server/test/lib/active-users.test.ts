@@ -355,6 +355,7 @@ describe("the readings: absence is never a number (invariants 15 and 18)", () =>
     routerAliases: new Map(),
     intentionalRouters: new Map(),
     ledger: null,
+    llmUsage: null,
     diskDaily: new Map(),
     practices: null,
     ...over,

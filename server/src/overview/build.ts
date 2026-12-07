@@ -26,6 +26,7 @@ import { forecastDiskFull } from "../forecast.js";
 import { summarizeAhead, type AheadInput } from "../ledger.js";
 import { STALE_AFTER_INTERVALS } from "../collector/status.js";
 import { COLLECTOR, gateFor, noSamples, provenance } from "./gate.js";
+import { llmUsageReading } from "./llm-usage.js";
 import { practicesReading } from "./practices.js";
 import {
   activeCountReading,
@@ -76,6 +77,7 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
       return newestOf((r) => r.metric === CONTAINER_MEMORY_METRIC.usageBytes);
     }
     if (name === COLLECTOR.ledger) return s.ledger?.ts ?? null;
+    if (name === COLLECTOR.llmUsage) return s.llmUsage?.ts ?? null;
     if (name === COLLECTOR.traefik) {
       return s.traffic.reduce<Date | null>((b, r) => (b === null || r.last > b ? r.last : b), null);
     }
@@ -510,6 +512,7 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
     panels: {
       practiceCoverage: practicesReading(s.practices),
       evals: notWired("SATL-37", "the evals board has no data source yet"),
+      llmUsage: llmUsageReading(gate(COLLECTOR.llmUsage), s.llmUsage, s.now),
     },
     traffic: unattributedRouters(
       traefik,

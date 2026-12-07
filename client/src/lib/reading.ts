@@ -14,6 +14,9 @@ export type AnyReading<T> = Reading<T> | Unprobed;
 export const REASON_TEXT: Record<UnavailableReason, string> = {
   collector_unavailable: "The collector could not read its source.",
   collector_error: "The collector's latest run failed.",
+  switchyard_unreachable: "Switchyard could not be reached.",
+  producer_stale: "Switchyard's transcript sweep is behind.",
+  token_not_instance_wide: "Satlink's Switchyard token cannot see the whole estate.",
   collector_not_run: "The collector has not finished a run yet.",
   no_samples: "No sample in the last 24 hours.",
   not_in_source: "The source has nothing for this service.",
