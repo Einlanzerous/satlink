@@ -3,6 +3,8 @@
 // (nothing in src/ imports it) and never talks to a real estate.
 import { OVERVIEW_ENVS, type OverviewEnv } from "@satlink/shared";
 import {
+  LLM_SCENARIOS,
+  type LlmScenario,
   PEOPLE_SCENARIOS,
   STORAGE_SCENARIOS,
   type PeopleScenario,
@@ -18,6 +20,8 @@ let scenario: PracticesScenario = "ok";
 // GET /__storage/<default|levels|many> switches the Overview's storage tile the same way.
 let storage: StorageScenario = "default";
 let people: PeopleScenario = "default";
+// GET /__llm/<value|lower_bound|stale|unreachable|...> switches the LLM usage card (client/dev/seed.ts).
+let llm: LlmScenario = "value";
 
 const port = Number(process.env.MOCK_PORT ?? 4590);
 
@@ -45,6 +49,12 @@ Bun.serve({
       people = name;
       return new Response(people);
     }
+    if (url.pathname.startsWith("/__llm/")) {
+      const name = url.pathname.slice("/__llm/".length) as LlmScenario;
+      if (!LLM_SCENARIOS.includes(name)) return new Response("unknown scenario", { status: 404 });
+      llm = name;
+      return new Response(llm);
+    }
     // A cookie breaks the API for the one browser context that set it, never the whole mock, so
     // browser tests can run side by side. `satlink-mock=down` answers 503; `signin` answers as the
     // edge does for a lapsed session, with a redirect to another origin.
@@ -64,9 +74,12 @@ Bun.serve({
     if (!OVERVIEW_ENVS.includes(env as OverviewEnv)) {
       return Response.json({ error: "bad env" }, { status: 400 });
     }
+    // A cookie picks the LLM usage state for one browser context, so e2e tests can run side by side.
+    const cookieLlm = /(?:^|;\s*)satlink-llm=(\w+)/.exec(request.headers.get("cookie") ?? "")?.[1];
+    const llmNow = LLM_SCENARIOS.find((n) => n === cookieLlm) ?? llm;
     if (service === null)
       return Response.json(
-        syntheticOverview(env as OverviewEnv, new Date(), storage, people, scenario),
+        syntheticOverview(env as OverviewEnv, new Date(), storage, people, scenario, llmNow),
       );
     const body = syntheticService(
       decodeURIComponent(service[1] ?? ""),

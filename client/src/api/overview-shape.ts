@@ -78,6 +78,32 @@ const coverage = (v: unknown): boolean =>
   (v.scanStatus === "ok" || v.scanStatus === "partial") &&
   num(v.reposUnreadable);
 
+// The LLM usage card draws every figure by its own kind, and the error rate is fixed to not wired.
+const llmUsage = (v: unknown): boolean =>
+  rec(v) &&
+  reading(v.calls, num) &&
+  rec(v.notionalUsd) &&
+  reading(v.notionalUsd.today, num) &&
+  reading(v.notionalUsd.sevenDay, num) &&
+  bool(v.notionalUsd.floor) &&
+  reading(v.inputTokens, num) &&
+  reading(v.outputTokens, num) &&
+  reading(v.turnP95Ms, num) &&
+  list(
+    v.models,
+    (m) =>
+      rec(m) &&
+      str(m.name) &&
+      str(m.provider) &&
+      num(m.tokens) &&
+      bool(m.unpriced) &&
+      (m.folded === undefined || num(m.folded)),
+  ) &&
+  str(v.producerSweepAt) &&
+  str(v.lastRunAt) &&
+  rec(v.errorRate) &&
+  v.errorRate.kind === "not_wired";
+
 const mem = (v: unknown): boolean => rec(v) && num(v.usedBytes) && num(v.totalBytes);
 
 const service = (s: unknown): boolean =>
@@ -138,6 +164,7 @@ export function isOverview(body: unknown, env: OverviewEnv): body is OverviewRes
     rec(panels) &&
     reading(panels.practiceCoverage, coverage) &&
     reading(panels.evals) &&
+    reading(panels.llmUsage, llmUsage) &&
     rec(kpis.activeUsers) &&
     reading(kpis.activeUsers.argosy, activeCount) &&
     reading(kpis.activeUsers.lyceum, activeCount) &&

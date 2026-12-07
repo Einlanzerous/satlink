@@ -21,6 +21,7 @@ import {
   type ServiceRow,
   type StatusCell,
   type StatusReading,
+  type Unavailable,
 } from "@satlink/shared";
 
 interface Spec {
@@ -117,30 +118,186 @@ function value<T>(v: T, now: Date, source: string, stale = false): Reading<T> {
   return { kind: "value", value: v, source, asOf: now.toISOString(), stale };
 }
 
-/** Synthetic: names, counts and dollars are invented (Trestle is public, invariant 16). */
-function syntheticLlmUsage(now: Date): Reading<LlmUsage> {
-  const n = (v: number) => value(v, now, "llm-usage");
-  const sweep = new Date(Math.floor(now.getTime() / 3_600_000) * 3_600_000);
-  return value(
-    {
-      calls: n(1284),
-      notionalUsd: { today: n(38.4), sevenDay: n(212.75), floor: false },
-      inputTokens: n(41_200_000),
-      outputTokens: n(2_900_000),
-      turnP95Ms: n(48_000),
-      models: [
-        { name: "model-alpha", provider: "provider-a", tokens: 54_000_000, unpriced: false },
-        { name: "model-beta", provider: "provider-a", tokens: 31_000_000, unpriced: false },
-        { name: "model-gamma", provider: "provider-a", tokens: 11_000_000, unpriced: false },
-        { name: "other", provider: "multiple", tokens: 4_000_000, unpriced: false, folded: 2 },
-      ],
-      producerSweepAt: sweep.toISOString(),
-      lastRunAt: now.toISOString(),
-      errorRate: { kind: "not_wired", ticket: "SWY-535", note: "Nothing records failed calls." },
-    },
-    now,
-    "llm-usage",
-  );
+/**
+ * The LLM usage card's states (SATL-102; the design's LlmUsage* frames). Synthetic: model names,
+ * counts and dollars are invented, so a screenshot of any of them is safe on Trestle.
+ */
+export type LlmScenario =
+  | "value"
+  | "lower_bound"
+  | "stale"
+  | "unreachable"
+  | "producer_stale"
+  | "token_not_instance_wide"
+  | "generic_unavailable"
+  | "not_wired"
+  | "not_run"
+  | "zero_calls"
+  | "fold";
+export const LLM_SCENARIOS: readonly LlmScenario[] = [
+  "value",
+  "lower_bound",
+  "stale",
+  "unreachable",
+  "producer_stale",
+  "token_not_instance_wide",
+  "generic_unavailable",
+  "not_wired",
+  "not_run",
+  "zero_calls",
+  "fold",
+];
+
+const ERROR_RATE: LlmUsage["errorRate"] = {
+  kind: "not_wired",
+  ticket: "SWY-535",
+  note: "Nothing records failed calls.",
+};
+
+export function syntheticLlmUsage(scenario: LlmScenario, now: Date): Reading<LlmUsage> {
+  const hour = (back: number) =>
+    new Date(Math.floor(now.getTime() / 3_600_000) * 3_600_000 - back * 3_600_000);
+  const n = (v: number, at: Date = now): Reading<number> => value(v, at, "llm-usage");
+  const gone = (reason: Unavailable["reason"], lastGoodAt?: Date): Reading<LlmUsage> => ({
+    kind: "unavailable",
+    source: "llm-usage",
+    reason,
+    asOf: now.toISOString(),
+    stale: false,
+    ...(lastGoodAt ? { lastGoodAt: lastGoodAt.toISOString() } : {}),
+  });
+  const MODELS: LlmUsage["models"] = [
+    { name: "model-alpha", provider: "provider-a", tokens: 54_000_000, unpriced: false },
+    { name: "model-beta", provider: "provider-a", tokens: 31_000_000, unpriced: false },
+    { name: "model-gamma", provider: "provider-a", tokens: 11_000_000, unpriced: false },
+    { name: "other", provider: "multiple", tokens: 4_000_000, unpriced: false, folded: 2 },
+  ];
+  const usage = (over: Partial<LlmUsage> = {}, at: Date = now): LlmUsage => ({
+    calls: n(1284, at),
+    notionalUsd: { today: n(38.4, at), sevenDay: n(212.75, at), floor: false },
+    inputTokens: n(41_200_000, at),
+    outputTokens: n(2_900_000, at),
+    turnP95Ms: n(48_000, at),
+    models: MODELS,
+    producerSweepAt: hour(0).toISOString(),
+    lastRunAt: at.toISOString(),
+    errorRate: ERROR_RATE,
+    ...over,
+  });
+  switch (scenario) {
+    case "value":
+      return value(usage(), now, "llm-usage");
+    case "lower_bound":
+      return value(
+        usage({
+          calls: n(1496),
+          notionalUsd: { today: n(41.95), sevenDay: n(233.1), floor: true },
+          inputTokens: n(47_800_000),
+          outputTokens: n(3_300_000),
+          turnP95Ms: n(51_000),
+          models: [
+            { name: "model-alpha", provider: "provider-a", tokens: 51_000_000, unpriced: false },
+            { name: "model-beta", provider: "provider-a", tokens: 27_000_000, unpriced: false },
+            { name: "model-delta", provider: "provider-b", tokens: 13_000_000, unpriced: true },
+            { name: "other", provider: "multiple", tokens: 9_000_000, unpriced: false, folded: 2 },
+          ],
+        }),
+        now,
+        "llm-usage",
+      );
+    case "stale": {
+      // The collector has not completed a run for 4 hours; the figures are the 11:00 ones.
+      const at = new Date(now.getTime() - 4 * 3_600_000);
+      return value(
+        usage(
+          {
+            calls: n(702, at),
+            notionalUsd: { today: n(21.15, at), sevenDay: n(195.5, at), floor: false },
+            inputTokens: n(22_600_000, at),
+            outputTokens: n(1_600_000, at),
+            turnP95Ms: n(44_000, at),
+            producerSweepAt: hour(4).toISOString(),
+            lastRunAt: at.toISOString(),
+          },
+          at,
+        ),
+        at,
+        "llm-usage",
+        true,
+      );
+    }
+    case "unreachable":
+      return gone("switchyard_unreachable", new Date(now.getTime() - 4 * 3_600_000));
+    case "producer_stale":
+      return gone("producer_stale", new Date(now.getTime() - 6 * 3_600_000));
+    case "token_not_instance_wide":
+      return gone("token_not_instance_wide", new Date(now.getTime() - 3 * 86_400_000));
+    case "generic_unavailable":
+      return gone("collector_unavailable");
+    case "not_wired":
+      return {
+        kind: "not_wired",
+        ticket: "SATL-102",
+        note: "collector llm-usage is not registered",
+      };
+    case "not_run":
+      return {
+        kind: "unavailable",
+        source: "llm-usage",
+        reason: "collector_not_run",
+        asOf: null,
+        stale: false,
+      };
+    case "zero_calls":
+      return value(
+        usage({
+          calls: n(0),
+          notionalUsd: { today: n(0), sevenDay: n(186.1), floor: false },
+          inputTokens: n(0),
+          outputTokens: n(0),
+          turnP95Ms: {
+            kind: "unavailable",
+            source: "llm-usage",
+            reason: "no_samples",
+            asOf: null,
+            stale: false,
+          },
+          models: [
+            { name: "model-alpha", provider: "provider-a", tokens: 57_000_000, unpriced: false },
+            { name: "model-beta", provider: "provider-a", tokens: 29_000_000, unpriced: false },
+            { name: "model-gamma", provider: "provider-a", tokens: 10_000_000, unpriced: false },
+            { name: "other", provider: "multiple", tokens: 4_000_000, unpriced: false, folded: 1 },
+          ],
+        }),
+        now,
+        "llm-usage",
+      );
+    case "fold":
+      // Twelve invented models folded to the store's cap of eight (seven named and `other`).
+      return value(
+        usage({
+          calls: n(1496),
+          notionalUsd: { today: n(41.95), sevenDay: n(233.1), floor: true },
+          models: [
+            ...[40, 22, 12, 9, 6, 4, 3].map((t, i) => ({
+              name: `model-${"abcdefg"[i]}`,
+              provider: "provider-a",
+              tokens: t * 1_000_000,
+              unpriced: i === 6,
+            })),
+            { name: "other", provider: "multiple", tokens: 4_000_000, unpriced: false, folded: 5 },
+          ],
+        }),
+        now,
+        "llm-usage",
+      );
+    default:
+      return assertNeverScenario(scenario);
+  }
+}
+
+function assertNeverScenario(x: never): never {
+  throw new Error(`unknown LLM scenario ${String(x)}`);
 }
 
 function cells(spec: Spec, now: Date): StatusCell[] {
@@ -389,6 +546,7 @@ export function syntheticOverview(
   storage: StorageScenario = "default",
   people: PeopleScenario = "default",
   practices: PracticesScenario = "ok",
+  llm: LlmScenario = "value",
 ): OverviewResponse {
   const wired = (ticket: string) => ({
     kind: "not_wired" as const,
@@ -447,7 +605,7 @@ export function syntheticOverview(
     panels: {
       practiceCoverage: syntheticCoverage(syntheticPractices(practices, now)),
       evals: wired("SATL-37"),
-      llmUsage: syntheticLlmUsage(now),
+      llmUsage: syntheticLlmUsage(llm, now),
     },
     traffic: value({ routers: 9, unattributed: 0, intentional: 2 }, now, "traefik-rollup"),
     services: SPECS.map((s) => row(s, env, now)),

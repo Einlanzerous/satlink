@@ -399,7 +399,7 @@ describe("an all-unavailable overview", () => {
         devAhead: u("ledger"),
         activeUsers: { argosy: u("active-users-argosy"), lyceum: u("active-users-lyceum") },
       },
-      panels: { ...seed.panels, practiceCoverage: u("practices") },
+      panels: { ...seed.panels, practiceCoverage: u("practices"), llmUsage: u("llm-usage") },
       services: seed.services.map((s) => ({
         ...s,
         devChip: u("ledger"),
