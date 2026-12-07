@@ -2,7 +2,9 @@
 
 `ledger`, every 5 minutes. One `GET {SWITCHYARD_URL}/v1/delivery/matrix` with
 `Authorization: Bearer {SWITCHYARD_TOKEN}` (a per-actor token, minted in SATL-15). Satlink reads;
-registering a service is Switchyard's job.
+registering a service is Switchyard's job. The HTTP read (bearer token, no redirects, body cap,
+status-to-reason mapping) is the shared client in `server/src/lib/switchyard-client.ts`, which any
+collector that reads Switchyard uses; this collector owns only the matrix shape and its samples.
 
 ## Unavailable (writes nothing)
 
