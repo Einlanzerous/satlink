@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.15.0](https://github.com/Einlanzerous/satlink/compare/v0.14.3...v0.15.0) (2026-12-07)
+
+
+### Features
+
+* **collector:** llm-usage collector and panels.llmUsage on the Overview API (SATL-102) ([#104](https://github.com/Einlanzerous/satlink/issues/104)) ([e146bfd](https://github.com/Einlanzerous/satlink/commit/e146bfd7519c0a60e699123a045162c96edc05d9))
+* **web:** LLM usage card on the Overview from the LlmUsage frames (SATL-102) ([#105](https://github.com/Einlanzerous/satlink/issues/105)) ([0f438dc](https://github.com/Einlanzerous/satlink/commit/0f438dcb4312f173cb1526671e381de0cbc8900c))
+
+
+### Bug Fixes
+
+* **collector:** extract a shared Switchyard read client and move the ledger onto it (SATL-102) ([#103](https://github.com/Einlanzerous/satlink/issues/103)) ([cb3d2ba](https://github.com/Einlanzerous/satlink/commit/cb3d2bac0998e62fe14d5963c725818da115866a))
+
 ## [0.14.3](https://github.com/Einlanzerous/satlink/compare/v0.14.2...v0.14.3) (2026-12-03)
 
 
