@@ -238,6 +238,11 @@ describe("portfolio", () => {
     expect((await run("nobody", present(ts))).state).toBe("missing");
   });
 
+  test("cook_book is listed as Commonplace", async () => {
+    const listed = present("export const systems = [ { name: 'Commonplace' } ]");
+    expect((await run("cook_book", listed)).state).toBe("present");
+  });
+
   test("a site is not applicable", async () => {
     expect((await run("portfolio", present(ts), "site")).state).toBe("not_applicable");
   });
