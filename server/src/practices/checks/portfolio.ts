@@ -16,6 +16,7 @@ const SYSTEM_NAME_FOR_REPO: Record<string, string> = {
   "construct-server": "Construct Server",
   "project-eidolon": "Project Eidolon",
   "cta-watch": "CTA Watch",
+  cook_book: "Commonplace",
 };
 
 export interface PortfolioSystem {
