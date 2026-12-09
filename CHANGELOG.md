@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.1](https://github.com/Einlanzerous/satlink/compare/v0.15.0...v0.15.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **practices:** match cook_book to its portfolio name, Commonplace (SATL-169) ([#108](https://github.com/Einlanzerous/satlink/issues/108)) ([e913613](https://github.com/Einlanzerous/satlink/commit/e91361355cdaeeaeeef047a67138726e47777dad))
+
 ## [0.15.0](https://github.com/Einlanzerous/satlink/compare/v0.14.3...v0.15.0) (2026-12-07)
 
 
