@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.18.0](https://github.com/Einlanzerous/satlink/compare/v0.17.0...v0.18.0) (2026-12-13)
+
+
+### Features
+
+* **web:** Delivery board from the stored ledger samples (SATL-143) ([#118](https://github.com/Einlanzerous/satlink/issues/118)) ([d9ea4cc](https://github.com/Einlanzerous/satlink/commit/d9ea4cc435742816c7b873f42c8ebbee76eb6a94))
+* **web:** The box page over GET /api/box (SATL-142) ([#119](https://github.com/Einlanzerous/satlink/issues/119)) ([414a771](https://github.com/Einlanzerous/satlink/commit/414a7716042bf82742e00f54fabf840fbc563efa))
+
 ## [0.17.0](https://github.com/Einlanzerous/satlink/compare/v0.16.0...v0.17.0) (2026-12-13)
 
 
