@@ -2,7 +2,6 @@ import { sign } from "hono/jwt";
 import {
   ASSERTION_HEADER,
   createAccessGate,
-  parseAllowedEmails,
   type AccessGate,
   type AccessOptions,
 } from "../src/lib/access";
@@ -138,7 +137,6 @@ export function makeGate(over: Partial<AccessOptions> = {}): {
   const gate = createAccessGate({
     teamDomain: TEAM_DOMAIN,
     aud: AUD,
-    allowedEmails: parseAllowedEmails(OWNER),
     fetch: certs.fetch,
     now: () => clock.t,
     log: (m) => logs.push(m),
@@ -154,9 +152,8 @@ export async function passingAccess() {
   return { access: gate.middleware, headers: { [ASSERTION_HEADER]: token } };
 }
 
-/** The three required Access variables, as dummies, for tests that parse an environment. */
+/** The two required Access variables, as dummies, for tests that parse an environment. */
 export const ACCESS_ENV = {
   CF_ACCESS_TEAM_DOMAIN: TEAM_DOMAIN,
   CF_ACCESS_AUD: AUD,
-  ACCESS_ALLOWED_EMAILS: OWNER,
 };

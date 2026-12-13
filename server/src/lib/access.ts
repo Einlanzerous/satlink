@@ -38,8 +38,7 @@ export type Refusal =
   | "expired"
   | "not_yet_valid"
   | "issued_ahead"
-  | "bad_claim"
-  | "email";
+  | "bad_claim";
 
 type Key = Record<string, unknown> & { kid: string };
 
@@ -48,8 +47,6 @@ export type AccessOptions = {
   teamDomain: string;
   /** The application's AUD tag. */
   aud: string;
-  /** Already normalised by `parseAllowedEmails`. */
-  allowedEmails: ReadonlySet<string>;
   fetch?: typeof fetch;
   /** Milliseconds since the epoch. Injectable so tests drive the cache and the time claims. */
   now?: () => number;
@@ -62,19 +59,6 @@ export type AccessGate = {
   /** Log and reset the refusal counters; called once a minute by the process. */
   flushRefusals: () => void;
 };
-
-/** ASCII-only lower-casing: `toLowerCase` maps U+212A (Kelvin) to `k`, which must not match. */
-const lower = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
-
-/** Trimmed, lower-cased entries; blanks (a trailing or doubled comma) are dropped, never matched. */
-export function parseAllowedEmails(raw: string): Set<string> {
-  return new Set(
-    raw
-      .split(",")
-      .map((e) => lower(e.trim()))
-      .filter((e) => e !== ""),
-  );
-}
 
 export function createAccessGate(opts: AccessOptions): AccessGate {
   const doFetch = opts.fetch ?? fetch;
@@ -221,10 +205,8 @@ export function createAccessGate(opts: AccessOptions): AccessGate {
       if (!num(payload.iat)) return "bad_claim";
       if (payload.iat > nowS + TIME_LEEWAY_S) return "issued_ahead";
     }
-    // A service-token assertion has no email (it carries common_name): refused, ruling 5.
-    const email = payload.email;
-    if (typeof email !== "string" || email === "") return "email";
-    return opts.allowedEmails.has(lower(email)) ? null : "email";
+    // Who gets in is the Access application's policy (SATL-173): no claim about identity is read.
+    return null;
   };
 
   const middleware: MiddlewareHandler = async (c, next) => {

@@ -84,7 +84,6 @@ async function main(): Promise<void> {
   const access = createAccessGate({
     teamDomain: env.CF_ACCESS_TEAM_DOMAIN,
     aud: env.CF_ACCESS_AUD,
-    allowedEmails: env.ACCESS_ALLOWED_EMAILS,
   });
   const practices = createPractices({ db, collectors: status });
   const app = createApp({

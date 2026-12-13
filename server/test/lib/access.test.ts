@@ -8,7 +8,6 @@ import {
   REFETCH_MIN_INTERVAL_MS,
   REFRESH_AFTER_MS,
   TIME_LEEWAY_S,
-  parseAllowedEmails,
 } from "../../src/lib/access";
 import { parseEnv } from "../../src/env";
 import {
@@ -18,7 +17,6 @@ import {
   KEY_A,
   KEY_B,
   KEY_ROGUE,
-  OWNER,
   T0,
   T0_S,
   claimsWithout,
@@ -144,18 +142,14 @@ describe("the assertion check: refusals", () => {
     ).toBe(403);
   });
 
-  test("an email that is missing, empty, not a string or not on the allowlist", async () => {
-    expect(await status(await signToken(claimsWithout("email")))).toBe(403);
-    for (const bad of ["", " ", 7, null, [OWNER], { a: OWNER }, true]) {
-      expect(await status(await signToken(validClaims({ email: bad })))).toBe(403);
-    }
-    expect(await status(await signToken(validClaims({ email: "other@example.test" })))).toBe(403);
-  });
-
-  test("a service-token assertion (no email, a common_name) is refused", async () => {
-    const claims = claimsWithout("email");
-    claims.common_name = "0123456789abcdef.access";
-    expect(await status(await signToken(claims))).toBe(403);
+  test("no identity claim is read: any email, none, or a service token is admitted", async () => {
+    expect(await status(await signToken(validClaims({ email: "other@example.test" })))).toBe(
+      ADMITTED,
+    );
+    expect(await status(await signToken(claimsWithout("email")))).toBe(ADMITTED);
+    const service = claimsWithout("email");
+    service.common_name = "0123456789abcdef.access";
+    expect(await status(await signToken(service))).toBe(ADMITTED);
   });
 
   test("oversized and junk header values are refused", async () => {
@@ -163,45 +157,6 @@ describe("the assertion check: refusals", () => {
     expect(await status("a.b")).toBe(403);
     expect(await status("....")).toBe(403);
     expect(await status("not a jwt")).toBe(403);
-  });
-});
-
-describe("allowlist matching", () => {
-  const gateFor = (raw: string) => makeGate({ allowedEmails: parseAllowedEmails(raw) });
-  const admits = async (raw: string, email: unknown) => {
-    const { app } = appWith(gateFor(raw));
-    const res = await app.request("/api/overview", hdr(await signToken(validClaims({ email }))));
-    return res.status !== 403;
-  };
-
-  test("letter case and whitespace around entries are ignored", async () => {
-    expect(await admits("  Owner@Example.TEST ", OWNER)).toBe(true);
-    expect(await admits("a@example.test,\t Owner@example.test\n", OWNER)).toBe(true);
-    expect(await admits(OWNER, "OWNER@EXAMPLE.TEST")).toBe(true);
-  });
-
-  test("a trailing, doubled or blank entry never matches an empty email", async () => {
-    for (const raw of [`${OWNER},`, `${OWNER},,`, `,${OWNER}`, `${OWNER}, ,x@example.test`, " ,"]) {
-      expect(await admits(raw, "")).toBe(false);
-      expect(await admits(raw, " ")).toBe(false);
-    }
-    expect(parseAllowedEmails(" , ,").size).toBe(0);
-    expect([...parseAllowedEmails(`${OWNER},,`)]).toEqual([OWNER]);
-  });
-
-  test("no prefix, suffix, wildcard or domain match", async () => {
-    expect(await admits(OWNER, "owner@example.test.evil.test")).toBe(false);
-    expect(await admits(OWNER, "xowner@example.test")).toBe(false);
-    expect(await admits(OWNER, "owner@example.tes")).toBe(false);
-    expect(await admits("*@example.test", OWNER)).toBe(false);
-    expect(await admits("@example.test", OWNER)).toBe(false);
-    expect(await admits("example.test", OWNER)).toBe(false);
-    expect(await admits("owner@*", OWNER)).toBe(false);
-    expect(await admits(OWNER, "owner@example.test\n")).toBe(false);
-  });
-
-  test("lower-casing is ASCII only: a Kelvin sign does not become k", async () => {
-    expect(await admits("k@example.test", "K@example.test")).toBe(false);
   });
 });
 
@@ -535,12 +490,14 @@ describe("the JWKS cache", () => {
 describe("refusal counting", () => {
   test("refusals are counted by class and logged once on flush, never with the assertion", async () => {
     const g = appWith();
-    const secret = await signToken(validClaims({ email: "stranger@example.test" }));
+    const secret = await signToken(validClaims({ aud: "someone-else" }));
     await g.app.request("/api/overview");
     await g.app.request("/api/overview");
     await g.app.request("/api/overview", hdr(secret));
     g.gate.flushRefusals();
-    expect(g.logs).toEqual(["[access] refused 3 requests in the last minute (missing 2, email 1)"]);
+    expect(g.logs).toEqual([
+      "[access] refused 3 requests in the last minute (missing 2, invalid 1)",
+    ]);
     expect(g.logs.join("\n")).not.toContain(secret);
     g.gate.flushRefusals(); // nothing new: no line
     expect(g.logs).toHaveLength(1);
@@ -550,8 +507,8 @@ describe("refusal counting", () => {
 describe("the Access environment", () => {
   const base = { DATABASE_URL: "postgres://localhost/x" };
 
-  test("the three variables are required and unprefixed: absent or blank fails boot", () => {
-    for (const name of ["CF_ACCESS_TEAM_DOMAIN", "CF_ACCESS_AUD", "ACCESS_ALLOWED_EMAILS"]) {
+  test("the two variables are required and unprefixed: absent or blank fails boot", () => {
+    for (const name of ["CF_ACCESS_TEAM_DOMAIN", "CF_ACCESS_AUD"]) {
       expect(() => parseEnv({ ...base, ...ACCESS_ENV, [name]: undefined })).toThrow(name);
       expect(() => parseEnv({ ...base, ...ACCESS_ENV, [name]: "" })).toThrow(name);
       expect(() => parseEnv({ ...base, ...ACCESS_ENV, [name]: "   " })).toThrow(name);
@@ -559,18 +516,18 @@ describe("the Access environment", () => {
     expect(() => parseEnv(base)).toThrow(/CF_ACCESS_TEAM_DOMAIN.*CF_ACCESS_AUD/);
   });
 
-  test("values parse: the domain lower-cased, the allowlist a normalised set", () => {
+  test("values parse: the domain lower-cased, and the retired allowlist is not read", () => {
     const env = parseEnv({
       ...base,
       CF_ACCESS_TEAM_DOMAIN: " Team.Example.Test ",
       CF_ACCESS_AUD: AUD,
-      ACCESS_ALLOWED_EMAILS: ` Owner@Example.Test, ,second@example.test,`,
-    });
+      ACCESS_ALLOWED_EMAILS: "owner@example.test",
+    }) as Record<string, unknown>;
     expect(env.CF_ACCESS_TEAM_DOMAIN).toBe("team.example.test");
-    expect([...env.ACCESS_ALLOWED_EMAILS]).toEqual([OWNER, "second@example.test"]);
+    expect("ACCESS_ALLOWED_EMAILS" in env).toBe(false);
   });
 
-  test("a team domain with a scheme, port or path, an AUD with a space, and an allowlist of only commas fail", () => {
+  test("a team domain with a scheme, port or path, and an AUD with a space fail", () => {
     for (const bad of [
       "https://team.example.test",
       "team.example.test:443",
@@ -582,9 +539,6 @@ describe("the Access environment", () => {
     }
     expect(() => parseEnv({ ...base, ...ACCESS_ENV, CF_ACCESS_AUD: "a b" })).toThrow(
       "CF_ACCESS_AUD",
-    );
-    expect(() => parseEnv({ ...base, ...ACCESS_ENV, ACCESS_ALLOWED_EMAILS: " , ," })).toThrow(
-      "ACCESS_ALLOWED_EMAILS",
     );
   });
 

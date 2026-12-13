@@ -217,23 +217,24 @@ A collector whose source can be partially visible has a second case: the Postgre
 
 ## Access and credentials
 
-Decision of record: the approved plan on SATL-16 (revision 6). This section states what it decided;
-the plan holds the reasoning, the full credentials table and the alternatives.
+Decision of record: the approved plan on SATL-16 (revision 6), except who may read the dashboard,
+which SATL-173 changed. This section states what holds now; the plan holds the reasoning, the full
+credentials table and the alternatives.
 
 **One host, one process, one gate.** The Satlink server serves the built client and the API (under
 `/api`) from the same process, so there is one hostname and one origin check. Cloudflare Access
-(the edge) admits the purser members group; Satlink then verifies the assertion itself and applies
-an origin allowlist, so the owner-only rule is enforced in Satlink and a container on `construct_net`
-that reaches `satlink:4018` directly is refused (`server/src/lib/access.ts`).
+(the edge) admits the purser members group and alone decides who may read the dashboard (SATL-173).
+Satlink verifies the assertion itself, so a container on `construct_net` that reaches `satlink:4018`
+directly is refused (`server/src/lib/access.ts`).
 
 - **What is checked, on every request except `GET /healthz`:** the bare JWT in `Cf-Access-Jwt-Assertion`
   (a `Bearer` prefix is refused). RS256 only, through Hono's `verifyWithJwks` with the key set passed
   as `keys`; issuer `https://<CF_ACCESS_TEAM_DOMAIN>`; `aud` must contain `CF_ACCESS_AUD`. Hono's own
   time checks are off (no leeway, and an absent `exp` passes), so Satlink checks `exp` (required, no
-  leeway), `nbf` and `iat` (60 s leeway) against an injectable clock. The `email` claim must be a string
-  on `ACCESS_ALLOWED_EMAILS` (ASCII case-insensitive, entries trimmed, no wildcard or domain match). An
-  assertion with no email (a service token) is refused: there are no service tokens in v1. A failure is
-  a bare `403`; refusal counts per class are logged once a minute, never the assertion.
+  leeway), `nbf` and `iat` (60 s leeway) against an injectable clock. No identity claim is read: an
+  assertion validly signed for this application's AUD is admitted whether it names a person or a
+  service token, so the Access policy is the whole list of who gets in. A failure is a bare `403`;
+  refusal counts per class are logged once a minute, never the assertion.
 - **Keys.** Fetched from the team domain's certs endpoint with a 3 s deadline, `redirect: "error"` and a
   capped body, by one coalesced request. Cached keys are refreshed after `REFRESH_AFTER_MS` (1 h) and
   stop verifying `HARD_EXPIRE_MS` (24 h) after the last successful fetch, so a certs blip does not take
@@ -245,9 +246,8 @@ that reaches `satlink:4018` directly is refused (`server/src/lib/access.ts`).
   unreferenced. There is no other path to the API. The client's one use of `sessionStorage` now is
   the record that limits the sign-in reload (`client/src/lib/signin-reload.ts`, a time and API paths,
   no credential; `docs/ui.md` "Connection loss"), and a test lets no other source name it.
-- **Required variables** (a blank fails boot): `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`,
-  `ACCESS_ALLOWED_EMAILS`. The allowlist comes from Signet (`SATLINK_ACCESS_ALLOWED_EMAILS`), not the
-  public compose file.
+- **Required variables** (a blank fails boot): `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`.
+  `ACCESS_ALLOWED_EMAILS` is retired and ignored if still set.
 - **Docker state** reaches the collector as a file written by a host timer (`DOCKER_STATE_FILE`),
   never a socket mount, so Satlink never sees a container's environment.
 

@@ -2,7 +2,7 @@
 
 Everything except `GET /healthz` sits behind the fail-closed Cloudflare Access check
 (`lib/access.ts`, CLAUDE.md invariant 11, `docs/design.md` "Access and credentials"): a missing or
-invalid assertion, or an email off the allowlist, is `403` with no detail. `GET /healthz` is the
+invalid assertion is `403` with no detail. `GET /healthz` is the
 one open route. A new route goes under `/api` and inherits the gate.
 
 ## `GET /api/version` (SATL-87)
