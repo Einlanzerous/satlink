@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.0](https://github.com/Einlanzerous/satlink/compare/v0.15.1...v0.16.0) (2026-12-13)
+
+
+### Features
+
+* **access:** admit every Access-authenticated caller, drop the email allowlist (SATL-173) ([#110](https://github.com/Einlanzerous/satlink/issues/110)) ([ba3be74](https://github.com/Einlanzerous/satlink/commit/ba3be741f611213bb8fdd14a58c629378f02b994))
+
 ## [0.15.1](https://github.com/Einlanzerous/satlink/compare/v0.15.0...v0.15.1) (2026-12-08)
 
 
