@@ -48,9 +48,9 @@ afterEach(() => {
 });
 
 describe("routes", () => {
-  // The Overview, Practices and Evals boards are built (test/OverviewBoard.test.ts, PracticesBoard.test.ts, EvalsBoard.test.ts); every other board is still a placeholder.
+  // The Overview, The box, Practices and Evals boards are built (test/OverviewBoard.test.ts, BoxBoard.test.ts, PracticesBoard.test.ts, EvalsBoard.test.ts); every other board is still a placeholder.
   const unbuilt = [...NAV_ITEMS, ...LINKED_PAGES].filter(
-    (i) => !["overview", "services", "practices", "evals"].includes(i.name),
+    (i) => !["overview", "services", "box", "practices", "evals"].includes(i.name),
   );
   for (const item of unbuilt) {
     test(`${item.label} says it is coming later and names its ticket`, async () => {

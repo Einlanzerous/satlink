@@ -1,4 +1,6 @@
 import type {
+  BoxRange,
+  BoxResponse,
   EvalsResponse,
   OverviewEnv,
   OverviewResponse,
@@ -6,6 +8,7 @@ import type {
   ServiceResponse,
 } from "@satlink/shared";
 import { signInRecovered } from "../lib/signin-reload";
+import { isBox } from "./box-shape";
 import { isEvals } from "./evals-shape";
 import { isOverview } from "./overview-shape";
 import { isPractices } from "./practices-shape";
@@ -128,6 +131,10 @@ export function getPractices(signal?: AbortSignal): Promise<ApiResult<PracticesR
 
 export function getEvals(signal?: AbortSignal): Promise<ApiResult<EvalsResponse>> {
   return apiGet("/evals", (body) => (isEvals(body) ? body : null), {}, signal);
+}
+
+export function getBox(range: BoxRange, signal?: AbortSignal): Promise<ApiResult<BoxResponse>> {
+  return apiGet("/box", (body) => (isBox(body, range) ? body : null), { range }, signal);
 }
 
 /** The name is a path segment: encoded here, so no name can add a segment or a query. */

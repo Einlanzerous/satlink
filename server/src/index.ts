@@ -13,6 +13,7 @@ import { createServices } from "./services/index.js";
 import { practicesTasks } from "./collector/collectors/practices/index.js";
 import { createPractices } from "./practices/index.js";
 import { createEvals } from "./evals/index.js";
+import { createBox } from "./box/index.js";
 import { createDatabase } from "./db.js";
 import { parseEnv } from "./env.js";
 import { createAccessGate } from "./lib/access.js";
@@ -103,6 +104,7 @@ async function main(): Promise<void> {
     services: createServices({ db, collectors: status, targets: probeTargetNames(env) }),
     practices,
     evals,
+    box: createBox({ db, collectors: status, mounts: env.HOST_DISK_MOUNTS }),
     access: access.middleware,
     staticRoot: CLIENT_DIST,
   });

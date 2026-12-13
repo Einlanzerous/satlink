@@ -7,6 +7,7 @@ import type { OverviewSource } from "../src/overview/index";
 import type { ServiceSource } from "../src/services/index";
 import type { PracticesSource } from "../src/practices/index";
 import type { EvalsSource } from "../src/evals/index";
+import type { BoxSource } from "../src/box/index";
 
 export const EMPTY_SUMMARY: CollectorSummary = {
   total: 0,
@@ -78,4 +79,9 @@ export const noPractices: PracticesSource = async () => {
 /** An evals source for tests that are not about evals: it must never be reached. */
 export const noEvals: EvalsSource = async () => {
   throw new Error("evals not under test");
+};
+
+/** A box source for tests that are not about the box: it must never be reached. */
+export const noBox: BoxSource = async () => {
+  throw new Error("box not under test");
 };

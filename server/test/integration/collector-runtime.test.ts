@@ -19,7 +19,7 @@ import { rollupRange } from "../../src/store/rollup";
 import { latestRuns, recordRun, type RunRecord } from "../../src/store/runs";
 import { insertSamples, type SampleInput } from "../../src/store/samples";
 import { clock } from "../../src/store/types";
-import { noOverview, noServices, noPractices, noEvals } from "../support";
+import { noOverview, noServices, noPractices, noEvals, noBox } from "../support";
 import { fakeTimers } from "../fake-timers";
 import { passingAccess } from "../access-fixture";
 
@@ -198,6 +198,7 @@ describe("the /api surface and /healthz over real run history", () => {
       services: noServices,
       practices: noPractices,
       evals: noEvals,
+      box: noBox,
       access: ACCESS,
     });
   }

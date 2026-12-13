@@ -7,6 +7,7 @@ import {
   noServices,
   noPractices,
   noEvals,
+  noBox,
 } from "../support";
 import { makeGate } from "../access-fixture";
 
@@ -26,6 +27,7 @@ describe("GET /healthz", () => {
       services: noServices,
       practices: noPractices,
       evals: noEvals,
+      box: noBox,
       access: GATE,
     });
     const res = await app.request("/healthz");
@@ -48,6 +50,7 @@ describe("GET /healthz", () => {
       services: noServices,
       practices: noPractices,
       evals: noEvals,
+      box: noBox,
       access: GATE,
     });
     const res = await app.request("/healthz");
@@ -72,6 +75,7 @@ describe("GET /healthz", () => {
       services: noServices,
       practices: noPractices,
       evals: noEvals,
+      box: noBox,
       access: GATE,
     });
     const res = await app.request("/healthz");
@@ -89,6 +93,7 @@ describe("GET /healthz", () => {
       services: noServices,
       practices: noPractices,
       evals: noEvals,
+      box: noBox,
       access: GATE,
     }).request("/healthz");
     const bad = await createApp({
@@ -99,6 +104,7 @@ describe("GET /healthz", () => {
       services: noServices,
       practices: noPractices,
       evals: noEvals,
+      box: noBox,
       access: GATE,
     }).request("/healthz");
     expect(await ok.json()).toEqual({
@@ -124,6 +130,7 @@ describe("GET /healthz", () => {
       services: noServices,
       practices: noPractices,
       evals: noEvals,
+      box: noBox,
       access: GATE,
     });
     expect((await app.request("/healthz")).status).toBe(200);

@@ -57,6 +57,7 @@ export async function readLatest(
   db: Db,
   from: Date,
   subjects?: readonly string[],
+  metrics: readonly string[] = LATEST_METRICS,
 ): Promise<Latest> {
   const rows = await db.execute<{
     subject: string;
@@ -67,7 +68,7 @@ export async function readLatest(
   }>(sql`
     SELECT DISTINCT ON (subject, metric) subject, metric, (extract(epoch FROM ts) * 1000)::float8 AS ts_ms, value, labels
     FROM samples
-    WHERE ts >= ${iso(from)}::timestamptz AND metric IN (${list(LATEST_METRICS)})
+    WHERE ts >= ${iso(from)}::timestamptz AND metric IN (${list(metrics)})
       ${subjects ? sql`AND subject IN (${list(subjects)})` : sql``}
     ORDER BY subject, metric, ts DESC
   `);
@@ -165,7 +166,7 @@ export async function readLlmUsage(db: Db, from: Date): Promise<LlmUsageRun | nu
   return { ts, rows: [...rows] };
 }
 
-async function readDisk(db: Db, mount: string, now: Date): Promise<DailyDiskPoint[]> {
+export async function readDisk(db: Db, mount: string, now: Date): Promise<DailyDiskPoint[]> {
   const rows = await rollupRange(
     db,
     `host:${mount}`,

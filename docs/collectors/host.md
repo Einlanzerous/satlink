@@ -52,7 +52,7 @@ Per-container memory is NOT in this PR, although the ticket's What line lists it
 
 ## System
 
-Stored and not shown. `/proc/stat`, `/proc/loadavg` and `/proc/uptime`, which inside the container are
+Shown on The box (SATL-142). `/proc/stat`, `/proc/loadavg` and `/proc/uptime`, which inside the container are
 the host's unless the runtime virtualises `/proc`: no mount, privilege or env var.
 
 - `cpu_busy_percent`, 0 to 100 over all CPUs together: the busy share of the ticks between this run
@@ -72,7 +72,7 @@ Otherwise a missing, unreadable or unparseable file adds no sample and the run c
 
 ## Temperatures
 
-Stored and not shown. Every `temp*_input` of every chip under `/sys/class/hwmon` (millidegrees,
+Shown on The box (SATL-142). Every `temp*_input` of every chip under `/sys/class/hwmon` (millidegrees,
 stored as °C), which the container sees through Docker's read-only `/sys`. On the board: CPU package
 and cores (`coretemp`), both NVMe drives, the network card, the chipset (`pch_cometlake`) and the
 ACPI thermal zone. Chips named `amdgpu` are skipped: the GPU collector stores those. So an AMD
@@ -139,7 +139,7 @@ not finished. A used figure of 0 with a positive total is a measurement and is s
 5 s timeout the run is recorded `error` and the slot is freed, so the collector remembers the
 unsettled read and reports `previous GPU read still pending` without starting another.
 
-**Sensors** are stored and not shown. They are read after VRAM, on the card's subject, under their own
+**Sensors** are shown on The box (SATL-142). They are read after VRAM, on the card's subject, under their own
 2 s bound with their own pending-read guard: while an earlier sensor read is unsettled they are skipped
 and VRAM is still written. Each is optional: a missing, unreadable or non-numeric file adds no sample,
 and the run carries no reason for it, so anything that draws one needs its own gap handling. A read 0
