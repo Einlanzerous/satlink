@@ -5,12 +5,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Component } from "vue";
 import { syntheticEvals, syntheticOverview, syntheticPractices } from "../dev/seed";
 import { syntheticService } from "../dev/seed-service";
+import { syntheticDelivery } from "../dev/seed-delivery";
 import ServicePracticesCard from "../src/components/service/ServicePracticesCard.vue";
 import { POLL_INTERVAL_MS } from "../src/composables/usePolled";
 import { PRACTICES_POLL_MS } from "../src/lib/practices";
 import { createAppRouter } from "../src/router";
 import { EVALS_POLL_MS } from "../src/lib/evals";
 import EvalsBoard from "../src/views/EvalsBoard.vue";
+import DeliveryBoard from "../src/views/DeliveryBoard.vue";
 import OverviewBoard from "../src/views/OverviewBoard.vue";
 import PracticesBoard from "../src/views/PracticesBoard.vue";
 import ServiceBoard from "../src/views/ServiceBoard.vue";
@@ -96,6 +98,16 @@ const VIEWS: View[] = [
     loading: "Loading the evals",
     noData: "No evals to show",
     figure: "Pull requests reviewed",
+  },
+  {
+    name: "Delivery",
+    component: DeliveryBoard,
+    path: "/delivery",
+    interval: POLL_INTERVAL_MS,
+    good: () => json(200, syntheticDelivery("value")),
+    loading: "Loading the delivery ledger",
+    noData: "No delivery to show",
+    figure: "svc-alpha",
   },
   {
     name: "the practices card",
