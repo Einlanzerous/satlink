@@ -1,0 +1,10 @@
+Switchyard SWY-602, GET /v1/stats/llm/pr-review-rounds, as merged in switchyard PR #523, commit
+131ce20e3ed741b09ab0c75fffc4e720a1971288. All values are the contract's examples, not recordings.
+
+rounds-openapi-7d.json       openapi.yaml, the 200 example of the route.
+rounds-empty-7d.json         docs/pr-review-rounds.md, the second example (an empty window).
+rounds-restricted-30d.json   docs/pr-review-rounds.md, the third example (a restricted answer).
+
+The route's definitions (docs/pr-review-rounds.md): `exhausted` counts pull requests where the
+reviewer ran out of turns (`ci_outcome = exhausted`), not ones that failed to converge; `scope` is
+`instance_wide` or `restricted`.

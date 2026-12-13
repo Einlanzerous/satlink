@@ -1,0 +1,21 @@
+{
+  "window": "7d",
+  "since": "2026-11-29T16:30:00.000Z",
+  "until": "2026-12-06T16:30:00.000Z",
+  "covers_from": "2026-11-29T16:30:00.000Z",
+  "latest_observation_at": "2026-12-04T09:00:00.000Z",
+  "scope": "instance_wide",
+  "prs": 0,
+  "first_pass_converged": 0,
+  "exhausted": 0,
+  "passes_1": 0,
+  "passes_2": 0,
+  "passes_3": 0,
+  "passes_4": 0,
+  "passes_5plus": 0,
+  "tokens_p50": null,
+  "tokens_p90": null,
+  "tokens_total": 0,
+  "unattributed_calls": 0,
+  "unattributed_tokens": 0
+}

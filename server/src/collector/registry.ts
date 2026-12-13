@@ -3,6 +3,7 @@ import type { Db } from "../store/types";
 import { createLedgerCollector } from "./collectors/ledger";
 import { createLlmUsageCollector } from "./collectors/llm-usage";
 import { createPostgresCollector } from "./collectors/postgres/index";
+import { createPrRoundsCollector } from "./collectors/pr-rounds";
 import { createTraefikCollector } from "./collectors/traefik";
 import type { Collector } from "./types";
 import { createProbeDockerCollectors } from "./collectors/probe-docker/index";
@@ -31,6 +32,7 @@ export function buildCollectors(deps: CollectorDeps): Collector[] {
     ...createHostCollectors(deps.env),
     createLedgerCollector({ env: deps.env }),
     createLlmUsageCollector({ env: deps.env }),
+    createPrRoundsCollector({ env: deps.env }),
     createTraefikCollector(deps),
     ...createActiveUsersCollectors(deps),
   ];

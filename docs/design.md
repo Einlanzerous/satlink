@@ -256,6 +256,10 @@ token, GitHub PAT, the retired bearer, and three future readers); the plan's tab
 principal, scope and Signet key. Satlink writes to exactly two places: its own database and, later, one
 Catenary conversation.
 
+The Switchyard dashboard token (`SWITCHYARD_TOKEN`) is read-only and shared by three collectors
+inside this one consumer: the delivery ledger, LLM usage and PR rounds (`docs/collectors/pr-rounds.md`),
+so a leak or revocation affects all three.
+
 **Expiry.** Exactly one credential expires: the GitHub fine-grained PAT (`SATLINK_PRACTICES_GH_TOKEN`,
 expiry 2027-02-10 per `signet status`, unverified from this checkout). The owner renews it at least 14
 days before that date and repeats the repository-list step. `SIGNET_PAT`, which Signet uses when a
