@@ -32,3 +32,37 @@ test("a card is as tall as its content, not as its neighbour", async ({ page }) 
   expect(storage.x).toBeGreaterThan(containers.x + containers.width);
   expect(Math.round(storage.height)).not.toBe(Math.round(containers.height));
 });
+
+for (const width of [390, 1440]) {
+  test(`the tiles, and the chart cards, are one size each at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/box");
+    for (const selector of [".tiles > *", ".charts > *"]) {
+      await expect(page.locator(selector).first()).toBeVisible();
+      const sizes = await page.locator(selector).evaluateAll((els) =>
+        els.map((e) => {
+          const r = e.getBoundingClientRect();
+          return `${Math.round(r.width)}x${Math.round(r.height)}`;
+        }),
+      );
+      expect(new Set(sizes).size).toBe(1);
+    }
+  });
+}
+
+test("hovering a chart shows the value and the time, inside the card", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/box");
+  const card = page.locator('[data-chart="memory"]');
+  const plot = card.locator(".plot");
+  for (const share of [0.01, 0.99]) {
+    const box = (await plot.boundingBox())!;
+    await page.mouse.move(box.x + box.width * share, box.y + box.height / 2);
+    await expect(card.locator(".readout")).toBeVisible();
+    for (const label of [".readout", "time"]) {
+      const at = (await card.locator(label).boundingBox())!;
+      expect(at.x).toBeGreaterThanOrEqual(box.x - 1);
+      expect(at.x + at.width).toBeLessThanOrEqual(box.x + box.width + 1);
+    }
+  }
+});

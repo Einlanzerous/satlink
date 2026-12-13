@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { BoxResponse, BoxSeries } from "@satlink/shared";
+import type { BoxPoint, BoxResponse, BoxSeries, BoxTempLine } from "@satlink/shared";
 import {
+  bucketText,
+  formatBucketTime,
   formatSince,
   noHistoryShare,
   RANGE_AGO,
@@ -9,6 +11,7 @@ import {
   seriesPeak,
   seriesValues,
   TEMP_LINE,
+  type ChartTone,
 } from "../../lib/box-page";
 import { niceCeil } from "../../lib/chart";
 import { formatBytes } from "../../lib/format";
@@ -25,6 +28,67 @@ const sinceNote = (series: BoxSeries) =>
   series.since === null
     ? null
     : `Collected since ${formatSince(series.since, range.value)}, so the ${RANGE_LABEL[range.value]} range starts part empty.`;
+
+const percent = (v: number) => `${Math.round(v)}%`;
+const celsius = (v: number) => `${Math.round(v)} °C`;
+
+const times = (series: BoxSeries) => series.points.map((p) => formatBucketTime(p.at));
+const rowFor = (
+  key: string,
+  tone: ChartTone,
+  series: BoxSeries,
+  index: number,
+  format: (v: number) => string,
+  prefix = "",
+) => {
+  const point: BoxPoint | undefined = series.points[index];
+  return point === undefined
+    ? []
+    : [{ key, tone, text: prefix + bucketText(point, series.since, range.value, format) }];
+};
+const single = (series: BoxSeries, format: (v: number) => string) => (index: number) =>
+  rowFor("value", "accent", series, index, format);
+
+// A header figure with nothing current or nothing stored is a dash, never 0.
+const figure = (value: number | null, format: (v: number) => string) =>
+  value === null ? "—" : format(value);
+const peakOf = (series: BoxSeries | null) => (series === null ? null : seriesPeak(series.points));
+
+const cpuHead = computed(() => {
+  const now = props.box.now.cpuPercent;
+  const chart = props.box.charts.cpu;
+  return {
+    now: figure(now.kind === "value" && !now.stale ? now.value : null, percent),
+    peak: figure(peakOf(chart.kind === "value" ? chart.value : null), percent),
+  };
+});
+const memoryHead = computed(() => {
+  const now = props.box.memory;
+  const chart = props.box.charts.memory;
+  return {
+    now: figure(now.kind === "value" && !now.stale ? now.value.usedBytes : null, formatBytes),
+    peak: figure(peakOf(chart.kind === "value" ? chart.value : null), formatBytes),
+  };
+});
+
+// A card for each GPU, so every chart card has the one shape.
+const gpus = computed(() => {
+  const chart = props.box.charts.gpu;
+  if (chart.kind !== "value") return [];
+  const now = props.box.gpu;
+  return chart.value.cards.map((c) => {
+    const used =
+      now.kind === "value" && !now.stale
+        ? (now.value.cards.find((n) => n.card === c.card)?.usedBytes ?? null)
+        : null;
+    return {
+      series: c,
+      title: chart.value.cards.length > 1 ? `GPU memory · ${c.card}` : "GPU memory",
+      now: figure(used, formatBytes),
+      peak: figure(seriesPeak(c.points), formatBytes),
+    };
+  });
+});
 
 // Only the lines that can be drawn; the rest are listed under the chart with their reason.
 const temps = computed(() =>
@@ -45,6 +109,14 @@ const tempLines = computed(() =>
     values: seriesValues(t.series.points),
   })),
 );
+const tempTimes = computed(() => {
+  const first = temps.value[0];
+  return first === undefined ? [] : times(first.series);
+});
+const tempReadout = (index: number) =>
+  temps.value.flatMap((t) =>
+    rowFor(t.line, TEMP_LINE[t.line].tone, t.series, index, celsius, `${TEMP_LINE[t.line].label} `),
+  );
 const tempLabel = computed(() => {
   const peaks = temps.value.map(
     (t) => `${TEMP_LINE[t.line].label} peak ${Math.round(seriesPeak(t.series.points) ?? 0)} °C`,
@@ -65,21 +137,36 @@ const tempSince = computed(() => {
 // The shading stops where the oldest line starts.
 const tempEmpty = computed(() => Math.min(...temps.value.map((t) => empty(t.series))));
 
-// The figures beside a chart's title are the current sensors, not the chart's last bucket.
-const tempNow = computed(() => {
-  const rows = [props.box.sensors.board, props.box.sensors.gpu].flatMap((r) =>
-    r.kind === "value" ? r.value : [],
-  );
-  const parts = [
-    ["CPU", rows.find((r) => r.label === "CPU package")],
-    ["GPU", rows.find((r) => r.label.startsWith("GPU junction"))],
-    ["NVMe", rows.find((r) => r.label === "NVMe 1")],
-  ] as const;
-  const known = parts.flatMap(([name, row]) =>
-    row && !row.stale ? [`${name} ${Math.round(row.celsius)}`] : [],
-  );
-  return known.length === 0 ? null : `${known.join(" · ")} °C`;
-});
+// The current figures are the current sensors, not the chart's last bucket.
+const SENSOR: Record<BoxTempLine, (label: string) => boolean> = {
+  cpu: (label) => label === "CPU package",
+  gpu: (label) => label.startsWith("GPU junction"),
+  nvme: (label) => label === "NVMe 1",
+};
+const tempNow = (line: BoxTempLine) => {
+  const row = [props.box.sensors.board, props.box.sensors.gpu]
+    .flatMap((r) => (r.kind === "value" ? r.value : []))
+    .find((r) => SENSOR[line](r.label));
+  return row && !row.stale ? row.celsius : null;
+};
+const legend = computed(() =>
+  temps.value.map((t) => ({
+    line: t.line,
+    tone: TEMP_LINE[t.line].tone,
+    label: TEMP_LINE[t.line].label,
+    now: tempNow(t.line),
+    peak: seriesPeak(t.series.points),
+  })),
+);
+// The header is the hottest of the three, now and over the range.
+const hottest = (values: Array<number | null>) => {
+  const known = values.filter((v): v is number => v !== null);
+  return figure(known.length === 0 ? null : Math.max(...known), celsius);
+};
+const tempHead = computed(() => ({
+  now: hottest(legend.value.map((l) => l.now)),
+  peak: hottest(legend.value.map((l) => l.peak)),
+}));
 </script>
 
 <template>
@@ -87,9 +174,7 @@ const tempNow = computed(() => {
     <Card class="chart-card" data-chart="cpu">
       <div class="head">
         <h2>CPU utilisation</h2>
-        <span v-if="box.now.cpuPercent.kind === 'value' && !box.now.cpuPercent.stale" class="now"
-          >now {{ Math.round(box.now.cpuPercent.value) }}%</span
-        >
+        <p class="stat">now {{ cpuHead.now }} | peak {{ cpuHead.peak }}</p>
       </div>
       <ReadingView :reading="box.charts.cpu" class="fill">
         <template #value="{ value }">
@@ -99,8 +184,10 @@ const tempNow = computed(() => {
             top-label="100%"
             :ago="ago"
             :empty="empty(value)"
+            :times="times(value)"
+            :readout="single(value, percent)"
             area
-            :label="`CPU utilisation over ${RANGE_LABEL[range]}, peak ${Math.round(seriesPeak(value.points) ?? 0)}%`"
+            :label="`CPU utilisation over ${RANGE_LABEL[range]}, peak ${cpuHead.peak}`"
           />
           <p v-if="sinceNote(value)" class="note">{{ sinceNote(value) }}</p>
         </template>
@@ -110,9 +197,7 @@ const tempNow = computed(() => {
     <Card class="chart-card" data-chart="memory">
       <div class="head">
         <h2>Host memory</h2>
-        <span v-if="box.memory.kind === 'value' && !box.memory.stale" class="now"
-          >now {{ formatBytes(box.memory.value.usedBytes) }}</span
-        >
+        <p class="stat">now {{ memoryHead.now }} | peak {{ memoryHead.peak }}</p>
       </div>
       <ReadingView :reading="box.charts.memory" class="fill">
         <template #value="{ value }">
@@ -122,52 +207,50 @@ const tempNow = computed(() => {
             :top-label="formatBytes(value.totalBytes)"
             :ago="ago"
             :empty="empty(value)"
+            :times="times(value)"
+            :readout="single(value, formatBytes)"
             area
-            :label="`Host memory over ${RANGE_LABEL[range]}, peak ${formatBytes(seriesPeak(value.points) ?? 0)} of ${formatBytes(value.totalBytes)}`"
+            :label="`Host memory over ${RANGE_LABEL[range]}, peak ${memoryHead.peak} of ${formatBytes(value.totalBytes)}`"
           />
           <p v-if="sinceNote(value)" class="note">{{ sinceNote(value) }}</p>
         </template>
       </ReadingView>
     </Card>
 
-    <Card class="chart-card" data-chart="gpu">
-      <div class="head"><h2>GPU memory</h2></div>
+    <Card v-if="gpus.length === 0" class="chart-card" data-chart="gpu">
+      <div class="head">
+        <h2>GPU memory</h2>
+        <p class="stat">now — | peak —</p>
+      </div>
+      <ReadingView :reading="box.charts.gpu" class="fill" />
+    </Card>
+    <Card v-for="g in gpus" :key="g.series.card" class="chart-card" data-chart="gpu">
+      <div class="head">
+        <h2>{{ g.title }}</h2>
+        <p class="stat">now {{ g.now }} | peak {{ g.peak }}</p>
+      </div>
       <ReadingView :reading="box.charts.gpu" class="fill">
-        <template #value="{ value }">
-          <div v-for="c in value.cards" :key="c.card" class="gpu">
-            <p class="now">
-              <template v-if="value.cards.length > 1">{{ c.card }}: </template>
-              <template v-if="seriesPeak(c.points) !== null"
-                >peak {{ formatBytes(seriesPeak(c.points) ?? 0) }} of
-                {{ formatBytes(c.totalBytes) }}</template
-              >
-              <template v-else>no sample in this range</template>
-            </p>
-            <BoxChart
-              :lines="[{ key: c.card, tone: 'accent', values: seriesValues(c.points) }]"
-              :top="c.totalBytes"
-              :top-label="formatBytes(c.totalBytes)"
-              :ago="ago"
-              :empty="empty(c)"
-              area
-              :label="`${c.card} memory over ${RANGE_LABEL[range]}`"
-            />
-            <p v-if="sinceNote(c)" class="note">{{ sinceNote(c) }}</p>
-          </div>
+        <template #value>
+          <BoxChart
+            :lines="[{ key: g.series.card, tone: 'accent', values: seriesValues(g.series.points) }]"
+            :top="g.series.totalBytes"
+            :top-label="formatBytes(g.series.totalBytes)"
+            :ago="ago"
+            :empty="empty(g.series)"
+            :times="times(g.series)"
+            :readout="single(g.series, formatBytes)"
+            area
+            :label="`${g.series.card} memory over ${RANGE_LABEL[range]}, peak ${g.peak}`"
+          />
+          <p v-if="sinceNote(g.series)" class="note">{{ sinceNote(g.series) }}</p>
         </template>
       </ReadingView>
-      <p class="note">
-        Utilisation now
-        <ReadingView :reading="box.now.gpuBusyPercent" compact>
-          <template #value="{ value }">{{ Math.round(value) }}%</template>
-        </ReadingView>
-      </p>
     </Card>
 
     <Card class="chart-card" data-chart="temps">
       <div class="head">
         <h2>Temperatures</h2>
-        <span v-if="tempNow !== null" class="now">{{ tempNow }}</span>
+        <p class="stat">now {{ tempHead.now }} | peak {{ tempHead.peak }}</p>
       </div>
       <template v-if="temps.length > 0">
         <BoxChart
@@ -176,15 +259,16 @@ const tempNow = computed(() => {
           :top-label="`${tempTop} °C`"
           :ago="ago"
           :empty="tempEmpty"
+          :times="tempTimes"
+          :readout="tempReadout"
           :label="tempLabel"
         />
         <p class="note">
-          <template v-for="(t, i) in temps" :key="t.line"
+          <template v-for="(l, i) in legend" :key="l.line"
             ><template v-if="i > 0"> · </template
-            ><span class="legend" :class="`tone-${TEMP_LINE[t.line].tone}`">{{
-              TEMP_LINE[t.line].label
-            }}</span></template
-          >. Every sensor is in the table below.
+            ><span class="legend" :class="`tone-${l.tone}`">{{ l.label }}</span>
+            {{ figure(l.now, celsius) }} | {{ figure(l.peak, celsius) }}</template
+          >
         </p>
         <p v-if="tempSince !== null" class="note">{{ tempSince }}</p>
         <template v-for="t in temps" :key="t.line">
@@ -204,8 +288,8 @@ const tempNow = computed(() => {
 .charts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  grid-auto-rows: 1fr;
   gap: 20px;
-  align-items: start;
 }
 
 .head {
@@ -222,15 +306,16 @@ h2 {
   font-weight: 650;
 }
 
-.now,
+.stat,
 .note {
+  margin: 0;
   font-size: 12px;
   color: var(--text-muted);
 }
 
-.now,
-.note {
-  margin: 0;
+.stat {
+  margin-left: auto;
+  font-family: var(--font-mono);
 }
 
 /* Two classes, to win over ReadingView's own wrapping row. */
@@ -244,12 +329,6 @@ h2 {
 
 .fill.reading[data-kind="value"] {
   align-items: stretch;
-}
-
-.gpu {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
 }
 
 .legend {

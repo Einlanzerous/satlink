@@ -77,7 +77,11 @@ const unread = computed(() =>
         </ReadingView>
       </div>
       <p class="sub">
-        power
+        busy
+        <ReadingView :reading="box.now.gpuBusyPercent" compact>
+          <template #value="{ value }">{{ Math.round(value) }}%</template>
+        </ReadingView>
+        · power
         <ReadingView :reading="box.now.gpuPowerW" compact>
           <template #value="{ value }">{{ Math.round(value) }} W</template>
         </ReadingView>
@@ -131,8 +135,8 @@ const unread = computed(() =>
 .tiles {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  grid-auto-rows: 1fr;
   gap: 20px;
-  align-items: start;
 }
 
 h2 {

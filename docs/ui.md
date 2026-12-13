@@ -106,9 +106,15 @@ since no score exists; "exhausted" is worded as the turn budget it measures.
 
 `views/BoxBoard.vue` over `GET /api/box`, frame `project/Box.dc.html` of the Satlink design; pieces in
 `components/box/`. A 24 h / 7 d / 30 d toggle in the header, kept in `?range=` (default 7 d), then: five tiles
-(CPU, host memory, GPU memory, hottest sensor, uptime), four charts, the containers by memory (six, then all),
-storage with growth, every sensor, backups, and not-wired blocks for network, disk I/O and what is using the
-storage. Cards are as tall as their content.
+(CPU, host memory, GPU memory, hottest sensor, uptime), the charts (CPU, host memory, one per GPU,
+temperatures), the containers by memory (six, then all), storage with growth, every sensor, backups, and
+not-wired blocks for network, disk I/O and what is using the storage. The tiles are one size and the chart cards
+are one size; every other card is as tall as its content.
+
+Each chart is headed "now X | peak Y" (temperatures: the hottest of the three lines), with a dash where there
+is nothing current. Pointing at a chart, or the arrow keys, reads that bucket (mean and max, "no sample" or
+"no history yet") with its time under the chart. The container table is searched by name, which lists every
+match, and ordered by any column but the trend; a row with no limit or no history sorts last both ways.
 
 A chart breaks its line at a bucket with no sample and shades the time before the series' first sample, with
 "Collected since ..." under it. Its bottom is 0 and its top is written under it. A chart bucket, a week's
