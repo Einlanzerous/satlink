@@ -9,6 +9,7 @@ const BUILT = {
   overview: () => import("./views/OverviewBoard.vue"),
   services: () => import("./views/ServicesBoard.vue"),
   practices: () => import("./views/PracticesBoard.vue"),
+  evals: () => import("./views/EvalsBoard.vue"),
 };
 
 const recoveries = new WeakMap<Router, ReturnType<typeof installChunkRecovery>>();

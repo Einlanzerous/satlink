@@ -3,12 +3,14 @@ import { flushPromises, mount, RouterLinkStub } from "@vue/test-utils";
 import { createMemoryHistory } from "vue-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Component } from "vue";
-import { syntheticOverview, syntheticPractices } from "../dev/seed";
+import { syntheticEvals, syntheticOverview, syntheticPractices } from "../dev/seed";
 import { syntheticService } from "../dev/seed-service";
 import ServicePracticesCard from "../src/components/service/ServicePracticesCard.vue";
 import { POLL_INTERVAL_MS } from "../src/composables/usePolled";
 import { PRACTICES_POLL_MS } from "../src/lib/practices";
 import { createAppRouter } from "../src/router";
+import { EVALS_POLL_MS } from "../src/lib/evals";
+import EvalsBoard from "../src/views/EvalsBoard.vue";
 import OverviewBoard from "../src/views/OverviewBoard.vue";
 import PracticesBoard from "../src/views/PracticesBoard.vue";
 import ServiceBoard from "../src/views/ServiceBoard.vue";
@@ -84,6 +86,16 @@ const VIEWS: View[] = [
     loading: "Loading the practices",
     noData: "No practices to show",
     figure: "repo-alpha",
+  },
+  {
+    name: "Evals",
+    component: EvalsBoard,
+    path: "/evals",
+    interval: EVALS_POLL_MS,
+    good: () => json(200, syntheticEvals("value")),
+    loading: "Loading the evals",
+    noData: "No evals to show",
+    figure: "Pull requests reviewed",
   },
   {
     name: "the practices card",

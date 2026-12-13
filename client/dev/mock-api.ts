@@ -4,6 +4,7 @@
 import { OVERVIEW_ENVS, type OverviewEnv } from "@satlink/shared";
 import {
   EVALS_SCENARIOS,
+  syntheticEvals,
   type EvalsScenario,
   LLM_SCENARIOS,
   type LlmScenario,
@@ -76,6 +77,12 @@ Bun.serve({
     }
     if (url.pathname === "/__login") return new Response("synthetic sign-in page");
     if (url.pathname === "/api/version") return Response.json({ version: "1.4.2" });
+    // A cookie picks the state for one browser context, as for the LLM usage card below.
+    const cookieEvals = /(?:^|;\s*)satlink-evals=(\w+)/.exec(
+      request.headers.get("cookie") ?? "",
+    )?.[1];
+    const evalsNow = EVALS_SCENARIOS.find((n) => n === cookieEvals) ?? evals;
+    if (url.pathname === "/api/evals") return Response.json(syntheticEvals(evalsNow));
     if (url.pathname === "/api/practices") return Response.json(syntheticPractices(scenario));
     const service = /^\/api\/services\/([^/]+)$/.exec(url.pathname);
     if (url.pathname !== "/api/overview" && service === null) {
@@ -88,10 +95,6 @@ Bun.serve({
     // A cookie picks the LLM usage state for one browser context, so e2e tests can run side by side.
     const cookieLlm = /(?:^|;\s*)satlink-llm=(\w+)/.exec(request.headers.get("cookie") ?? "")?.[1];
     const llmNow = LLM_SCENARIOS.find((n) => n === cookieLlm) ?? llm;
-    const cookieEvals = /(?:^|;\s*)satlink-evals=(\w+)/.exec(
-      request.headers.get("cookie") ?? "",
-    )?.[1];
-    const evalsNow = EVALS_SCENARIOS.find((n) => n === cookieEvals) ?? evals;
     if (service === null)
       return Response.json(
         syntheticOverview(
