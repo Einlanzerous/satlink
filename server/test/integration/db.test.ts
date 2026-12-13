@@ -1,7 +1,14 @@
 import { afterAll, expect, test } from "bun:test";
 import postgres from "postgres";
 import { createApp } from "../../src/app";
-import { EMPTY_SUMMARY, noCollectors, noOverview, noServices, noPractices } from "../support";
+import {
+  EMPTY_SUMMARY,
+  noCollectors,
+  noOverview,
+  noServices,
+  noPractices,
+  noEvals,
+} from "../support";
 import { createDatabase } from "../../src/db";
 import { runMigrations } from "../../src/lib/migrate";
 import { makeGate } from "../access-fixture";
@@ -57,6 +64,7 @@ test("/healthz is 200 against the real database", async () => {
     overview: noOverview,
     services: noServices,
     practices: noPractices,
+    evals: noEvals,
     access: GATE,
   });
   const res = await app.request("/healthz");
@@ -78,6 +86,7 @@ test("/healthz degrades within the deadline when the database is unreachable", a
     overview: noOverview,
     services: noServices,
     practices: noPractices,
+    evals: noEvals,
     access: GATE,
   });
   const started = Date.now();

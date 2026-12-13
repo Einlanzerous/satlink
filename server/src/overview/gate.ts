@@ -6,6 +6,8 @@ import { ARGOSY_COLLECTOR } from "../collector/collectors/active-users/argosy.js
 import { LYCEUM_COLLECTOR } from "../collector/collectors/active-users/lyceum.js";
 import { LLM_USAGE_COLLECTOR } from "../collector/collectors/llm-usage/metrics.js";
 import { llmUsageReasonClass } from "../collector/collectors/llm-usage/reasons.js";
+import { PR_ROUNDS_COLLECTOR } from "../collector/collectors/pr-rounds/metrics.js";
+import { prRoundsReasonClass } from "../collector/collectors/pr-rounds/reasons.js";
 
 /** The collector behind each source, and the ticket that wires it when it is not registered. */
 export const COLLECTOR = {
@@ -21,6 +23,7 @@ export const COLLECTOR = {
   argosy: ARGOSY_COLLECTOR,
   lyceum: LYCEUM_COLLECTOR,
   llmUsage: LLM_USAGE_COLLECTOR,
+  prRounds: PR_ROUNDS_COLLECTOR,
 } as const;
 
 /** The classes that say why a failing run failed; each also carries `lastGoodAt`. */
@@ -40,6 +43,7 @@ function wiredBy(name: string): string {
   if (name === COLLECTOR.traefik) return "SATL-21";
   if (name === COLLECTOR.argosy || name === COLLECTOR.lyceum) return "SATL-32";
   if (name === COLLECTOR.llmUsage) return "SATL-102";
+  if (name === COLLECTOR.prRounds) return "SATL-163";
   return "SATL-20";
 }
 
@@ -53,6 +57,14 @@ export type Gate =
       lastRunAt: string | null;
     }
   | { open: false; reading: NotWired | Unavailable };
+
+const REASON_CLASSES: Record<
+  string,
+  ((reason: string | null) => Unavailable["reason"]) | undefined
+> = {
+  [COLLECTOR.llmUsage]: llmUsageReasonClass,
+  [COLLECTOR.prRounds]: prRoundsReasonClass,
+};
 
 /**
  * Whether a collector's data may be read at all. A collector whose latest run was `unavailable`
@@ -90,12 +102,10 @@ export function gateFor(
   });
   if (!status.lastRun) return closed("collector_not_run", null);
   if (status.lastRun.status === "unavailable") {
-    // Only llm-usage's reasons are classified: its closed phrase table is matched exactly, and any
-    // other phrase (or any other collector) stays the generic class. The API never carries the text.
-    const reason =
-      name === COLLECTOR.llmUsage
-        ? llmUsageReasonClass(status.lastRun.reason)
-        : "collector_unavailable";
+    // Only a collector with a closed phrase table is classified: the table is matched exactly, and
+    // any other phrase (or any other collector) stays the generic class. The API never carries the text.
+    const classify = REASON_CLASSES[name];
+    const reason = classify ? classify(status.lastRun.reason) : "collector_unavailable";
     return closed(reason, status.lastRun.finishedAt);
   }
   if (status.lastRun.status === "error")

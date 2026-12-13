@@ -2,10 +2,11 @@
 import type { OverviewPanels } from "@satlink/shared";
 import { coverageView } from "../lib/coverage";
 import Card from "./Card.vue";
+import EvalsPanel from "./EvalsPanel.vue";
 import ReadingView from "./ReadingView.vue";
 
 // The design's panels beside the services: Practice coverage (the Practices board's own per-column
-// figures) and Evals (not wired yet). Alerts is not drawn here.
+// figures) and Evals (the PR reviewer card of `GET /api/evals`). Alerts is not drawn here.
 defineProps<{ panels: OverviewPanels }>();
 </script>
 
@@ -57,12 +58,12 @@ defineProps<{ panels: OverviewPanels }>();
       </ReadingView>
     </Card>
 
-    <Card class="panel" aria-label="Evals, latest run">
+    <Card class="panel" aria-label="Evals">
       <div class="head">
-        <h2>Evals, latest run</h2>
+        <h2>Evals</h2>
         <RouterLink :to="{ name: 'evals' }" class="link">All harnesses →</RouterLink>
       </div>
-      <ReadingView :reading="panels.evals" />
+      <EvalsPanel :reading="panels.evals" />
     </Card>
   </div>
 </template>

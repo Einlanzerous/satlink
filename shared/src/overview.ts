@@ -5,6 +5,7 @@
 // discriminated union on `kind`, so a client that forgets a case fails to compile instead of
 // drawing a zero. Dates are ISO 8601 strings, durations seconds.
 
+import type { PrReviewerEval } from "./evals";
 import type { BACKUP_RESULT } from "./host";
 import type { PRACTICE_SCAN_STATUSES } from "./practices";
 
@@ -372,7 +373,8 @@ export interface LlmUsage {
 /** The lower row's panels (the design has no Practices or Evals KPI tile). */
 export interface OverviewPanels {
   practiceCoverage: Reading<PracticeCoverage>;
-  evals: NotWired;
+  /** The PR reviewer card of `GET /api/evals` (SATL-164), copied, never recounted. */
+  evals: Reading<PrReviewerEval>;
   /** The full-width LLM usage card, between the Services/The box row and the lower row. */
   llmUsage: Reading<LlmUsage>;
 }

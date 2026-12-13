@@ -39,6 +39,7 @@ const snap = (over: Partial<Snapshot>): Snapshot => ({
   llmUsage: null,
   diskDaily: new Map(),
   practices: null,
+  evals: null,
   ...over,
 });
 

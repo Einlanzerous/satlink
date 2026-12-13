@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createApp } from "../../src/app";
 import { resolveBuildIdentity } from "../../src/lib/build-identity";
-import { noCollectors, noOverview, noServices, noPractices } from "../support";
+import { noCollectors, noOverview, noServices, noPractices, noEvals } from "../support";
 import { ASSERTION_HEADER } from "../../src/lib/access";
 import { makeGate, signToken } from "../access-fixture";
 
@@ -15,6 +15,7 @@ function appFor(env: { VERSION?: string; GIT_SHA?: string }) {
     overview: noOverview,
     services: noServices,
     practices: noPractices,
+    evals: noEvals,
     access: fixture.gate.middleware,
   });
 }

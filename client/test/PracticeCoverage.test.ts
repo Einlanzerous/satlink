@@ -105,9 +105,9 @@ describe("the Practice coverage panel", () => {
     }
   });
 
-  test("the Evals panel reads not wired with its ticket", () => {
+  test("the Evals panel draws the PR reviewer's figures", () => {
     const w = panel(overview("ok").panels);
-    expect(w.get("section[aria-label='Evals, latest run']").text()).toContain("Wired by SATL-37");
+    expect(w.get("section[aria-label='Evals']").text()).toContain("Pull requests reviewed");
   });
 
   test("the seeds pass the structural check, and a lying row does not", () => {

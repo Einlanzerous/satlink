@@ -4,6 +4,7 @@ import {
   type OverviewEnv,
   type OverviewResponse,
 } from "@satlink/shared";
+import { prReviewerEval } from "./evals-shape";
 
 // A structural check of exactly the parts the Overview board dereferences, so a payload with a
 // missing nested field is `invalid` at the boundary instead of a render error half way down the
@@ -163,7 +164,7 @@ export function isOverview(body: unknown, env: OverviewEnv): body is OverviewRes
     ["openAlerts", "mtta"].every((k) => reading(kpis[k])) &&
     rec(panels) &&
     reading(panels.practiceCoverage, coverage) &&
-    reading(panels.evals) &&
+    reading(panels.evals, prReviewerEval) &&
     reading(panels.llmUsage, llmUsage) &&
     rec(kpis.activeUsers) &&
     reading(kpis.activeUsers.argosy, activeCount) &&

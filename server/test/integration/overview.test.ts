@@ -5,11 +5,19 @@ import { createApp } from "../../src/app";
 import type { CollectorStatus } from "../../src/collector/status";
 import { createDatabase } from "../../src/db";
 import { runMigrations } from "../../src/lib/migrate";
+import { createEvals } from "../../src/evals";
 import { createOverview, OVERVIEW_CACHE_TTL_MS } from "../../src/overview/index";
 import { rollupHour } from "../../src/store/rollup";
 import { insertSamples, type SampleInput } from "../../src/store/samples";
 import { clock, DAY_MS, HOUR_MS } from "../../src/store/types";
-import { collectorStatus, EMPTY_SUMMARY, noCollectors, noServices, noPractices } from "../support";
+import {
+  collectorStatus,
+  EMPTY_SUMMARY,
+  noCollectors,
+  noServices,
+  noPractices,
+  noEvals,
+} from "../support";
 import { passingAccess } from "../access-fixture";
 
 const url = process.env.DATABASE_URL_TEST!;
@@ -158,13 +166,22 @@ const allOk: CollectorStatus[] = [
 
 function appFor(statuses: CollectorStatus[], targets: readonly string[] = TARGETS) {
   const collectors = { ...noCollectors, list: async () => statuses };
+  const evals = createEvals({ db, collectors, cacheTtlMs: 0 });
   return createApp({
     identity: { version: "dev", sha: null },
     probeDatabase: async () => true,
     collectors,
-    overview: createOverview({ db, collectors, targets, mounts: MOUNTS, practices: noPractices }),
+    overview: createOverview({
+      db,
+      collectors,
+      targets,
+      mounts: MOUNTS,
+      practices: noPractices,
+      evals,
+    }),
     services: noServices,
     practices: noPractices,
+    evals,
     access: ACCESS,
   });
 }
@@ -244,7 +261,7 @@ describe("known answers over seeded samples", () => {
       "openAlerts",
       "servicesHealthy",
     ]);
-    expect(r.panels.evals).toMatchObject({ kind: "not_wired", ticket: "SATL-37" });
+    expect(r.panels.evals).toMatchObject({ kind: "not_wired", ticket: "SATL-163" });
     // The practices source here throws (not under test): the panel is unavailable, never a number.
     expect(r.panels.practiceCoverage).toMatchObject({
       kind: "unavailable",
@@ -457,6 +474,7 @@ describe("known answers over seeded samples", () => {
       targets: TARGETS,
       mounts: MOUNTS,
       practices: noPractices,
+      evals: noEvals,
       routerAliases: new Map([["alpha-public", "alpha"]]),
     });
     // The seed's own routers are whatever it wrote; only the two added here are this test's claim.
@@ -482,6 +500,7 @@ describe("known answers over seeded samples", () => {
       targets: TARGETS,
       mounts: MOUNTS,
       practices: noPractices,
+      evals: noEvals,
       routerAliases: new Map(),
       routerIntentional: new Map([["lockout", "blackhole-backend"]]),
     });
@@ -616,6 +635,7 @@ describe("the route sits behind the fail-closed gate", () => {
       collectors: { ...noCollectors, summary: async () => EMPTY_SUMMARY },
       services: noServices,
       practices: noPractices,
+      evals: noEvals,
       overview: async () => {
         throw new Error("password authentication failed for user");
       },
@@ -786,6 +806,7 @@ describe("one build serves concurrent requests", () => {
         targets: TARGETS,
         mounts: MOUNTS,
         practices: noPractices,
+        evals: noEvals,
       }),
     };
   };

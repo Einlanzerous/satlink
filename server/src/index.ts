@@ -12,6 +12,7 @@ import { createOverview, probeTargetNames } from "./overview/index.js";
 import { createServices } from "./services/index.js";
 import { practicesTasks } from "./collector/collectors/practices/index.js";
 import { createPractices } from "./practices/index.js";
+import { createEvals } from "./evals/index.js";
 import { createDatabase } from "./db.js";
 import { parseEnv } from "./env.js";
 import { createAccessGate } from "./lib/access.js";
@@ -86,6 +87,7 @@ async function main(): Promise<void> {
     aud: env.CF_ACCESS_AUD,
   });
   const practices = createPractices({ db, collectors: status });
+  const evals = createEvals({ db, collectors: status });
   const app = createApp({
     identity,
     probeDatabase: database.ping,
@@ -96,9 +98,11 @@ async function main(): Promise<void> {
       targets: probeTargetNames(env),
       mounts: env.HOST_DISK_MOUNTS,
       practices,
+      evals,
     }),
     services: createServices({ db, collectors: status, targets: probeTargetNames(env) }),
     practices,
+    evals,
     access: access.middleware,
     staticRoot: CLIENT_DIST,
   });

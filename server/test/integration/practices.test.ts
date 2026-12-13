@@ -31,7 +31,7 @@ import {
   writeScan,
 } from "../../src/practices/store";
 import { clock } from "../../src/store/types";
-import { collectorStatus, noOverview, noServices } from "../support";
+import { collectorStatus, noOverview, noServices, noEvals } from "../support";
 import { passingAccess } from "../access-fixture";
 
 const { access: ACCESS, headers: ASSERTION } = await passingAccess();
@@ -434,6 +434,7 @@ describe("GET /api/practices", () => {
       },
       overview: noOverview,
       services: noServices,
+      evals: noEvals,
       practices: createPractices({
         db,
         collectors: listing(run),
@@ -628,6 +629,7 @@ describe("GET /api/practices", () => {
       },
       overview: noOverview,
       services: noServices,
+      evals: noEvals,
       practices: async () => {
         throw new Error("password authentication failed for user x");
       },
@@ -653,8 +655,16 @@ describe("the Overview's Practice coverage panel", () => {
       cacheTtlMs: 0,
     });
     return {
+      evals: noEvals,
       practices,
-      overview: createOverview({ db, collectors, targets: [], mounts: [], practices }),
+      overview: createOverview({
+        db,
+        collectors,
+        targets: [],
+        mounts: [],
+        practices,
+        evals: noEvals,
+      }),
     };
   };
 
@@ -714,6 +724,7 @@ describe("the Overview's Practice coverage panel", () => {
       collectors: listing("ok"),
       targets: [],
       mounts: [],
+      evals: noEvals,
       practices: async () => {
         throw new Error("password authentication failed for user x");
       },

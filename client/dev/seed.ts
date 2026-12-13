@@ -13,6 +13,9 @@ import {
   type PracticesRow,
   type EnvBlock,
   type LlmUsage,
+  type PrReviewerEval,
+  type PrReviewWindow,
+  type EvalWindow,
   type OverviewEnv,
   type OverviewResponse,
   type DiskForecastView,
@@ -116,6 +119,89 @@ function hourStart(now: Date, back: number): string {
 
 function value<T>(v: T, now: Date, source: string, stale = false): Reading<T> {
   return { kind: "value", value: v, source, asOf: now.toISOString(), stale };
+}
+
+/** The PR reviewer's states (SATL-37). Synthetic numbers; no real pull request is behind them. */
+export const EVALS_SCENARIOS = [
+  "value",
+  "few",
+  "empty",
+  "stale",
+  "unavailable",
+  "not_wired",
+] as const;
+export type EvalsScenario = (typeof EVALS_SCENARIOS)[number];
+
+function syntheticWindow(window: EvalWindow, scenario: EvalsScenario, now: Date): PrReviewWindow {
+  const days = window === "7d" ? 7 : 30;
+  const [one, two, three, four, fivePlus] = (
+    scenario === "empty"
+      ? [0, 0, 0, 0, 0]
+      : scenario === "few"
+        ? window === "7d"
+          ? [2, 1, 0, 0, 0]
+          : [3, 1, 0, 0, 0]
+        : window === "7d"
+          ? [11, 5, 3, 1, 1]
+          : [46, 22, 11, 5, 4]
+  ) as [number, number, number, number, number];
+  const prs = one + two + three + four + fivePlus;
+  const share = (n: number): PrReviewWindow["exhausted"] =>
+    prs === 0
+      ? { n, of: prs, share: null, reason: "no_prs" }
+      : prs < 5
+        ? { n, of: prs, share: null, reason: "too_few_prs" }
+        : { n, of: prs, share: n / prs, reason: null };
+  return {
+    window,
+    prs,
+    firstPassConverged: share(one === 0 ? 0 : one - 1),
+    exhausted: share(prs === 0 ? 0 : window === "7d" ? 1 : 6),
+    passes: { one, two, three, four, fivePlus },
+    tokensPerPr: {
+      p50: prs === 0 ? null : window === "7d" ? 384_000 : 402_000,
+      p90: prs === 0 ? null : window === "7d" ? 1_720_000 : 1_910_000,
+      basis: "attributed rows only",
+    },
+    tokensTotal: prs * 540_000,
+    unattributed:
+      window === "7d" ? { calls: 41, tokens: 236_000 } : { calls: 188, tokens: 1_140_000 },
+    coversFrom: new Date(now.getTime() - days * 24 * HOUR).toISOString(),
+    latestObservationAt: new Date(now.getTime() - HOUR / 3).toISOString(),
+  };
+}
+
+export function syntheticEvalsReading(scenario: EvalsScenario, now: Date): Reading<PrReviewerEval> {
+  const at = new Date(now.getTime() - (scenario === "stale" ? 5 * HOUR : HOUR / 4));
+  if (scenario === "not_wired") {
+    return {
+      kind: "not_wired",
+      ticket: "SWY-602",
+      note: "Switchyard does not serve the PR-review rounds route.",
+    };
+  }
+  if (scenario === "unavailable") {
+    return {
+      kind: "unavailable",
+      source: "pr-rounds",
+      reason: "token_not_instance_wide",
+      asOf: at.toISOString(),
+      lastGoodAt: new Date(now.getTime() - 3 * HOUR).toISOString(),
+      stale: false,
+    };
+  }
+  return {
+    kind: "value",
+    source: "pr-rounds",
+    asOf: at.toISOString(),
+    stale: scenario === "stale",
+    value: {
+      windows: {
+        "7d": syntheticWindow("7d", scenario, now),
+        "30d": syntheticWindow("30d", scenario, now),
+      },
+    },
+  };
 }
 
 /**
@@ -547,6 +633,7 @@ export function syntheticOverview(
   people: PeopleScenario = "default",
   practices: PracticesScenario = "ok",
   llm: LlmScenario = "value",
+  evals: EvalsScenario = "value",
 ): OverviewResponse {
   const wired = (ticket: string) => ({
     kind: "not_wired" as const,
@@ -604,7 +691,7 @@ export function syntheticOverview(
     },
     panels: {
       practiceCoverage: syntheticCoverage(syntheticPractices(practices, now)),
-      evals: wired("SATL-37"),
+      evals: syntheticEvalsReading(evals, now),
       llmUsage: syntheticLlmUsage(llm, now),
     },
     traffic: value({ routers: 9, unattributed: 0, intentional: 2 }, now, "traefik-rollup"),

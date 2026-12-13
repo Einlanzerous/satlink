@@ -1,4 +1,4 @@
-import type { PracticesResponse } from "@satlink/shared";
+import type { EvalsResponse, PracticesResponse } from "@satlink/shared";
 import type { CollectorStatus } from "../collector/status.js";
 import type { DailyDiskPoint } from "../forecast.js";
 
@@ -66,4 +66,6 @@ export interface Snapshot {
   diskDaily: ReadonlyMap<string, DailyDiskPoint[]>;
   /** The practices board's own answer, so the tile cannot differ from it; null when its read failed. */
   practices: PracticesResponse | null;
+  /** The evals source's own answer, for the same reason; null when its read failed. */
+  evals: EvalsResponse | null;
 }

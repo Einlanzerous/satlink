@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { createApp } from "../../src/app";
-import { EMPTY_SUMMARY, noCollectors, noOverview, noServices, noPractices } from "../support";
+import {
+  EMPTY_SUMMARY,
+  noCollectors,
+  noOverview,
+  noServices,
+  noPractices,
+  noEvals,
+} from "../support";
 import { makeGate } from "../access-fixture";
 
 const GATE = makeGate().gate.middleware;
@@ -18,6 +25,7 @@ describe("GET /healthz", () => {
       overview: noOverview,
       services: noServices,
       practices: noPractices,
+      evals: noEvals,
       access: GATE,
     });
     const res = await app.request("/healthz");
@@ -39,6 +47,7 @@ describe("GET /healthz", () => {
       overview: noOverview,
       services: noServices,
       practices: noPractices,
+      evals: noEvals,
       access: GATE,
     });
     const res = await app.request("/healthz");
@@ -62,6 +71,7 @@ describe("GET /healthz", () => {
       overview: noOverview,
       services: noServices,
       practices: noPractices,
+      evals: noEvals,
       access: GATE,
     });
     const res = await app.request("/healthz");
@@ -78,6 +88,7 @@ describe("GET /healthz", () => {
       overview: noOverview,
       services: noServices,
       practices: noPractices,
+      evals: noEvals,
       access: GATE,
     }).request("/healthz");
     const bad = await createApp({
@@ -87,6 +98,7 @@ describe("GET /healthz", () => {
       overview: noOverview,
       services: noServices,
       practices: noPractices,
+      evals: noEvals,
       access: GATE,
     }).request("/healthz");
     expect(await ok.json()).toEqual({
@@ -111,6 +123,7 @@ describe("GET /healthz", () => {
       overview: noOverview,
       services: noServices,
       practices: noPractices,
+      evals: noEvals,
       access: GATE,
     });
     expect((await app.request("/healthz")).status).toBe(200);
