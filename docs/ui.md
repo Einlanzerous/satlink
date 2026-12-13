@@ -102,6 +102,27 @@ because two windows do not fit a third of it; the passes-by-count table is not i
 Practices matrix's cell shape; the subtitle's "a score that moves ... means the model moved" is replaced,
 since no score exists; "exhausted" is worded as the turn budget it measures.
 
+## The Delivery board (SATL-143)
+
+`views/DeliveryBoard.vue` draws `GET /api/delivery` with `usePolled` (every 30 s) and the same connection and
+Access words as the other boards. `api/delivery-shape.ts` is its boundary check and `lib/delivery.ts` the one
+place a delivery reading is interpreted (exhaustive over every state and kind). Design: `Delivery.dc.html`.
+
+- Four tiles, "Needs attention" and "Versions, prod and dev". Cards are as tall as their rows.
+- State chips sit in front of the version at one width (112 px). A chip is green only for `observed`.
+- A last reported deploy is marked amber from 30 days and red from 90 (`deployAgeBand`, both inclusive), in a
+  64 px slot in front of the age. Ages are rounded down, so "30 d" and the mark agree.
+- A dash is "no value" (an unconfirmed version, or dev and prod not comparable); `0` releases ahead is a
+  measurement and its wait reads "none". A service with no succeeded report reads "no report", and with none
+  anywhere the deploy tile reads "not known", never 0.
+- Anything but a `value` reading draws words: no tile, no table.
+- Departures from the design: no "Recent promotes" (SATL-175); no "read N min ago" line (SATL-141: no board
+  shows an updated time), only a "stale, as of" mark; "not confirmed" does not name the reported version (it
+  is not stored); "Since first seen" can read "at least N"; every service is listed (no "Showing 7 of 18");
+  "Waiting" reads "none" beside 0 releases.
+- Mock: `GET /__delivery/<value|quiet|stale|unavailable|not_wired>` or a `satlink-delivery` cookie
+  (`client/dev/seed-delivery.ts`, invented names).
+
 ## Run it against the mock (synthetic data)
 
 ```sh
@@ -259,7 +280,7 @@ a bigger version of the Overview's card.
 
 # Connection loss (SATL-157)
 
-The four boards and the Service board's practices card share these rules (`composables/usePolled.ts`,
+The boards and the Service board's practices card share these rules (`composables/usePolled.ts`,
 `lib/connection.ts`). No design draws these states: the owner waived the design for them.
 
 - **Reads.** A success waits the poll interval (30 s; Practices and the card 5 min). A failed read is

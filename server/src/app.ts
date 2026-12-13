@@ -9,6 +9,8 @@ import type { PracticesSource } from "./practices/index.js";
 import { mountPractices } from "./routes/practices.js";
 import type { EvalsSource } from "./evals/index.js";
 import { mountEvals } from "./routes/evals.js";
+import type { DeliverySource } from "./delivery/index.js";
+import { mountDelivery } from "./routes/delivery.js";
 import { mountVersion } from "./routes/version.js";
 import { mountStatic } from "./routes/static.js";
 import { mountHealth, type HealthDeps } from "./routes/health.js";
@@ -19,6 +21,7 @@ export type AppDeps = Omit<HealthDeps, "collectors"> & {
   services: ServiceSource;
   practices: PracticesSource;
   evals: EvalsSource;
+  delivery: DeliverySource;
   /** The Access origin check (lib/access.ts): every request except `GET /healthz` passes it. */
   access: MiddlewareHandler;
   /** The built client. Unset serves the API only (a dev run with no client build). */
@@ -42,6 +45,7 @@ export function createApp(deps: AppDeps): Hono {
   mountServices(app, deps.services);
   mountPractices(app, deps.practices);
   mountEvals(app, deps.evals);
+  mountDelivery(app, deps.delivery);
   // A mistyped API path is a JSON 404, never the SPA fallback below.
   app.all("/api", (c) => c.json({ error: "not found" }, 404));
   app.all("/api/*", (c) => c.json({ error: "not found" }, 404));
