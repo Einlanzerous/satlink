@@ -171,6 +171,14 @@ const Env = z
     LYCEUM_URL: blankAsUnset(httpBaseUrl()),
     LYCEUM_ALLOW_HTTP_HOST: blankAsUnset(singleHost()),
     SATLINK_LYCEUM_TOKEN: blankAsUnset(z.string()),
+    // The alert posts (SATL-39). All optional, no default: with any of URL, token or handle unset
+    // the alerts task reports `unavailable` and tracks nothing. The token is the Catenary bot's
+    // bearer, so the cleartext rule is the same as above. The handle names the one person the bot
+    // posts to, in their direct conversation.
+    CATENARY_URL: blankAsUnset(httpBaseUrl()),
+    CATENARY_ALLOW_HTTP_HOST: blankAsUnset(singleHost()),
+    SATLINK_CATENARY_BOT_TOKEN: blankAsUnset(z.string()),
+    CATENARY_ALERT_HANDLE: blankAsUnset(z.string().trim()),
   })
   .superRefine((env, ctx) => {
     if (env.DOCKER_STATE_FILE !== undefined && env.DOCKER_API_BASE !== undefined) {
@@ -183,6 +191,7 @@ const Env = z
     checkCleartext(ctx, "SWITCHYARD_URL", env.SWITCHYARD_URL, env.SWITCHYARD_ALLOW_HTTP_HOST);
     checkCleartext(ctx, "ARGOSY_URL", env.ARGOSY_URL, env.ARGOSY_ALLOW_HTTP_HOST);
     checkCleartext(ctx, "LYCEUM_URL", env.LYCEUM_URL, env.LYCEUM_ALLOW_HTTP_HOST);
+    checkCleartext(ctx, "CATENARY_URL", env.CATENARY_URL, env.CATENARY_ALLOW_HTTP_HOST);
   });
 
 export type Env = z.infer<typeof Env>;
