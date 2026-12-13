@@ -119,8 +119,9 @@ The rule of the Overview applies: every current figure is a Reading, and no abse
 - `diskGrowth` (by mount): `{kind: "value", bytes, from}`, used bytes now less the hourly mean of the oldest
   rollup within 30 days; `unavailable` when there is none at least a day old.
 - `charts`: `cpu`, `memory`, `gpu` (per card) and `temps` (CPU package, GPU junction, NVMe 1), each a Reading
-  of `{points, since}`. Buckets are 10 min (24 h, 144), 1 h (7 d, 168) or 4 h (30 d, 180) of raw samples,
-  `mean` and `max`; a bucket with no sample is `{kind: "unavailable"}`. `since` is the series' first stored
+  of `{points, since}`. Buckets are 10 min (24 h, 144), 1 h (7 d, 168) or 4 h (30 d, 180), each with
+  the `mean` and `max` of its samples (7 d and 30 d read them from hourly rollups, `docs/design.md`);
+  a bucket with no sample is `{kind: "unavailable"}`. `since` is the series' first stored
   sample when that falls inside the range, else null. A failing collector hides its history too, and a range
   with no sample is `unavailable`. `from` and `to` bound the buckets.
 - `containers`: the Overview's container list with `change7d` (now less the hourly mean seven days ago, taken

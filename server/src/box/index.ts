@@ -19,8 +19,8 @@ export interface BoxDeps {
 }
 
 /**
- * The box page's one read (`build.ts` shapes it), behind the shared coalescing cache: a 30 day
- * chart scan is paid once per range per TTL however many tabs ask. It sits behind the `/api` gate.
+ * The box page's one read (`build.ts` shapes it), behind the shared coalescing cache: a range's
+ * read is paid once per TTL however many tabs ask. It sits behind the `/api` gate.
  */
 export function createBox(deps: BoxDeps): BoxSource {
   const cached = coalesced<BoxResponse>({
