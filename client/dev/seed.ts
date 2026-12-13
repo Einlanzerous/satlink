@@ -16,6 +16,8 @@ import {
   type PrReviewerEval,
   type PrReviewWindow,
   type EvalWindow,
+  type EvalsResponse,
+  type HarnessId,
   type OverviewEnv,
   type OverviewResponse,
   type DiskForecastView,
@@ -993,5 +995,34 @@ function syntheticCoverage(res: PracticesResponse): Reading<PracticeCoverage> {
       scanStatus: scan.status,
       reposUnreadable: scan.reposUnreadable,
     },
+  };
+}
+
+export function syntheticEvals(scenario: EvalsScenario, now: Date = new Date()): EvalsResponse {
+  const harness = (id: HarnessId, title: string, ticket: string | null, note: string) => ({
+    id,
+    title,
+    reading: { kind: "not_wired" as const, ticket, note },
+  });
+  const reading = syntheticEvalsReading(scenario, now);
+  return {
+    ...(reading.kind === "value" ? { asOf: reading.asOf } : {}),
+    cards: [
+      { id: "pr_reviewer", title: "PR reviewer: cost and convergence", reading },
+      harness(
+        "plan_reviewer",
+        "Plan reviewer",
+        "SATL-38",
+        "No rubric harness exists, so there is no score.",
+      ),
+      harness(
+        "verifier",
+        "Post-deploy verifier",
+        null,
+        "No totals route in Switchyard; no verifications recorded yet. Agreement with a human also needs a recorded human verdict (SATL-38).",
+      ),
+      harness("dispatch_agent", "dispatch-agent", null, "No measure is defined yet."),
+      harness("eidolon", "Eidolon suite", null, "Eidolon publishes no results yet."),
+    ],
   };
 }

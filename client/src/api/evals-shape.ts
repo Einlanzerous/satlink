@@ -1,5 +1,5 @@
-import { EVAL_WINDOWS } from "@satlink/shared";
-import { num, rec, str } from "./overview-shape";
+import { EVAL_WINDOWS, HARNESS_IDS, type EvalsResponse } from "@satlink/shared";
+import { num, reading, rec, str } from "./overview-shape";
 
 // A structural check of exactly what the Evals views dereference (same stance as
 // overview-shape.ts): a body they would crash or draw a blank figure on is refused.
@@ -37,3 +37,21 @@ export const prReviewerEval = (v: unknown): boolean => {
   const windows = v.windows;
   return EVAL_WINDOWS.every((name) => window(windows[name], name));
 };
+
+const prCard = (c: unknown): boolean =>
+  rec(c) && c.id === "pr_reviewer" && str(c.title) && reading(c.reading, prReviewerEval, true);
+
+const harnessCard = (c: unknown): boolean =>
+  rec(c) &&
+  HARNESS_IDS.some((id) => id === c.id) &&
+  str(c.title) &&
+  rec(c.reading) &&
+  c.reading.kind === "not_wired" &&
+  (c.reading.ticket === null || str(c.reading.ticket)) &&
+  str(c.reading.note);
+
+export function isEvals(body: unknown): body is EvalsResponse {
+  if (!rec(body) || !Array.isArray(body.cards)) return false;
+  const [first, ...rest] = body.cards;
+  return prCard(first) && rest.every(harnessCard);
+}

@@ -79,6 +79,29 @@ glyph, label and tone table for every state (`StatusChip` and `PracticeMark` bot
 
 The tab icon is the sidebar mark (`client/public/satlink-mark.svg`, with a 32 px PNG fallback and a 180 px touch icon for Android and Windows; there is deliberately no apple-touch-icon link, iOS is not a target yet), linked from `client/index.html` and served behind the same Access gate as the shell (SATL-67).
 
+## The Evals board (SATL-165)
+
+`views/EvalsBoard.vue` draws `GET /api/evals` with `usePolled` (every 5 minutes, `EVALS_POLL_MS`; the
+collector runs hourly) and the same connection and Access words as the other boards.
+`api/evals-shape.ts` is its boundary check.
+
+- **One card has figures**, "PR reviewer: cost and convergence", drawn through `ReadingView`
+  (`components/evals/PrReviewerFigures.vue`): the last 7 and 30 days side by side, PRs reviewed, single
+  clean pass and turn budget exhausted (each percentage beside its count, none under 5 PRs), median and
+  90th percentile tokens per PR (attributed rows only), reviewer calls with no PR, PRs by number of
+  passes, and from when each window is complete. It says it is not a catch rate (SATL-38).
+- **Every other harness is not wired**: plan reviewer (SATL-38), post-deploy verifier, dispatch-agent and
+  Eidolon (no ticket yet). Each card says what it would measure and why there is no number;
+  `lib/evals.ts` is the one place that reads them.
+- The board has no control of its own: nothing runs, compares or asks.
+
+Departures from the design's `Evals.dc.html`: no "Last 30 runs" picker (the two windows are fixed) and no
+"Run all now"; no sparklines, deltas or trend chips (trailing totals and percentiles make no trend); no
+seeded-bug case table and no model bakeoff (nothing produces either); the reviewer card spans the grid,
+because two windows do not fit a third of it; the passes-by-count table is not in the design and uses the
+Practices matrix's cell shape; the subtitle's "a score that moves ... means the model moved" is replaced,
+since no score exists; "exhausted" is worded as the turn budget it measures.
+
 ## Run it against the mock (synthetic data)
 
 ```sh
@@ -88,6 +111,8 @@ SATLINK_API_URL=http://127.0.0.1:4590 bun run --cwd client dev
 
 `client/dev/seed.ts` is invented (`svc-alpha`, `repo-alpha`, ...); `GET /__scenario/<name>` on the mock (`partial`, `short_history`, `no_baseline`, `stale`, `future`, `unavailable`, `not_wired`, `undecided`) switches the practices answer and the Overview's coverage panel: screenshots for PRs come from it and from nothing
 else, because Trestle is public and permanent. `client/dev/` is not part of the production bundle.
+The PR reviewer's states (`value`, `few`, `empty`, `stale`, `unavailable`, `not_wired`) are switched by
+`GET /__evals/<name>`, or per browser by the `satlink-evals` cookie.
 
 ## Against a real server
 

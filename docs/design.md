@@ -443,6 +443,12 @@ are kept forever. The trend says `not_enough_history` until a complete snapshot 
 exists, and partial scans are excluded from it (rule and reason in `docs/api.md`). The read
 side mirrors the Overview's honesty (`unavailable` with a fixed class, `not_wired`, `stale`).
 
+## Harnesses on the Evals board that are not wired (SATL-37)
+
+Plan reviewer and seeded-bug scoring (SATL-38), post-deploy verifier (Switchyard has no verification
+totals route and there is no ticket for one; agreement with a human also needs a recorded verdict),
+dispatch-agent (no measure defined) and Eidolon (publishes no results). Model bakeoff is not drawn.
+
 ## Not decided yet
 
 The app shell and design tokens
