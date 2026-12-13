@@ -18,8 +18,10 @@ the service name.
 The codes live in `shared/` (`PROBE_STATE_CODES`); none is 0 because zero is a claim, and the order
 means nothing. `probe_latency_ms` is written only when an HTTP response arrived (so also for a
 redirect or HTML body, never for a timeout or refusal). Labels on `probe_state`: `version` and `sha`
-exactly as the service sent them (a `v` prefix stays; a `null` sha is simply absent), and `cause` on
-a non-healthy state (`timeout`, `connect-error`, `redirect`, `not-json`, `not-contract`, `status-200`,
+exactly as the service sent them (a `v` prefix stays; a `null` sha is simply absent; one holding
+U+0000 or an unpaired surrogate, which jsonb refuses, is left out rather than rewritten and changes
+nothing else, SATL-150), and `cause` on a non-healthy state
+(`timeout`, `connect-error`, `redirect`, `not-json`, `not-contract`, `status-200`,
 `status-503`, `http-<n>`, `body-too-large`).
 
 ### Self-reported start and migrations (SATL-129)

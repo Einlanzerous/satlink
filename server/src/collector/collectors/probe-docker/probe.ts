@@ -20,7 +20,10 @@ export interface Verdict {
   state: ServiceHealthState;
   /** Why a non-healthy state, for the label; the state alone cannot tell a timeout from HTML. */
   cause?: string;
-  /** Reported by the service exactly as sent: never trimmed, de-prefixed or repaired. */
+  /**
+   * Reported by the service exactly as sent: never trimmed, de-prefixed or repaired. Absent also
+   * when the string sent cannot be stored.
+   */
   version?: string;
   sha?: string;
   /** The optional contract fields that were well formed; absent when none was. */
@@ -46,15 +49,19 @@ function parseStartedAt(raw: unknown): number | undefined {
   return ms > 0 ? ms / 1000 : undefined;
 }
 
-// The id is stored in a jsonb label, which refuses U+0000 and unpaired surrogates and would take
-// the whole insert, every target's samples, down with it.
+// A jsonb label refuses U+0000 and unpaired surrogates (a paired one is a single code point to the
+// `u` flag), and that one string takes the whole insert, every target's samples, down with it.
+function isStorable(text: string): boolean {
+  return !/[\0\p{Cs}]/u.test(text);
+}
+
 function isMigrationId(raw: unknown): raw is string {
   return (
     typeof raw === "string" &&
     raw.length > 0 &&
     raw.length <= MAX_MIGRATION_ID_LENGTH &&
-    // Controls, and surrogates left unpaired (a paired one is a single code point here).
-    !/[\p{Cc}\p{Cs}]/u.test(raw)
+    isStorable(raw) &&
+    !/\p{Cc}/u.test(raw)
   );
 }
 
@@ -113,9 +120,10 @@ export function classifyResponse(
     return { state: "unreachable", cause: "not-contract" };
   }
   const selfReport = readSelfReport(doc as Record<string, unknown>);
+  // Left out rather than cleaned up, which would be a value the service never sent.
   const identity = {
-    version,
-    ...(sha === null ? {} : { sha }),
+    ...(isStorable(version) ? { version } : {}),
+    ...(sha === null || !isStorable(sha) ? {} : { sha }),
     ...(selfReport ? { selfReport } : {}),
   };
   if (status === 200 && s === "ok") return { state: "healthy", ...identity };

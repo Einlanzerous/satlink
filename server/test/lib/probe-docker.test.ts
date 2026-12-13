@@ -69,6 +69,18 @@ describe("classifyResponse", () => {
     const v = classifyResponse(200, JSON_CT, contract("ok", "dev", null));
     expect(v).toEqual({ state: "healthy", version: "dev" });
   });
+  test("a version or sha that cannot be stored is left out, never rewritten", () => {
+    for (const bad of [String.raw`1\u0000`, String.raw`\ud800`, String.raw`a\udc00b`]) {
+      const version = `{"status":"ok","version":"${bad}","sha":"${SHA}"}`;
+      expect(classifyResponse(200, JSON_CT, version), bad).toEqual({ state: "healthy", sha: SHA });
+      const sha = `{"status":"degraded","version":"1.4.0","sha":"${bad}"}`;
+      expect(classifyResponse(503, JSON_CT, sha), bad).toEqual({
+        state: "unhealthy",
+        cause: "http-503",
+        version: "1.4.0",
+      });
+    }
+  });
   test("503 with the contract body is unhealthy and keeps its identity", () => {
     expect(classifyResponse(503, JSON_CT, contract("degraded"))).toMatchObject({
       state: "unhealthy",
