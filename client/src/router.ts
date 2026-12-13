@@ -8,6 +8,7 @@ import { LINKED_PAGES, NAV_ITEMS } from "./nav";
 const BUILT = {
   overview: () => import("./views/OverviewBoard.vue"),
   services: () => import("./views/ServicesBoard.vue"),
+  box: () => import("./views/BoxBoard.vue"),
   practices: () => import("./views/PracticesBoard.vue"),
   evals: () => import("./views/EvalsBoard.vue"),
   delivery: () => import("./views/DeliveryBoard.vue"),

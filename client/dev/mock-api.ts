@@ -1,7 +1,7 @@
 // Dev-only mock of GET /api/overview over the synthetic seed: `bun run mock` here, then
 // `SATLINK_API_URL=http://localhost:4590 bun run dev`. Not part of the production bundle
 // (nothing in src/ imports it) and never talks to a real estate.
-import { OVERVIEW_ENVS, type OverviewEnv } from "@satlink/shared";
+import { BOX_RANGES, OVERVIEW_ENVS, type OverviewEnv } from "@satlink/shared";
 import {
   EVALS_SCENARIOS,
   syntheticEvals,
@@ -17,6 +17,7 @@ import {
   type StorageScenario,
 } from "./seed";
 import { syntheticService } from "./seed-service";
+import { BOX_SCENARIOS, syntheticBox } from "./seed-box";
 import { DELIVERY_SCENARIOS, syntheticDelivery, type DeliveryScenario } from "./seed-delivery";
 
 // Screenshots need the other states of the practices board: GET /__scenario/<name> switches it.
@@ -94,6 +95,17 @@ Bun.serve({
     )?.[1];
     const evalsNow = EVALS_SCENARIOS.find((n) => n === cookieEvals) ?? evals;
     if (url.pathname === "/api/evals") return Response.json(syntheticEvals(evalsNow));
+    if (url.pathname === "/api/box") {
+      const range = BOX_RANGES.find((r) => r === (url.searchParams.get("range") ?? "7d"));
+      if (!range) return Response.json({ error: "bad range" }, { status: 400 });
+      const picked = /(?:^|;\s*)satlink-box=(\w+)/.exec(request.headers.get("cookie") ?? "")?.[1];
+      return Response.json(
+        syntheticBox(
+          range,
+          BOX_SCENARIOS.find((n) => n === picked),
+        ),
+      );
+    }
     if (url.pathname === "/api/delivery") {
       // A cookie picks the state for one browser context, as for the other boards.
       const cookie = /(?:^|;\s*)satlink-delivery=(\w+)/.exec(

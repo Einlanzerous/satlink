@@ -14,6 +14,7 @@ import {
   noOverview,
   noPractices,
   noEvals,
+  noBox,
   noDelivery,
 } from "../support";
 import { passingAccess } from "../access-fixture";
@@ -266,6 +267,7 @@ function appFor(statuses: CollectorStatus[]) {
     overview: noOverview,
     practices: noPractices,
     evals: noEvals,
+    box: noBox,
     delivery: noDelivery,
     services,
     access: ACCESS,
@@ -799,6 +801,7 @@ describe("the route", () => {
       overview: noOverview,
       practices: noPractices,
       evals: noEvals,
+      box: noBox,
       delivery: noDelivery,
       services: {
         known: () => true,

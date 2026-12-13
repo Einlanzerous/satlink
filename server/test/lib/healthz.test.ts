@@ -7,6 +7,7 @@ import {
   noServices,
   noPractices,
   noEvals,
+  noBox,
   noDelivery,
 } from "../support";
 import { makeGate } from "../access-fixture";
@@ -27,6 +28,7 @@ describe("GET /healthz", () => {
       services: noServices,
       practices: noPractices,
       evals: noEvals,
+      box: noBox,
       delivery: noDelivery,
       access: GATE,
     });
@@ -50,6 +52,7 @@ describe("GET /healthz", () => {
       services: noServices,
       practices: noPractices,
       evals: noEvals,
+      box: noBox,
       delivery: noDelivery,
       access: GATE,
     });
@@ -75,6 +78,7 @@ describe("GET /healthz", () => {
       services: noServices,
       practices: noPractices,
       evals: noEvals,
+      box: noBox,
       delivery: noDelivery,
       access: GATE,
     });
@@ -93,6 +97,7 @@ describe("GET /healthz", () => {
       services: noServices,
       practices: noPractices,
       evals: noEvals,
+      box: noBox,
       delivery: noDelivery,
       access: GATE,
     }).request("/healthz");
@@ -104,6 +109,7 @@ describe("GET /healthz", () => {
       services: noServices,
       practices: noPractices,
       evals: noEvals,
+      box: noBox,
       delivery: noDelivery,
       access: GATE,
     }).request("/healthz");
@@ -130,6 +136,7 @@ describe("GET /healthz", () => {
       services: noServices,
       practices: noPractices,
       evals: noEvals,
+      box: noBox,
       delivery: noDelivery,
       access: GATE,
     });

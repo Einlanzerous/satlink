@@ -10,14 +10,14 @@ export const HOST_METRIC = {
   memTotalBytes: "mem_total_bytes",
   gpuMemUsedBytes: "gpu_mem_used_bytes",
   gpuMemTotalBytes: "gpu_mem_total_bytes",
-  /** Stored, not shown (SATL-63). Each is absent when its sensor is unreadable. */
+  /** GPU sensors (SATL-63). Each is absent when its sensor is unreadable. */
   gpuTempEdgeC: "gpu_temp_edge_c",
   gpuTempJunctionC: "gpu_temp_junction_c",
   gpuTempMemC: "gpu_temp_mem_c",
   gpuPowerW: "gpu_power_w",
   gpuBusyPercent: "gpu_busy_percent",
   gpuFanRpm: "gpu_fan_rpm",
-  /** Stored, not shown (SATL-158), as are uptime, load and temperatures. Busy share of all CPUs. */
+  /** Busy share of all CPUs (SATL-158). */
   cpuBusyPercent: "cpu_busy_percent",
   load1m: "load_1m",
   load5m: "load_5m",

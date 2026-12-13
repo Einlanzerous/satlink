@@ -17,6 +17,8 @@ export const COLLECTOR = {
   ledger: "ledger",
   memory: "host-memory",
   gpu: "host-gpu",
+  system: "host-system",
+  temps: "host-temps",
   backup: "host-backup",
   disk: (mount: string) => `host-disk:${mount}`,
   traefik: TRAEFIK_COLLECTOR,
@@ -44,6 +46,7 @@ function wiredBy(name: string): string {
   if (name === COLLECTOR.argosy || name === COLLECTOR.lyceum) return "SATL-32";
   if (name === COLLECTOR.llmUsage) return "SATL-102";
   if (name === COLLECTOR.prRounds) return "SATL-163";
+  if (name === COLLECTOR.system || name === COLLECTOR.temps) return "SATL-158";
   return "SATL-20";
 }
 

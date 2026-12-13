@@ -102,6 +102,20 @@ because two windows do not fit a third of it; the passes-by-count table is not i
 Practices matrix's cell shape; the subtitle's "a score that moves ... means the model moved" is replaced,
 since no score exists; "exhausted" is worded as the turn budget it measures.
 
+## The box board (SATL-142)
+
+`views/BoxBoard.vue` over `GET /api/box`, frame `project/Box.dc.html` of the Satlink design; pieces in
+`components/box/`. A 24 h / 7 d / 30 d toggle in the header, kept in `?range=` (default 7 d), then: five tiles
+(CPU, host memory, GPU memory, hottest sensor, uptime), four charts, the containers by memory (six, then all),
+storage with growth, every sensor, backups, and not-wired blocks for network, disk I/O and what is using the
+storage. Cards are as tall as their content.
+
+A chart breaks its line at a bucket with no sample and shades the time before the series' first sample, with
+"Collected since ..." under it. Its bottom is 0 and its top is written under it. A chart bucket, a week's
+change and a drive's growth are read in `lib/box-page.ts`, each ending in a `never` check. Mock: the cookie
+`satlink-box=degraded` draws a failed collector, a missing fan reading and a stale sensor
+(`dev/seed-box.ts`).
+
 ## The Delivery board (SATL-143)
 
 `views/DeliveryBoard.vue` draws `GET /api/delivery` with `usePolled` (every 30 s) and the same connection and

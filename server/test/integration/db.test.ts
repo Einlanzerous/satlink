@@ -8,6 +8,7 @@ import {
   noServices,
   noPractices,
   noEvals,
+  noBox,
   noDelivery,
 } from "../support";
 import { createDatabase } from "../../src/db";
@@ -66,6 +67,7 @@ test("/healthz is 200 against the real database", async () => {
     services: noServices,
     practices: noPractices,
     evals: noEvals,
+    box: noBox,
     delivery: noDelivery,
     access: GATE,
   });
@@ -89,6 +91,7 @@ test("/healthz degrades within the deadline when the database is unreachable", a
     services: noServices,
     practices: noPractices,
     evals: noEvals,
+    box: noBox,
     delivery: noDelivery,
     access: GATE,
   });

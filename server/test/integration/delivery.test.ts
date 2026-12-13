@@ -11,6 +11,7 @@ import { clock } from "../../src/store/types";
 import {
   collectorStatus,
   noCollectors,
+  noBox,
   noEvals,
   noOverview,
   noPractices,
@@ -80,6 +81,7 @@ function appFor(statuses: CollectorStatus[], delivery?: DeliverySource) {
     services: noServices,
     practices: noPractices,
     evals: noEvals,
+    box: noBox,
     delivery: delivery ?? createDelivery({ db, collectors, cacheTtlMs: 0 }),
     access: ACCESS,
   });

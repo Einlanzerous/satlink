@@ -1,4 +1,6 @@
 import type {
+  BoxRange,
+  BoxResponse,
   DeliveryResponse,
   EvalsResponse,
   OverviewEnv,
@@ -7,6 +9,7 @@ import type {
   ServiceResponse,
 } from "@satlink/shared";
 import { signInRecovered } from "../lib/signin-reload";
+import { isBox } from "./box-shape";
 import { isDelivery } from "./delivery-shape";
 import { isEvals } from "./evals-shape";
 import { isOverview } from "./overview-shape";
@@ -130,6 +133,10 @@ export function getPractices(signal?: AbortSignal): Promise<ApiResult<PracticesR
 
 export function getEvals(signal?: AbortSignal): Promise<ApiResult<EvalsResponse>> {
   return apiGet("/evals", (body) => (isEvals(body) ? body : null), {}, signal);
+}
+
+export function getBox(range: BoxRange, signal?: AbortSignal): Promise<ApiResult<BoxResponse>> {
+  return apiGet("/box", (body) => (isBox(body, range) ? body : null), { range }, signal);
 }
 
 export function getDelivery(signal?: AbortSignal): Promise<ApiResult<DeliveryResponse>> {

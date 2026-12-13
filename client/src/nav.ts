@@ -25,7 +25,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
     name: "box",
     path: "/box",
     label: "The box",
-    ticket: "SATL-142",
     icon: "M2 5h12v6H2zM5 8h.01M8 8h.01",
   },
   { name: "practices", path: "/practices", label: "Practices", icon: "M3 8l3 3 7-7" },

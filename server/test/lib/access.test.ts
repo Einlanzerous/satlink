@@ -33,6 +33,7 @@ import {
   noOverview,
   noPractices,
   noEvals,
+  noBox,
   noServices,
   noDelivery,
 } from "../support";
@@ -48,6 +49,7 @@ const appWith = (gate = makeGate()) => {
     services: noServices,
     practices: noPractices,
     evals: noEvals,
+    box: noBox,
     delivery: noDelivery,
     access: gate.gate.middleware,
   });
@@ -185,6 +187,7 @@ describe("/healthz and the routes the gate leaves alone or closes", () => {
         services: noServices,
         practices: noPractices,
         evals: noEvals,
+        box: noBox,
         delivery: noDelivery,
         access: g.gate.middleware,
       });

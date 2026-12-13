@@ -105,6 +105,32 @@ bound; `basis` says so) and both percentiles are null only with no PRs. Definiti
 `not_wired` with `SWY-602` when Switchyard answers 404 to the route, `SATL-163` when the collector is
 not registered. Only aggregates are ever in the response: no pull request, repository or actor.
 
+## `GET /api/box?range=24h|7d|30d` (SATL-142)
+
+What The box board reads, `server/src/box/`, types in `shared/src/box.ts`. `range` defaults to `7d`; another,
+repeated or bracketed `range` is 400, a failed read 503 with a fixed body. Built at most once per range per 15 s.
+The rule of the Overview applies: every current figure is a Reading, and no absence is a number.
+
+- `now`: `cpuPercent`, `load`, `uptime` (with `bootedAt`, the sample's time less the uptime), `gpuBusyPercent`,
+  `gpuPowerW`, `gpuFanRpm` (the first card), `hottest` (the highest current temperature over both sensor
+  groups; a stale sensor counts only when none is current) and `drive` (the first NVMe by address).
+- `memory`, `gpu`, `backup`, `disks`: the Overview's `box` readings, built by the same code
+  (`overview/box-card.ts`).
+- `diskGrowth` (by mount): `{kind: "value", bytes, from}`, used bytes now less the hourly mean of the oldest
+  rollup within 30 days; `unavailable` when there is none at least a day old.
+- `charts`: `cpu`, `memory`, `gpu` (per card) and `temps` (CPU package, GPU junction, NVMe 1), each a Reading
+  of `{points, since}`. Buckets are 10 min (24 h, 144), 1 h (7 d, 168) or 4 h (30 d, 180) of raw samples,
+  `mean` and `max`; a bucket with no sample is `{kind: "unavailable"}`. `since` is the series' first stored
+  sample when that falls inside the range, else null. A failing collector hides its history too, and a range
+  with no sample is `unavailable`. `from` and `to` bound the buckets.
+- `containers`: the Overview's container list with `change7d` (now less the hourly mean seven days ago, taken
+  from the first rollup within three hours of that moment; else `unavailable`) and `trend` (28 six-hour means
+  from hourly rollups; a gap is null). The newest hour appears once it is rolled up.
+- `sensors`: `board` (`host-temps`) and `gpu` (`host-gpu`), each a Reading of rows `{label, source, celsius,
+asOf, stale, max24h}`. Labels come from the stored chip and sensor names (`box/sensors.ts`); NVMe drives are
+  numbered by address.
+- `network`, `diskIo`, `storageUse`: `not_wired`, SATL-176.
+
 ## `GET /api/delivery` (SATL-143)
 
 The Delivery board's one read. No parameters. Types: `shared/src/delivery.ts` (`DeliveryResponse`). A store

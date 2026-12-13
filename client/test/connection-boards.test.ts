@@ -17,6 +17,8 @@ import OverviewBoard from "../src/views/OverviewBoard.vue";
 import PracticesBoard from "../src/views/PracticesBoard.vue";
 import ServiceBoard from "../src/views/ServiceBoard.vue";
 import ServicesBoard from "../src/views/ServicesBoard.vue";
+import BoxBoard from "../src/views/BoxBoard.vue";
+import { syntheticBox } from "../dev/seed-box";
 import boardNote from "../src/styles/base.css?raw";
 import { toThreshold } from "./retries";
 
@@ -119,6 +121,16 @@ const VIEWS: View[] = [
     loading: "Loading the practices",
     noData: null,
     figure: "repo-foxtrot",
+  },
+  {
+    name: "Box",
+    component: BoxBoard,
+    path: "/box",
+    interval: POLL_INTERVAL_MS,
+    good: () => json(200, syntheticBox("7d")),
+    loading: "Loading the box",
+    noData: "Nothing to show",
+    figure: "svc-alpha",
   },
 ];
 
