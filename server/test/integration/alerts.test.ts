@@ -90,7 +90,7 @@ describe("alerts over the real store", () => {
   });
 
   test("an unwatched service never posts", async () => {
-    await probe("argosy", GONE, GONE, GONE);
+    await probe("argosy-dev", GONE, GONE, GONE);
     expect(await run()).toEqual({ status: "ok", samplesWritten: 0 });
     expect(messages.size).toBe(0);
   });

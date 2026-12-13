@@ -1,0 +1,186 @@
+[
+  {
+    "subject": "amber",
+    "sources": ["probe", "container"]
+  },
+  {
+    "subject": "aperture-backend",
+    "sources": ["container"]
+  },
+  {
+    "subject": "aperture-frontend",
+    "sources": ["container"]
+  },
+  {
+    "subject": "arcus",
+    "sources": ["probe", "container"]
+  },
+  {
+    "subject": "argosy",
+    "sources": ["probe", "container"]
+  },
+  {
+    "subject": "asr",
+    "sources": ["probe", "container"]
+  },
+  {
+    "subject": "authentik-redis",
+    "sources": ["container"]
+  },
+  {
+    "subject": "authentik-server",
+    "sources": ["container"]
+  },
+  {
+    "subject": "authentik-worker",
+    "sources": ["container"]
+  },
+  {
+    "subject": "catenary",
+    "sources": ["probe", "container"]
+  },
+  {
+    "subject": "centrifuge-backend",
+    "sources": ["probe", "container"]
+  },
+  {
+    "subject": "centrifuge-frontend",
+    "sources": ["container"]
+  },
+  {
+    "subject": "cf-access-guard",
+    "sources": ["container"]
+  },
+  {
+    "subject": "chronicle",
+    "sources": ["probe", "container"]
+  },
+  {
+    "subject": "cloudflared",
+    "sources": ["container"]
+  },
+  {
+    "subject": "cook_book",
+    "sources": ["probe", "container"]
+  },
+  {
+    "subject": "copyparty",
+    "sources": ["reach", "container"]
+  },
+  {
+    "subject": "crowdsec",
+    "sources": ["container"]
+  },
+  {
+    "subject": "datadog",
+    "sources": ["container"]
+  },
+  {
+    "subject": "dozzle",
+    "sources": ["container"]
+  },
+  {
+    "subject": "drydock-shell",
+    "sources": ["container"]
+  },
+  {
+    "subject": "eidolon",
+    "sources": ["probe", "container"]
+  },
+  {
+    "subject": "genzo",
+    "sources": ["probe", "container"]
+  },
+  {
+    "subject": "heitan",
+    "sources": ["probe", "container"]
+  },
+  {
+    "subject": "interlock-web",
+    "sources": ["probe", "container"]
+  },
+  {
+    "subject": "interlock-worker",
+    "sources": ["probe", "container"]
+  },
+  {
+    "subject": "lyceum",
+    "sources": ["probe", "container"]
+  },
+  {
+    "subject": "ollama",
+    "sources": ["reach", "container"]
+  },
+  {
+    "subject": "open-webui",
+    "sources": ["reach", "container"]
+  },
+  {
+    "subject": "placard",
+    "sources": ["probe", "container"]
+  },
+  {
+    "subject": "plimsoll",
+    "sources": ["probe", "container"]
+  },
+  {
+    "subject": "plimsoll-llm",
+    "sources": ["container"]
+  },
+  {
+    "subject": "postgres",
+    "sources": ["container"]
+  },
+  {
+    "subject": "postgres-private",
+    "sources": ["container"]
+  },
+  {
+    "subject": "purser",
+    "sources": ["probe", "container"]
+  },
+  {
+    "subject": "satlink",
+    "sources": ["probe", "container"]
+  },
+  {
+    "subject": "sextant",
+    "sources": ["probe", "container"]
+  },
+  {
+    "subject": "switchyard",
+    "sources": ["probe", "container"]
+  },
+  {
+    "subject": "switchyard-frontend",
+    "sources": ["probe", "container"]
+  },
+  {
+    "subject": "switchyard-mcp",
+    "sources": ["probe", "container"]
+  },
+  {
+    "subject": "traefik",
+    "sources": ["container"]
+  },
+  {
+    "subject": "trestle",
+    "sources": ["probe", "container"]
+  },
+  {
+    "subject": "trestle-genzo",
+    "sources": ["container"]
+  },
+  {
+    "subject": "uptime-kuma",
+    "sources": ["container"]
+  },
+  {
+    "subject": "watchtower",
+    "sources": ["container"]
+  },
+  {
+    "subject": "wiki",
+    "sources": ["probe", "container"]
+  }
+]

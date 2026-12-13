@@ -4,6 +4,7 @@ import { createLedgerCollector } from "./collectors/ledger";
 import { createLlmUsageCollector } from "./collectors/llm-usage";
 import { createPostgresCollector } from "./collectors/postgres/index";
 import { createPrRoundsCollector } from "./collectors/pr-rounds";
+import { createReachCollector } from "./collectors/reach";
 import { createTraefikCollector } from "./collectors/traefik";
 import type { Collector } from "./types";
 import { createProbeDockerCollectors } from "./collectors/probe-docker/index";
@@ -29,6 +30,7 @@ export function buildCollectors(deps: CollectorDeps): Collector[] {
   return [
     createPostgresCollector({ url: deps.env.PG_MONITOR_URL }),
     ...createProbeDockerCollectors(deps),
+    createReachCollector(),
     ...createHostCollectors(deps.env),
     createLedgerCollector({ env: deps.env }),
     createLlmUsageCollector({ env: deps.env }),
