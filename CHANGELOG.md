@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.17.0](https://github.com/Einlanzerous/satlink/compare/v0.16.0...v0.17.0) (2026-12-13)
+
+
+### Features
+
+* **api:** GET /api/evals and the Overview evals panel (SATL-164) ([#114](https://github.com/Einlanzerous/satlink/issues/114)) ([0267768](https://github.com/Einlanzerous/satlink/commit/0267768710476b2fb1263e7302f1121a1c185b7b))
+* **collector:** pr-rounds collector reading Switchyard's PR-review aggregate (SATL-163) ([#113](https://github.com/Einlanzerous/satlink/issues/113)) ([1e26500](https://github.com/Einlanzerous/satlink/commit/1e2650072d7fc3a7fb6e0b3f9474f6c5e43cae43))
+* **web:** Evals board with not_wired tiles labelled (SATL-165) ([#115](https://github.com/Einlanzerous/satlink/issues/115)) ([5e9bae4](https://github.com/Einlanzerous/satlink/commit/5e9bae40621e138c7c3eed00fc97a7c765c91c78))
+
+
+### Bug Fixes
+
+* **collector:** drop an unstorable version or sha instead of losing the probe batch (SATL-150) ([#112](https://github.com/Einlanzerous/satlink/issues/112)) ([70d1420](https://github.com/Einlanzerous/satlink/commit/70d1420583d8b2779303fee7e0ead1376ee082c3))
+
 ## [0.16.0](https://github.com/Einlanzerous/satlink/compare/v0.15.1...v0.16.0) (2026-12-13)
 
 
