@@ -27,6 +27,7 @@ import { summarizeAhead, type AheadInput } from "../ledger.js";
 import { STALE_AFTER_INTERVALS } from "../collector/status.js";
 import { COLLECTOR, gateFor, noSamples, provenance } from "./gate.js";
 import { llmUsageReading } from "./llm-usage.js";
+import { evalsReading } from "./evals.js";
 import { practicesReading } from "./practices.js";
 import {
   activeCountReading,
@@ -511,7 +512,7 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
     },
     panels: {
       practiceCoverage: practicesReading(s.practices),
-      evals: notWired("SATL-37", "the evals board has no data source yet"),
+      evals: evalsReading(s.evals),
       llmUsage: llmUsageReading(gate(COLLECTOR.llmUsage), s.llmUsage, s.now),
     },
     traffic: unattributedRouters(

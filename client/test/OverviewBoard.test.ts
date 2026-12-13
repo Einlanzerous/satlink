@@ -268,7 +268,7 @@ describe("OverviewBoard", () => {
     fetchMock.mockResolvedValue(json(200, syntheticOverview("prod")));
     const w = await board();
     expect(w.find("tr .chip[data-state='unprobed'].tone-neutral").exists()).toBe(true);
-    expect(w.text()).toContain("Wired by SATL-37");
+    expect(w.text()).toContain("Wired by SATL-9");
     const echo = w.findAll("tbody tr").find((r) => r.text().includes("svc-echo"))!;
     const states = echo.findAll(".cell").map((c) => c.attributes("data-state"));
     expect(states).toContain("no data");
@@ -399,7 +399,11 @@ describe("an all-unavailable overview", () => {
         devAhead: u("ledger"),
         activeUsers: { argosy: u("active-users-argosy"), lyceum: u("active-users-lyceum") },
       },
-      panels: { ...seed.panels, practiceCoverage: u("practices"), llmUsage: u("llm-usage") },
+      panels: {
+        practiceCoverage: u("practices"),
+        evals: u("pr-rounds"),
+        llmUsage: u("llm-usage"),
+      },
       services: seed.services.map((s) => ({
         ...s,
         devChip: u("ledger"),

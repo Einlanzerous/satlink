@@ -74,6 +74,37 @@ reason, daysOfHistory, daysNeeded: 30}`. `reason` is `short_history` (fewer than
   different set of cells and would read as a swing that did not happen. Snapshots are one complete
   scan per UTC day (the day's last).
 
+## `GET /api/evals` (SATL-164)
+
+The Evals board's one read. No parameters. Types: `shared/src/evals.ts` (`EvalsResponse`). A store
+failure or a read past 8 s is `503 {"error":"evals unavailable"}`; built once per 10 s, a failure is
+never cached.
+
+`{asOf?, cards}`, where `cards` is in a fixed order and each is `{id, title, reading}`. `asOf` is the
+PR reviewer figures' and is absent without them.
+
+| `id`             | `reading`                                                                                 |
+| ---------------- | ----------------------------------------------------------------------------------------- |
+| `pr_reviewer`    | `value`, `unavailable` or `not_wired` (the type also has `unprobed`, which is never sent) |
+| `plan_reviewer`  | `not_wired`, `SATL-38`: no rubric harness                                                 |
+| `verifier`       | `not_wired`, `ticket: null`: no verification totals route in Switchyard                   |
+| `dispatch_agent` | `not_wired`, `ticket: null`: no measure defined                                           |
+| `eidolon`        | `not_wired`, `ticket: null`: Eidolon publishes no results                                 |
+
+The `pr_reviewer` value is `{windows: {"7d", "30d"}}`, each `{window, prs, firstPassConverged,
+exhausted, passes: {one, two, three, four, fivePlus}, tokensPerPr: {p50, p90, basis}, tokensTotal,
+unattributed: {calls, tokens}, coversFrom, latestObservationAt}`. `firstPassConverged` and
+`exhausted` are `{n, of, share, reason}`: `share` is null with `no_prs` or `too_few_prs` (under 5).
+`exhausted` means the reviewer ran out of turns. `tokensPerPr` covers attributed rows only (a lower
+bound; `basis` says so) and both percentiles are null only with no PRs. Definitions and sources:
+`docs/collectors/pr-rounds.md`. `asOf` and `stale` (older than 2 hours) are on the reading.
+
+`unavailable` while the collector's latest run fails (earlier figures hidden, `lastGoodAt` named):
+`token_not_instance_wide`, `producer_stale` (no or old pr-review observation),
+`switchyard_unreachable` or the generic classes; `collector_not_run` before the first run.
+`not_wired` with `SWY-602` when Switchyard answers 404 to the route, `SATL-163` when the collector is
+not registered. Only aggregates are ever in the response: no pull request, repository or actor.
+
 ## `GET /api/overview?env=prod|dev|both` (SATL-28)
 
 The Overview board's one read. `env` defaults to `prod`; anything else is `400`, and so is a repeated `env` or an `env[]`. A store failure or a
@@ -162,7 +193,10 @@ models, producerSweepAt, lastRunAt, errorRate}`. Each figure is its own `Reading
   `asOf` and `stale` (older than two scan intervals); `unavailable` when there is no scan yet, the task's
   latest run failed (the earlier scan is hidden, named in `lastGoodAt`), no column has an applicable cell, or
   the practices read failed (that costs the panel, not the response); `not_wired` only when the scan task is
-  not registered. `evals` is `not_wired` naming SATL-37.
+  not registered. `evals` is the `pr_reviewer` reading of
+  `GET /api/evals` below (SATL-164), from the same function, copied and never recounted: `value`,
+  `unavailable` or `not_wired` (`SWY-602` when Switchyard lacks the route, `SATL-163` when the collector is
+  not registered). A failed evals read is `unavailable` and costs that panel only.
 - `traffic`: `{routers, unattributed, intentional}`, the distinct Traefik routers with samples in the
   24 h read window; how many feed no target and nobody declared why (`unattributed`, the number that
   should read 0); and how many feed no target by declaration (`intentional`; see "Service identity

@@ -63,6 +63,7 @@ const overview = (
       llmUsage: null,
       diskDaily: new Map(),
       practices: null,
+      evals: null,
     } satisfies Snapshot,
     "prod",
   );

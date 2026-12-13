@@ -8,7 +8,7 @@ import { runMigrations } from "../../src/lib/migrate";
 import { createOverview } from "../../src/overview/index";
 import { insertSamples } from "../../src/store/samples";
 import { clock } from "../../src/store/types";
-import { collectorStatus, noCollectors, noPractices } from "../support";
+import { collectorStatus, noCollectors, noPractices, noEvals } from "../support";
 
 // The collector's real output through the real store and the real Overview build. Synthetic data.
 
@@ -100,6 +100,7 @@ async function overviewWith(status: CollectorStatus | null): Promise<OverviewRes
     targets: [],
     mounts: [],
     practices: noPractices,
+    evals: noEvals,
     cacheTtlMs: 0,
   });
   return overview("prod");

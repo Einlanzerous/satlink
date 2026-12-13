@@ -29,7 +29,14 @@ import {
   signedWith,
   validClaims,
 } from "../access-fixture";
-import { EMPTY_SUMMARY, noCollectors, noOverview, noPractices, noServices } from "../support";
+import {
+  EMPTY_SUMMARY,
+  noCollectors,
+  noOverview,
+  noPractices,
+  noEvals,
+  noServices,
+} from "../support";
 
 const appWith = (gate = makeGate()) => {
   const app = createApp({
@@ -41,6 +48,7 @@ const appWith = (gate = makeGate()) => {
     },
     services: noServices,
     practices: noPractices,
+    evals: noEvals,
     access: gate.gate.middleware,
   });
   return { app, ...gate };
@@ -219,6 +227,7 @@ describe("/healthz and the routes the gate leaves alone or closes", () => {
         overview: noOverview,
         services: noServices,
         practices: noPractices,
+        evals: noEvals,
         access: g.gate.middleware,
       });
       const res = await app.request("/healthz");

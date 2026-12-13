@@ -3,6 +3,8 @@
 // (nothing in src/ imports it) and never talks to a real estate.
 import { OVERVIEW_ENVS, type OverviewEnv } from "@satlink/shared";
 import {
+  EVALS_SCENARIOS,
+  type EvalsScenario,
   LLM_SCENARIOS,
   type LlmScenario,
   PEOPLE_SCENARIOS,
@@ -22,6 +24,9 @@ let storage: StorageScenario = "default";
 let people: PeopleScenario = "default";
 // GET /__llm/<value|lower_bound|stale|unreachable|...> switches the LLM usage card (client/dev/seed.ts).
 let llm: LlmScenario = "value";
+
+// GET /__evals/<value|few|empty|stale|unavailable|not_wired> switches the PR reviewer figures.
+let evals: EvalsScenario = "value";
 
 const port = Number(process.env.MOCK_PORT ?? 4590);
 
@@ -55,6 +60,12 @@ Bun.serve({
       llm = name;
       return new Response(llm);
     }
+    if (url.pathname.startsWith("/__evals/")) {
+      const name = url.pathname.slice("/__evals/".length) as EvalsScenario;
+      if (!EVALS_SCENARIOS.includes(name)) return new Response("unknown scenario", { status: 404 });
+      evals = name;
+      return new Response(evals);
+    }
     // A cookie breaks the API for the one browser context that set it, never the whole mock, so
     // browser tests can run side by side. `satlink-mock=down` answers 503; `signin` answers as the
     // edge does for a lapsed session, with a redirect to another origin.
@@ -77,9 +88,21 @@ Bun.serve({
     // A cookie picks the LLM usage state for one browser context, so e2e tests can run side by side.
     const cookieLlm = /(?:^|;\s*)satlink-llm=(\w+)/.exec(request.headers.get("cookie") ?? "")?.[1];
     const llmNow = LLM_SCENARIOS.find((n) => n === cookieLlm) ?? llm;
+    const cookieEvals = /(?:^|;\s*)satlink-evals=(\w+)/.exec(
+      request.headers.get("cookie") ?? "",
+    )?.[1];
+    const evalsNow = EVALS_SCENARIOS.find((n) => n === cookieEvals) ?? evals;
     if (service === null)
       return Response.json(
-        syntheticOverview(env as OverviewEnv, new Date(), storage, people, scenario, llmNow),
+        syntheticOverview(
+          env as OverviewEnv,
+          new Date(),
+          storage,
+          people,
+          scenario,
+          llmNow,
+          evalsNow,
+        ),
       );
     const body = syntheticService(
       decodeURIComponent(service[1] ?? ""),

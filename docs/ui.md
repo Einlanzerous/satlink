@@ -45,7 +45,12 @@ other kind (`unprobed`, `not_wired`, `unavailable`) is drawn as itself.
   green when every applicable repo has the practice, blue above 70%, otherwise warn (the `--state-*` and
   `--accent` tokens). A column with no figure draws words (not defined and who decides, no check yet,
   unreadable, n/a) and no bar. A stale scan keeps its rows with a "stale, as of" mark; unavailable and not
-  wired draw words and no row. Evals is `not_wired` through `ReadingView`. The Alerts panel is not built.
+  wired draw words and no row. The Alerts panel is not built.
+  The Evals panel (`EvalsPanel.vue`, SATL-164) draws the PR reviewer's last 7 days from
+  `panels.evals` through `ReadingView`: PRs reviewed, the single-clean-pass and turn-budget-exhausted
+  shares each beside its count, median tokens per PR (attributed rows only) and the calls that carried no
+  PR. Departures from the design's "Evals, latest run" panel: the heading is "Evals" (there are no runs),
+  and there are no per-harness scores or sparklines (no harness exists).
 
 ## The Practices board (SATL-36)
 

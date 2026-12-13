@@ -184,7 +184,14 @@ export async function readSnapshot(
 ): Promise<
   Omit<
     Snapshot,
-    "now" | "statuses" | "targets" | "mounts" | "routerAliases" | "intentionalRouters" | "practices"
+    | "now"
+    | "statuses"
+    | "targets"
+    | "mounts"
+    | "routerAliases"
+    | "intentionalRouters"
+    | "practices"
+    | "evals"
   >
 > {
   const from = new Date(now.getTime() - READ_WINDOW_MS);

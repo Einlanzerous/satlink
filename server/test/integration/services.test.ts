@@ -8,7 +8,7 @@ import { runMigrations } from "../../src/lib/migrate";
 import { createServices, SERVICE_CACHE_TTL_MS } from "../../src/services/index";
 import { insertSamples, type SampleInput } from "../../src/store/samples";
 import { clock, HOUR_MS } from "../../src/store/types";
-import { collectorStatus, noCollectors, noOverview, noPractices } from "../support";
+import { collectorStatus, noCollectors, noOverview, noPractices, noEvals } from "../support";
 import { passingAccess } from "../access-fixture";
 
 const url = process.env.DATABASE_URL_TEST!;
@@ -258,6 +258,7 @@ function appFor(statuses: CollectorStatus[]) {
     collectors: { ...noCollectors, list: async () => statuses },
     overview: noOverview,
     practices: noPractices,
+    evals: noEvals,
     services,
     access: ACCESS,
   });
@@ -789,6 +790,7 @@ describe("the route", () => {
       collectors: noCollectors,
       overview: noOverview,
       practices: noPractices,
+      evals: noEvals,
       services: {
         known: () => true,
         cache: { size: () => 0, limit: 0 },

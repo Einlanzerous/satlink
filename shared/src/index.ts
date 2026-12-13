@@ -82,3 +82,4 @@ export * from "./host";
 export * from "./overview";
 export * from "./services";
 export * from "./practices";
+export * from "./evals";
