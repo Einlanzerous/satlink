@@ -3,7 +3,7 @@ import type { BoxRange } from "@satlink/shared";
 import { sql } from "drizzle-orm";
 import { iso, list, readDisk, readLatest, READ_WINDOW_MS } from "../overview/read.js";
 import { latestKey } from "../overview/shape.js";
-import { DAY_MS, HOUR_MS, type Db } from "../store/types.js";
+import { DAY_MS, floorToHour, HOUR_MS, type Db } from "../store/types.js";
 import { chartSeries, seriesKeyOf, type SeriesKey } from "./series.js";
 import type { BoxStoreSnapshot, SeriesBucket } from "./types.js";
 import { GPU_TEMP_LABELS } from "./sensors.js";
@@ -49,26 +49,23 @@ async function readTempMax(db: Db, now: Date): Promise<Map<string, number>> {
   return new Map(rows.map((r) => [latestKey(r.subject, r.metric), r.max]));
 }
 
-/**
- * The charts' buckets from raw samples: the longest range is 30 days, which is exactly what
- * retention keeps raw. Each series is found by the primary key (subject, metric, ts).
- */
-async function readBuckets(
+interface BucketRow extends Record<string, unknown> {
+  subject: string;
+  metric: string;
+  bucket: number;
+  mean: number;
+  max: number;
+}
+
+/** Buckets shorter than an hour: only raw samples are fine enough. */
+function rawBuckets(
   db: Db,
-  now: Date,
-  range: BoxRange,
   keys: readonly SeriesKey[],
-): Promise<Map<string, SeriesBucket[]>> {
-  const { bucketSeconds, buckets } = BOX_RANGE_SPECS[range];
-  const first = Math.floor(now.getTime() / 1000 / bucketSeconds) - buckets + 1;
-  const from = new Date(first * bucketSeconds * 1000);
-  const rows = await db.execute<{
-    subject: string;
-    metric: string;
-    bucket: number;
-    mean: number;
-    max: number;
-  }>(sql`
+  bucketSeconds: number,
+  from: Date,
+  now: Date,
+) {
+  return db.execute<BucketRow>(sql`
     SELECT subject, metric,
            floor(extract(epoch FROM ts) / ${bucketSeconds}::int)::float8 AS bucket,
            avg(value) AS mean, max(value) AS max
@@ -78,6 +75,76 @@ async function readBuckets(
       AND ts >= ${iso(from)}::timestamptz AND ts <= ${iso(now)}::timestamptz
     GROUP BY subject, metric, 3
   `);
+}
+
+/**
+ * Buckets of whole hours: the hourly rollups, then raw samples for the hours each series has no
+ * rollup of yet (the job runs behind the slowest collector, and the running hour is never taken
+ * from a rollup). Relies on the job rolling hours in order: nothing before a series' newest rollup
+ * is waiting. A series' raw rows are one to a heap page, so 30 days of them is a page per minute
+ * per series (SATL-178).
+ */
+function rolledBuckets(
+  db: Db,
+  keys: readonly SeriesKey[],
+  bucketSeconds: number,
+  from: Date,
+  now: Date,
+) {
+  const start = sql`${iso(from)}::timestamptz`;
+  const runningHour = sql`${iso(floorToHour(now))}::timestamptz`;
+  const wanted = sql.join(
+    keys.map((k) => sql`(${k.subject}::text, ${k.metric}::text)`),
+    sql`, `,
+  );
+  // LATERAL with OFFSET 0 keeps each series a primary key range read whatever the planner guesses
+  // about a bound it only learns from the row.
+  return db.execute<BucketRow>(sql`
+    WITH series AS (
+      SELECT k.subject, k.metric, coalesce(
+        (SELECT r.hour_start + interval '1 hour' FROM hourly_rollups r
+          WHERE r.subject = k.subject AND r.metric = k.metric
+            AND r.hour_start >= ${start} AND r.hour_start < ${runningHour}
+          ORDER BY r.hour_start DESC LIMIT 1),
+        ${start}) AS raw_from
+      FROM (VALUES ${wanted}) AS k(subject, metric)
+    ), parts AS (
+      SELECT s.subject, s.metric, r.hour_start AS at, r.n, r.sum_value AS sum, r.max_value AS max
+      FROM series s CROSS JOIN LATERAL (
+        SELECT hour_start, n, sum_value, max_value FROM hourly_rollups
+        WHERE subject = s.subject AND metric = s.metric
+          AND hour_start >= ${start} AND hour_start < s.raw_from
+        OFFSET 0
+      ) r
+      UNION ALL
+      SELECT s.subject, s.metric, t.ts, 1, t.value, t.value
+      FROM series s CROSS JOIN LATERAL (
+        SELECT ts, value FROM samples
+        WHERE subject = s.subject AND metric = s.metric
+          AND ts >= s.raw_from AND ts <= ${iso(now)}::timestamptz
+        OFFSET 0
+      ) t
+    )
+    SELECT subject, metric,
+           floor(extract(epoch FROM at) / ${bucketSeconds}::int)::float8 AS bucket,
+           sum(sum) / sum(n) AS mean, max(max) AS max
+    FROM parts
+    GROUP BY subject, metric, 3
+  `);
+}
+
+/** The charts' buckets. Each series is found by the primary key (subject, metric, time). */
+async function readBuckets(
+  db: Db,
+  now: Date,
+  range: BoxRange,
+  keys: readonly SeriesKey[],
+): Promise<Map<string, SeriesBucket[]>> {
+  const { bucketSeconds, buckets } = BOX_RANGE_SPECS[range];
+  const first = Math.floor(now.getTime() / 1000 / bucketSeconds) - buckets + 1;
+  const from = new Date(first * bucketSeconds * 1000);
+  const read = bucketSeconds * 1000 < HOUR_MS ? rawBuckets : rolledBuckets;
+  const rows = await read(db, keys, bucketSeconds, from, now);
   const out = new Map<string, SeriesBucket[]>();
   for (const r of rows) {
     const key = latestKey(r.subject, r.metric);
@@ -123,14 +190,22 @@ async function readGrowthBase(
   return new Map(rows.map((r) => [r.subject, { at: new Date(r.at_ms), value: r.value }]));
 }
 
-/** A week of hourly rollups for every container: about 170 rows each, not 10,000 raw ones. */
-async function readContainerHours(db: Db, now: Date): Promise<BoxStoreSnapshot["containerHours"]> {
+/**
+ * A week of hourly rollups for the named containers: about 170 rows each, not 10,000 raw ones.
+ * Naming them lets the primary key find them: by metric alone it reads every rollup ever kept.
+ */
+async function readContainerHours(
+  db: Db,
+  now: Date,
+  names: readonly string[],
+): Promise<BoxStoreSnapshot["containerHours"]> {
+  if (names.length === 0) return [];
   const from = new Date(Math.floor(now.getTime() / HOUR_MS) * HOUR_MS - TREND_WINDOW_MS);
   const rows = await db.execute<{ subject: string; hour: number; n: number; sum: number }>(sql`
     SELECT subject, floor(extract(epoch FROM hour_start) / 3600)::float8 AS hour, n,
            sum_value AS sum
     FROM hourly_rollups
-    WHERE metric = ${CONTAINER_MEMORY_METRIC.usageBytes}
+    WHERE subject IN (${list(names)}) AND metric = ${CONTAINER_MEMORY_METRIC.usageBytes}
       AND hour_start >= ${iso(from)}::timestamptz
   `);
   return rows.map((r) => ({ subject: r.subject, hourIdx: Number(r.hour), n: r.n, sum: r.sum }));
@@ -151,13 +226,16 @@ export async function readBox(
     BOX_METRICS,
   );
   const keys = chartSeries(latest);
+  const containers = [...latest.values()]
+    .filter((r) => r.metric === CONTAINER_MEMORY_METRIC.usageBytes)
+    .map((r) => r.subject);
   const [disks, tempMax, series, firstSeen, growthBase, containerHours] = await Promise.all([
     Promise.all(mounts.map(async (m) => [m, await readDisk(db, m, now)] as const)),
     readTempMax(db, now),
     readBuckets(db, now, range, keys),
     readFirstSeen(db, keys),
     readGrowthBase(db, now, mounts),
-    readContainerHours(db, now),
+    readContainerHours(db, now, containers),
   ]);
   return {
     latest,

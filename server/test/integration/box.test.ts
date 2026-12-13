@@ -128,6 +128,47 @@ describe("GET /api/box", () => {
     expect(body.now.cpuPercent).toMatchObject({ kind: "value", value: 20 });
   });
 
+  test("7 d and 30 d read rolled hours from the rollups and the rest from raw", async () => {
+    const cpu = (ts: Date, value: number) => s("host:system", "cpu_busy_percent", ts, value);
+    // NOW is 12:30, so 08:00 to 12:00 is one bucket of the 30 d range.
+    const at = (hhmm: string) => new Date(`2026-06-01T${hhmm}:00Z`);
+    await insertSamples(db, [
+      cpu(at("08:10"), 10),
+      cpu(at("08:20"), 20),
+      cpu(at("08:30"), 30),
+      cpu(at("09:10"), 100),
+      cpu(at("10:10"), 40),
+      cpu(FRESH, 7),
+    ]);
+    // Two hours rolled, as when the job is behind; the running hour rolled and then added to.
+    await rollupHour(db, at("08:00"));
+    await rollupHour(db, at("09:00"));
+    await rollupHour(db, at("12:00"));
+    await insertSamples(db, [cpu(ago(10_000), 9)]);
+    // Gone from raw, so only a read of the rollup can still draw it.
+    await sql`delete from samples where ts < ${at("09:00")}`;
+
+    const points = async (range: string) => {
+      const chart = (await read(`?range=${range}`)).charts.cpu;
+      if (chart.kind !== "value") throw new Error("cpu");
+      return chart.value.points.flatMap((p) => (p.kind === "value" ? [[p.at, p.mean, p.max]] : []));
+    };
+    expect(await points("30d")).toEqual([
+      [at("08:00").toISOString(), 40, 100],
+      [at("12:00").toISOString(), 8, 9],
+    ]);
+    expect(await points("7d")).toEqual([
+      [at("08:00").toISOString(), 20, 30],
+      [at("09:00").toISOString(), 100, 100],
+      [at("10:00").toISOString(), 40, 40],
+      [at("12:00").toISOString(), 8, 9],
+    ]);
+    // Ten minute buckets are finer than a rollup: raw only, so the deleted hour is a gap.
+    expect((await points("24h")).map(([t]) => t)).toEqual(
+      ["09:10", "10:10", "12:20"].map((t) => at(t).toISOString()),
+    );
+  });
+
   test("history reaching past the range carries no `since`", async () => {
     await seed();
     const memory = (await read()).charts.memory;

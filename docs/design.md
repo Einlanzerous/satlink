@@ -170,6 +170,30 @@ intervals and timeouts are capped at 2^31-1 ms, because Bun clamps a larger time
 Error runs are logged by name and status (never the reason) so a collector failing every tick
 shows in `docker logs`.
 
+## The box read (SATL-142, SATL-178)
+
+`server/src/box/`, the response in `docs/api.md`. It has 8 s. Ranges whose buckets are whole hours
+(7 d, 30 d) read `hourly_rollups`, then raw samples for each series from the end of its newest rollup
+(and always for the running hour), so the numbers are those of the raw samples. 24 h has ten minute
+buckets and reads raw. Rows arrive in time order, so one series' raw rows are one to a heap page: 30
+days of them is about 43,000 pages per series, which from a cold cache is most of the deadline.
+
+This relies on the rollup job rolling hours in order (**Scheduler contract** above). An hour older than a
+series' newest rollup that has raw rows and no rollup draws as a gap until retention rolls it, and a
+late sample shows once its hour is re-rolled. If the job stops, the raw tail grows and the read slows,
+but stays complete.
+
+Measured 2026-12-13 on the estate server (busy: load 5 to 6), throwaway stock `postgres:16.15-alpine`:
+508 series, each a sample a minute for 30 days (21.9M raw rows, 4.5 GiB; 67 containers), and 1.45M
+rollups. Seconds for `createBox`; cold is the first read after a restart with the database's files
+dropped from the page cache, warm the reads after it; the spread is over three cold runs.
+
+| range | raw only: cold | raw only: warm | with rollups: cold | with rollups: warm |
+| ----- | -------------- | -------------- | ------------------ | ------------------ |
+| 30 d  | 4.98 to 6.98   | 1.06 to 1.50   | 0.66 to 0.77       | 0.30 to 0.56       |
+| 7 d   | 1.37 to 1.52   | 0.33 to 0.58   | 0.66 to 0.80       | 0.32 to 0.51       |
+| 24 h  | 0.64 to 0.68   | 0.31 to 0.51   | 0.64 to 0.75       | 0.29 to 0.38       |
+
 ## The Overview API (SATL-28)
 
 `GET /api/overview` (`server/src/overview/`, contract in `docs/api.md`, types in `shared/src/overview.ts`)
