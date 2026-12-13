@@ -117,7 +117,7 @@ describe("the alert task", () => {
     const h = harness();
     for (const v of [UP, UP, SICK, SICK, SICK, SICK, SICK, SICK]) await h.check(v);
     expect([...h.delivered.values()]).toEqual([
-      "DOWN: lyceum is failing: unhealthy (http-503). First failed check 2026-12-13 19:02 UTC.",
+      "DOWN: lyceum is failing: unhealthy (http-503). Failing since at least 2026-12-13 19:02 UTC.",
     ]);
     for (const v of [UP, UP, UP, UP]) await h.check(v);
     expect([...h.delivered.values()][1]).toBe(

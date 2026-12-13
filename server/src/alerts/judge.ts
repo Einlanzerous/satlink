@@ -92,7 +92,7 @@ export function judge(w: Watched, samples: readonly JudgedSample[], now: Date): 
 const utc = (d: Date): string => `${d.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
 export const downMessage = (w: Watched, since: Date, detail: string): string =>
-  `DOWN: ${w.subject} is failing: ${detail}. First failed check ${utc(since)}.`;
+  `DOWN: ${w.subject} is failing: ${detail}. Failing since at least ${utc(since)}.`;
 
 export function recoveredMessage(w: Watched, downSince: Date, upSince: Date): string {
   const minutes = Math.max(1, Math.round((upSince.getTime() - downSince.getTime()) / 60_000));
