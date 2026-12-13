@@ -11,6 +11,7 @@ import { clock, floorToHour, HOUR_MS } from "../../src/store/types";
 import {
   collectorStatus,
   noCollectors,
+  noDelivery,
   noEvals,
   noOverview,
   noPractices,
@@ -72,6 +73,7 @@ function app() {
     services: noServices,
     practices: noPractices,
     evals: noEvals,
+    delivery: noDelivery,
     box: createBox({ db, collectors, mounts: ["/data"], cacheTtlMs: 0 }),
     access: ACCESS,
   });

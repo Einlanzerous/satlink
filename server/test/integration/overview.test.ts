@@ -18,6 +18,7 @@ import {
   noPractices,
   noEvals,
   noBox,
+  noDelivery,
 } from "../support";
 import { passingAccess } from "../access-fixture";
 
@@ -184,6 +185,7 @@ function appFor(statuses: CollectorStatus[], targets: readonly string[] = TARGET
     practices: noPractices,
     evals,
     box: noBox,
+    delivery: noDelivery,
     access: ACCESS,
   });
 }
@@ -639,6 +641,7 @@ describe("the route sits behind the fail-closed gate", () => {
       practices: noPractices,
       evals: noEvals,
       box: noBox,
+      delivery: noDelivery,
       overview: async () => {
         throw new Error("password authentication failed for user");
       },

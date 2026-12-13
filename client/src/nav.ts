@@ -38,7 +38,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
     name: "delivery",
     path: "/delivery",
     label: "Delivery",
-    ticket: "SATL-143",
     icon: "M2 8h9m-3-3l3 3-3 3M14 3v10",
   },
   {

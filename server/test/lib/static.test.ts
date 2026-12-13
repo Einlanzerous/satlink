@@ -13,7 +13,15 @@ import { join } from "node:path";
 import type { MiddlewareHandler } from "hono";
 import { createApp } from "../../src/app";
 import { passingAccess } from "../access-fixture";
-import { noCollectors, noOverview, noPractices, noEvals, noBox, noServices } from "../support";
+import {
+  noCollectors,
+  noOverview,
+  noPractices,
+  noEvals,
+  noBox,
+  noServices,
+  noDelivery,
+} from "../support";
 
 // client/dist is gitignored, so the test builds its own root and injects it.
 const { access: ACCESS, headers: ASSERTION } = await passingAccess();
@@ -49,6 +57,7 @@ const app = (staticRoot: string | undefined = root, up = true, access = OPEN) =>
     practices: noPractices,
     evals: noEvals,
     box: noBox,
+    delivery: noDelivery,
     access,
     staticRoot,
   });
@@ -163,6 +172,7 @@ describe("serving the built client", () => {
       practices: noPractices,
       evals: noEvals,
       box: noBox,
+      delivery: noDelivery,
       access: OPEN,
     });
     expect((await a.request("/")).status).toBe(404);

@@ -8,6 +8,7 @@ import type { ServiceSource } from "../src/services/index";
 import type { PracticesSource } from "../src/practices/index";
 import type { EvalsSource } from "../src/evals/index";
 import type { BoxSource } from "../src/box/index";
+import type { DeliverySource } from "../src/delivery/index";
 
 export const EMPTY_SUMMARY: CollectorSummary = {
   total: 0,
@@ -26,6 +27,11 @@ export const noCollectors: CollectorStatusSource = {
 /** An overview source for tests that are not about the overview: it must never be reached. */
 export const noOverview: OverviewSource = async () => {
   throw new Error("overview not under test");
+};
+
+/** A delivery source for tests that are not about it: it must never be reached. */
+export const noDelivery: DeliverySource = async () => {
+  throw new Error("delivery not under test");
 };
 
 /** A collector's run status as `createCollectorStatus` would report it, for a hand-built overview. */

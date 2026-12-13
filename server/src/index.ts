@@ -14,6 +14,7 @@ import { practicesTasks } from "./collector/collectors/practices/index.js";
 import { createPractices } from "./practices/index.js";
 import { createEvals } from "./evals/index.js";
 import { createBox } from "./box/index.js";
+import { createDelivery } from "./delivery/index.js";
 import { createDatabase } from "./db.js";
 import { parseEnv } from "./env.js";
 import { createAccessGate } from "./lib/access.js";
@@ -105,6 +106,7 @@ async function main(): Promise<void> {
     practices,
     evals,
     box: createBox({ db, collectors: status, mounts: env.HOST_DISK_MOUNTS }),
+    delivery: createDelivery({ db, collectors: status }),
     access: access.middleware,
     staticRoot: CLIENT_DIST,
   });

@@ -131,6 +131,36 @@ asOf, stale, max24h}`. Labels come from the stored chip and sensor names (`box/s
   numbered by address.
 - `network`, `diskIo`, `storageUse`: `not_wired`, SATL-176.
 
+## `GET /api/delivery` (SATL-143)
+
+The Delivery board's one read. No parameters. Types: `shared/src/delivery.ts` (`DeliveryResponse`). A store
+failure or a read past 8 s is `503 {"error":"delivery unavailable"}`; built once per 10 s, a failure is
+never cached.
+
+`{generatedAt, board}`, where `board` is a reading of the newest ledger run, read from stored `ledger`
+samples only (`docs/collectors/ledger.md`): `value` (with `asOf` and `stale`), `not_wired` while the
+collector is not registered, or `unavailable` (the collector's latest run failed, hiding the stored run and
+naming `lastGoodAt`; `no_samples` with no run in 24 h; `unrecognised_value` for a state code this build does
+not know or a run with no environment keyed `prod`).
+
+**Value:** `services`, `comparable`, `ahead`, `undatedAhead` (ahead with no first-seen date), `longestWait`
+(`{service, devVersion, since}` or null), `attention` and `rows`.
+
+- **Environments.** The samples carry an environment key and no production flag, so `prod` is the key `prod`
+  and `dev` the key `dev`. A third environment is not a version column, but its pairs can be in `attention`.
+- **`rows`**: one per service in the run: `service`, `prod` and `dev` (`{kind: "state", state, version}` or
+  `{kind: "no_record"}`; `version` is the last confirmed one), `drift` (`ahead` with `releases` and `since`,
+  `in_step`, or `not_comparable`) and `lastDeploy` (`reported` with `at`, `future`, or `none`). A deploy is the
+  newest succeeded REPORT in any environment, a claim; `none` also covers each environment's newest deploy
+  being running or failed. Order: attention state (as below), then the longest wait, then name.
+- **`attention`**: every pair that is `failed`, `rolled_back`, `unreachable`, `stopped_reporting` or
+  `claimed_not_confirmed`, in that order, longest standing first: `service`, `env`, `state`, `version` and
+  `since: {at, exact}`.
+- **`since`** is worked out from the stored `delivery_state` samples of that pair (raw, 30 days): `at` is the
+  first sample of the unbroken run of the current state. A different state or a hole longer than 3 collector
+  intervals breaks a run. `exact` is true only when a different state was sampled within that gap just
+  before; otherwise the pair has been so for at least that long.
+
 ## `GET /api/overview?env=prod|dev|both` (SATL-28)
 
 The Overview board's one read. `env` defaults to `prod`; anything else is `400`, and so is a repeated `env` or an `env[]`. A store failure or a

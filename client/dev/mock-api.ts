@@ -18,6 +18,7 @@ import {
 } from "./seed";
 import { syntheticService } from "./seed-service";
 import { BOX_SCENARIOS, syntheticBox } from "./seed-box";
+import { DELIVERY_SCENARIOS, syntheticDelivery, type DeliveryScenario } from "./seed-delivery";
 
 // Screenshots need the other states of the practices board: GET /__scenario/<name> switches it.
 let scenario: PracticesScenario = "ok";
@@ -29,6 +30,9 @@ let llm: LlmScenario = "value";
 
 // GET /__evals/<value|few|empty|stale|unavailable|not_wired> switches the PR reviewer figures.
 let evals: EvalsScenario = "value";
+
+// GET /__delivery/<value|quiet|stale|unavailable|not_wired> switches the Delivery board.
+let delivery: DeliveryScenario = "value";
 
 const port = Number(process.env.MOCK_PORT ?? 4590);
 
@@ -68,6 +72,13 @@ Bun.serve({
       evals = name;
       return new Response(evals);
     }
+    if (url.pathname.startsWith("/__delivery/")) {
+      const name = url.pathname.slice("/__delivery/".length) as DeliveryScenario;
+      if (!DELIVERY_SCENARIOS.includes(name))
+        return new Response("unknown scenario", { status: 404 });
+      delivery = name;
+      return new Response(delivery);
+    }
     // A cookie breaks the API for the one browser context that set it, never the whole mock, so
     // browser tests can run side by side. `satlink-mock=down` answers 503; `signin` answers as the
     // edge does for a lapsed session, with a redirect to another origin.
@@ -94,6 +105,14 @@ Bun.serve({
           BOX_SCENARIOS.find((n) => n === picked),
         ),
       );
+    }
+    if (url.pathname === "/api/delivery") {
+      // A cookie picks the state for one browser context, as for the other boards.
+      const cookie = /(?:^|;\s*)satlink-delivery=(\w+)/.exec(
+        request.headers.get("cookie") ?? "",
+      )?.[1];
+      const now = DELIVERY_SCENARIOS.find((n) => n === cookie) ?? delivery;
+      return Response.json(syntheticDelivery(now));
     }
     if (url.pathname === "/api/practices") return Response.json(syntheticPractices(scenario));
     const service = /^\/api\/services\/([^/]+)$/.exec(url.pathname);

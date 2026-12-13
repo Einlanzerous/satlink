@@ -31,7 +31,7 @@ import {
   writeScan,
 } from "../../src/practices/store";
 import { clock } from "../../src/store/types";
-import { collectorStatus, noOverview, noServices, noEvals, noBox } from "../support";
+import { collectorStatus, noOverview, noServices, noEvals, noBox, noDelivery } from "../support";
 import { passingAccess } from "../access-fixture";
 
 const { access: ACCESS, headers: ASSERTION } = await passingAccess();
@@ -436,6 +436,7 @@ describe("GET /api/practices", () => {
       services: noServices,
       evals: noEvals,
       box: noBox,
+      delivery: noDelivery,
       practices: createPractices({
         db,
         collectors: listing(run),
@@ -632,6 +633,7 @@ describe("GET /api/practices", () => {
       services: noServices,
       evals: noEvals,
       box: noBox,
+      delivery: noDelivery,
       practices: async () => {
         throw new Error("password authentication failed for user x");
       },

@@ -12,7 +12,14 @@ import { runMigrations } from "../../src/lib/migrate";
 import { createOverview } from "../../src/overview/index";
 import { insertSamples } from "../../src/store/samples";
 import { clock } from "../../src/store/types";
-import { collectorStatus, noBox, noCollectors, noPractices, noServices } from "../support";
+import {
+  collectorStatus,
+  noBox,
+  noCollectors,
+  noPractices,
+  noServices,
+  noDelivery,
+} from "../support";
 import { passingAccess } from "../access-fixture";
 
 // The collector's real output through the real store, `GET /api/evals` and the Overview. Fixtures
@@ -93,6 +100,7 @@ function appFor(statuses: CollectorStatus[], evals?: EvalsSource) {
     practices: noPractices,
     evals: source,
     box: noBox,
+    delivery: noDelivery,
     access: ACCESS,
   });
 }
