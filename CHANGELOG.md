@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.19.0](https://github.com/Einlanzerous/satlink/compare/v0.18.0...v0.19.0) (2026-12-13)
+
+
+### Features
+
+* **web:** equal box charts with a hover readout, container search and sorting (SATL-180) ([#121](https://github.com/Einlanzerous/satlink/issues/121)) ([295db47](https://github.com/Einlanzerous/satlink/commit/295db479ef9b5abdacb4f101cf0903e945401318))
+
+
+### Bug Fixes
+
+* **box:** read the 7 d and 30 d charts from hourly rollups (SATL-178) ([#122](https://github.com/Einlanzerous/satlink/issues/122)) ([2a2536e](https://github.com/Einlanzerous/satlink/commit/2a2536e14f316be5664b299649abbbf604c73e5d))
+
 ## [0.18.0](https://github.com/Einlanzerous/satlink/compare/v0.17.0...v0.18.0) (2026-12-13)
 
 
