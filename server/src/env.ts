@@ -1,6 +1,5 @@
 import { isIPv4, isIPv6 } from "node:net";
 import { z } from "zod";
-import { parseAllowedEmails } from "./lib/access.js";
 import { blankAsDefault, blankAsUnset } from "./lib/env-blank.js";
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -80,18 +79,13 @@ const Env = z
     GIT_SHA: blankAsUnset(z.string()),
     // Required, unprefixed (SATL-16, docs/design.md "Access and credentials"): the Cloudflare
     // Access origin check. A blank one fails boot; there is no default that would not be a guess
-    // about who may read the dashboard. The team domain and AUD are not secrets; the allowlist
-    // comes from Signet and stays out of the public compose file.
+    // about which Access application may admit a caller. Neither is a secret.
     CF_ACCESS_TEAM_DOMAIN: z
       .string()
       .trim()
       .regex(HOSTNAME, "must be a bare hostname (no scheme, port or path)")
       .transform((v) => v.toLowerCase()),
     CF_ACCESS_AUD: z.string().trim().regex(/^\S+$/, "must be one non-blank token"),
-    ACCESS_ALLOWED_EMAILS: z
-      .string()
-      .transform(parseAllowedEmails)
-      .refine((set) => set.size > 0, "must name at least one address"),
     // Optional, no default (SATL-19). A JSON array of {name, url|null} replacing the checked-in probe
     // targets; unparseable means the probe collector reports `unavailable`, not a boot failure.
     PROBE_TARGETS: blankAsUnset(z.string()),

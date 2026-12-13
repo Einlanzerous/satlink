@@ -73,9 +73,9 @@ Numbers are cited from code, docs and `REVIEW.md`; do not renumber.
     output is aggregate counts only, never per-repo values.
 11. **Every route but `GET /healthz` fails closed behind the Access assertion**
     (`lib/access.ts`, `docs/design.md` "Access and credentials"). One middleware,
-    registered first in `createApp`, verifies the `Cf-Access-Jwt-Assertion` JWT
-    and an email on `ACCESS_ALLOWED_EMAILS`; anything else is a bare 403. A new
-    route inherits the gate and no non-GET route exists under `/api`.
+    registered first in `createApp`, verifies the `Cf-Access-Jwt-Assertion` JWT;
+    anything else is a bare 403. Who is admitted is the Access application's
+    policy: no identity claim is read (SATL-173). A new route inherits the gate and no non-GET route exists under `/api`.
     `/healthz` carries counts only and a failing collector never makes it 503.
     There is no bearer token: `API_TOKEN` is retired.
 12. **One collector never affects another** (own timer chain, no self-overlap,
