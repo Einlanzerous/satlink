@@ -1,11 +1,12 @@
-import type {
-  BoxContainerRow,
-  BoxPoint,
-  BoxRange,
-  BoxSeries,
-  BoxTempLine,
-  DiskGrowth,
-  SensorSource,
+import {
+  BOX_RANGE_SPECS,
+  type BoxContainerRow,
+  type BoxPoint,
+  type BoxRange,
+  type BoxSeries,
+  type BoxTempLine,
+  type DiskGrowth,
+  type SensorSource,
 } from "@satlink/shared";
 import { formatBytes } from "./format";
 import { assertNever } from "./reading";
@@ -114,4 +115,76 @@ export function growthText(growth: DiskGrowth, now: string): string {
     default:
       return assertNever(growth);
   }
+}
+
+/** The clock time of a bucket, as the hover readout writes it under a chart. */
+export function formatBucketTime(iso: string): string {
+  return formatSince(iso, "24h");
+}
+
+/**
+ * What one bucket says under the pointer. Before the series' first sample it is "no history
+ * yet"; a later bucket with no sample is a gap, never 0.
+ */
+export function bucketText(
+  point: BoxPoint,
+  since: string | null,
+  range: BoxRange,
+  format: (value: number) => string,
+): string {
+  switch (point.kind) {
+    case "value": {
+      const mean = format(point.mean);
+      const max = format(point.max);
+      return mean === max ? mean : `avg ${mean} · max ${max}`;
+    }
+    case "unavailable": {
+      const end = Date.parse(point.at) + BOX_RANGE_SPECS[range].bucketSeconds * 1000;
+      return since !== null && end <= Date.parse(since) ? "no history yet" : "no sample";
+    }
+    default:
+      return assertNever(point);
+  }
+}
+
+export type ContainerSort = "name" | "used" | "limit" | "change";
+export type SortDirection = "asc" | "desc";
+
+function sortFigure(row: BoxContainerRow, key: Exclude<ContainerSort, "name">): number | null {
+  switch (key) {
+    case "used":
+      return row.usedBytes;
+    case "limit":
+      return row.limitBytes;
+    case "change":
+      switch (row.change7d.kind) {
+        case "value":
+          return row.change7d.bytes;
+        case "unavailable":
+          return null;
+        default:
+          return assertNever(row.change7d);
+      }
+    default:
+      return assertNever(key);
+  }
+}
+
+/** A row with no figure (no limit, no history) goes last in both directions: it is not a 0. */
+export function sortContainers(
+  rows: readonly BoxContainerRow[],
+  key: ContainerSort,
+  direction: SortDirection,
+): BoxContainerRow[] {
+  const sign = direction === "asc" ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const byName = a.name.localeCompare(b.name);
+    if (key === "name") return sign * byName;
+    const x = sortFigure(a, key);
+    const y = sortFigure(b, key);
+    if (x === null || y === null) {
+      return x === y ? byName : x === null ? 1 : -1;
+    }
+    return sign * (x - y) || byName;
+  });
 }

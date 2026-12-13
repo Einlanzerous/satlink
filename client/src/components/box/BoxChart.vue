@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import type { ChartTone } from "../../lib/box-page";
 import { polylineRuns, slotX, yOf } from "../../lib/chart";
 
@@ -16,10 +16,51 @@ const props = defineProps<{
   /** Fill under the line; only for a single series. */
   area?: boolean;
   label: string;
+  /** One per bucket: the time written under the chart while that bucket is pointed at. */
+  times: string[];
+  /** What the pointed bucket says, a row for each line. */
+  readout: (index: number) => Array<{ key: string; tone: ChartTone; text: string }>;
 }>();
 
 const W = 600;
 const H = 90;
+
+// The bucket under the pointer, or picked with the arrow keys.
+const picked = ref<number | null>(null);
+const count = computed(() => props.times.length);
+const clamp = (i: number) => Math.min(count.value - 1, Math.max(0, i));
+
+function point(event: PointerEvent): void {
+  const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  if (box.width <= 0 || count.value === 0) return;
+  picked.value = clamp(Math.floor(((event.clientX - box.left) / box.width) * count.value));
+}
+
+function step(by: number): void {
+  if (count.value === 0) return;
+  picked.value = clamp((picked.value ?? count.value) + by);
+}
+
+const cursor = computed(() => {
+  const index = picked.value;
+  if (index === null || index >= count.value) return null;
+  const share = (index + 0.5) / count.value;
+  const opts = { w: W, h: H, min: 0, max: props.top, centered: true };
+  return {
+    index,
+    time: props.times[index],
+    // A label is anchored by the same share of its own width, so it never leaves the chart.
+    at: { left: `${share * 100}%`, transform: `translateX(-${share * 100}%)` },
+    left: `${share * 100}%`,
+    rows: props.readout(index),
+    dots: props.lines.flatMap((line) => {
+      const v = line.values[index] ?? null;
+      return v === null
+        ? []
+        : [{ key: line.key, tone: line.tone, top: `${(yOf(v, opts) / H) * 100}%` }];
+    }),
+  };
+});
 
 const drawn = computed(() =>
   props.lines.map((line) => {
@@ -46,28 +87,60 @@ const drawn = computed(() =>
 
 <template>
   <figure>
-    <svg role="img" :aria-label="label" :viewBox="`0 0 ${W} ${H}`" preserveAspectRatio="none">
-      <rect v-if="empty > 0" class="empty" x="0" y="0" :width="empty * W" :height="H" />
-      <g v-for="line in drawn" :key="line.key" :class="`tone-${line.tone}`">
-        <template v-if="area">
-          <polygon v-for="(points, i) in line.areas" :key="i" class="area" :points="points" />
-        </template>
-        <polyline v-for="(points, i) in line.runs" :key="i" class="line" :points="points" />
-        <line
-          v-for="dot in line.lone"
-          :key="dot.x1"
-          class="line"
-          :x1="dot.x1"
-          :x2="dot.x2"
-          :y1="dot.y"
-          :y2="dot.y"
+    <div
+      class="plot"
+      tabindex="0"
+      role="group"
+      :aria-label="`${label}. Arrow keys read each point.`"
+      @pointermove="point"
+      @pointerdown="point"
+      @pointerleave="picked = null"
+      @blur="picked = null"
+      @keydown.left.prevent="step(-1)"
+      @keydown.right.prevent="step(1)"
+      @keydown.esc="picked = null"
+    >
+      <svg role="img" :aria-label="label" :viewBox="`0 0 ${W} ${H}`" preserveAspectRatio="none">
+        <rect v-if="empty > 0" class="empty" x="0" y="0" :width="empty * W" :height="H" />
+        <g v-for="line in drawn" :key="line.key" :class="`tone-${line.tone}`">
+          <template v-if="area">
+            <polygon v-for="(points, i) in line.areas" :key="i" class="area" :points="points" />
+          </template>
+          <polyline v-for="(points, i) in line.runs" :key="i" class="line" :points="points" />
+          <line
+            v-for="dot in line.lone"
+            :key="dot.x1"
+            class="line"
+            :x1="dot.x1"
+            :x2="dot.x2"
+            :y1="dot.y"
+            :y2="dot.y"
+          />
+        </g>
+      </svg>
+      <template v-if="cursor !== null">
+        <span class="cursor" :style="{ left: cursor.left }" />
+        <span
+          v-for="dot in cursor.dots"
+          :key="dot.key"
+          class="dot"
+          :class="`tone-${dot.tone}`"
+          :style="{ left: cursor.left, top: dot.top }"
         />
-      </g>
-    </svg>
-    <figcaption>
+        <span class="readout" role="status" :style="cursor.at">
+          <span v-for="row in cursor.rows" :key="row.key" :class="`tone-${row.tone}`">{{
+            row.text
+          }}</span>
+        </span>
+      </template>
+    </div>
+    <figcaption v-if="cursor === null">
       <span>{{ ago }}</span>
       <span>top of chart {{ topLabel }}</span>
       <span>now</span>
+    </figcaption>
+    <figcaption v-else class="picked">
+      <time :style="cursor.at" :data-share="cursor.left">{{ cursor.time }}</time>
     </figcaption>
   </figure>
 </template>
@@ -80,10 +153,63 @@ figure {
   gap: 4px;
 }
 
+.plot {
+  position: relative;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.cursor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border-strong);
+  pointer-events: none;
+}
+
+.dot {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  margin: -3.5px 0 0 -3.5px;
+  border-radius: 50%;
+  background: currentColor;
+  pointer-events: none;
+}
+
+.readout {
+  position: absolute;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 4px 8px;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  pointer-events: none;
+}
+
+/* The pointed time sits under the cursor, in a caption as tall as the resting one. */
+figcaption.picked {
+  display: block;
+  position: relative;
+  height: 1.5em;
+}
+
+figcaption.picked time {
+  position: absolute;
+  color: var(--text);
+  white-space: nowrap;
+}
+
 svg {
   display: block;
   width: 100%;
-  height: 96px;
+  height: 120px;
   border-bottom: 1px solid var(--border);
 }
 
