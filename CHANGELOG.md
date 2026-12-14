@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.1](https://github.com/Einlanzerous/satlink/compare/v0.20.0...v0.20.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **alerts:** drop uptime-kuma from the watch list (SATL-191) ([#132](https://github.com/Einlanzerous/satlink/issues/132)) ([ede816a](https://github.com/Einlanzerous/satlink/commit/ede816ac29b30eca4f9581130e04f8de1c962385))
+
 ## [0.20.0](https://github.com/Einlanzerous/satlink/compare/v0.19.1...v0.20.0) (2026-12-14)
 
 
