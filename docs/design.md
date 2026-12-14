@@ -296,14 +296,21 @@ re-mint).
 
 ## Alerts (SATL-39)
 
-Satlink posts to Catenary when a core service goes down and when it recovers. Kuma is being retired, so
+Satlink posts to Catenary when a service goes down and when it recovers. Kuma is being retired, so
 there is one bot (`satlink`), one token (`SATLINK_CATENARY_BOT_TOKEN`) and one reader: the bot's direct
 conversation with the person named by `CATENARY_ALERT_HANDLE`. Nothing pages, and Catenary has no push
 yet, so a post is seen when a client is open.
 
-- **Watched** (`alerts/judge.ts`): `catenary`, `switchyard` and `lyceum` by their `/healthz` probe;
-  `traefik` and `postgres` by their container healthcheck. A container source sees `unhealthy` only:
-  a stopped or removed container, or one looping in `starting`, posts nothing.
+- **Watched** (SATL-183, `alerts/watch.json`): every long-running service of construct-server's
+  production compose, never a `-dev` one, by its container healthcheck, plus its `/healthz` probe or
+  reachability check where it has one. Regenerate with `bun server/src/alerts/derive-watch.ts` after
+  compose or `targets.json` changes; a new service is unwatched until then. A service is down when
+  any of these readings is, and recovered only when all that apply are healthy. A container reading
+  sees `unhealthy` only: a stopped or removed container, or one looping in `starting`, posts nothing.
+- **Reachability checks** (the `reach` collector): `ollama` (200 and `Ollama is running`),
+  `open-webui` (2xx) and `copyparty` (anything below 500), by container name, so each must share a
+  Docker network with `satlink`. A timeout or refused connection is a failed check. They feed the
+  alerts only, not the boards.
 - **What cannot be reported.** Satlink's own state and Catenary's messages are on the shared Postgres,
   so a Postgres that is fully down posts nothing. A Catenary outage is reported once it is back.
 - **Thresholds.** 3 failing samples in a row are down and 2 healthy ones are recovered, so a deploy's

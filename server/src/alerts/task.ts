@@ -6,11 +6,11 @@ import type { Env } from "../env.js";
 import { clock } from "../store/types.js";
 import { createCatenaryClient, type CatenaryClient } from "./catenary.js";
 import {
+  METRIC_OF,
   SAMPLES_NEEDED,
   WATCHED,
   downMessage,
   judge,
-  metricOf,
   recoveredMessage,
   type Watched,
 } from "./judge.js";
@@ -18,7 +18,7 @@ import type { AlertState, AlertStore } from "./store.js";
 
 export const ALERTS_TASK = "alerts";
 const INTERVAL_MS = 30_000;
-// Above the worst case of one open plus one send per watched service at their request timeouts.
+// A box-wide fault with a hung Catenary can outlast this; what was not sent stays owed.
 const TIMEOUT_MS = 60_000;
 
 export type AlertEnv = Pick<
@@ -42,8 +42,13 @@ export function createAlertTask(deps: AlertTaskDeps): Task {
 
   /** The row after this tick's verdict: a new one only when the state changed. */
   async function advance(w: Watched, row: AlertState | undefined): Promise<AlertState | undefined> {
-    const samples = await store.newestSamples(w.subject, metricOf(w), SAMPLES_NEEDED);
-    const verdict = judge(w, samples, clock.now());
+    const readings = await Promise.all(
+      w.sources.map(async (source) => ({
+        source,
+        samples: await store.newestSamples(w.subject, METRIC_OF[source], SAMPLES_NEEDED),
+      })),
+    );
+    const verdict = judge(readings, clock.now());
     let next: Omit<AlertState, "postedAt" | "clientId" | "subject"> | null = null;
     if (verdict.kind === "down" && !row?.down) {
       const message = downMessage(w, verdict.since, verdict.detail);

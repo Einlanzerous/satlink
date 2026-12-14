@@ -51,6 +51,11 @@ export const DOCKER_METRIC = {
   health: "container_health",
 } as const;
 
+// Reachability of the third-party services with no health contract (SATL-183), written by the
+// `reach` collector. Read by the alerts only, not the boards. 0 is a failed check, a measurement.
+export const CHECK_METRIC = { state: "check_state" } as const;
+export const CHECK_STATE_CODES = { bad: 0, good: 1 } as const;
+
 // Per-container memory (SATL-45), written by the `container-memory` collector from the host exporter's
 // state file. Usage is the cache-free working set; a limit sample exists only for a container that
 // has one (no limit is an absent sample, never 0 and never the host total).

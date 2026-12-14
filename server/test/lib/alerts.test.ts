@@ -2,13 +2,12 @@ import { DOCKER_HEALTH_CODES, PROBE_STATE_CODES } from "@satlink/shared";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { createCatenaryClient, type CatenaryClient } from "../../src/alerts/catenary";
-import { judge, type JudgedSample, type Watched } from "../../src/alerts/judge";
+import { judge, type JudgedSample, type Source, type Watched } from "../../src/alerts/judge";
 import type { AlertState, AlertStore } from "../../src/alerts/store";
 import { createAlertTask } from "../../src/alerts/task";
 import { clock } from "../../src/store/types";
 
-const WEB: Watched = { subject: "lyceum", source: "probe" };
-const PG: Watched = { subject: "postgres", source: "container" };
+const WEB: Watched = { subject: "lyceum", sources: ["probe"] };
 const T0 = new Date("2026-12-13T19:00:00Z").getTime();
 const at = (minute: number) => new Date(T0 + minute * 60_000);
 
@@ -24,8 +23,10 @@ const series = (...values: number[]): JudgedSample[] =>
   values.map((value, i) => ({ ts: at(i), value, labels: { cause: "connect-error" } })).reverse();
 
 describe("judge", () => {
-  const verdict = (values: number[], w = WEB) =>
-    judge(w, series(...values), at(values.length - 1)).kind;
+  const one = (source: Source, samples: JudgedSample[], now: Date) =>
+    judge([{ source, samples }], now).kind;
+  const verdict = (values: number[], source: Source = "probe") =>
+    one(source, series(...values), at(values.length - 1));
 
   test("three bad checks in a row are down, two are not", () => {
     expect(verdict([UP, GONE, SICK])).toBe("unknown");
@@ -38,24 +39,54 @@ describe("judge", () => {
   });
 
   test("absence and unprobed are neither down nor up", () => {
-    expect(judge(WEB, [], at(0)).kind).toBe("unknown");
+    expect(one("probe", [], at(0))).toBe("unknown");
     expect(verdict([NONE, NONE, NONE])).toBe("unknown");
     expect(verdict([GONE, GONE])).toBe("unknown");
   });
 
   test("a stale newest sample and a hole in the series count for nothing", () => {
-    expect(judge(WEB, series(GONE, GONE, GONE), at(5)).kind).toBe("unknown");
+    expect(one("probe", series(GONE, GONE, GONE), at(5))).toBe("unknown");
     const holed = series(GONE, GONE, GONE);
     holed[2] = { ...holed[2]!, ts: at(-30) };
-    expect(judge(WEB, holed, at(2)).kind).toBe("unknown");
+    expect(one("probe", holed, at(2))).toBe("unknown");
   });
 
   test("a container is down only on `unhealthy`; starting and no healthcheck say nothing", () => {
     const c = DOCKER_HEALTH_CODES;
-    expect(verdict([c.unhealthy, c.unhealthy, c.unhealthy], PG)).toBe("down");
-    expect(verdict([c.healthy, c.healthy], PG)).toBe("up");
-    expect(verdict([c.starting, c.starting, c.starting], PG)).toBe("unknown");
-    expect(verdict([c.none, c.none, c.none], PG)).toBe("unknown");
+    expect(verdict([c.unhealthy, c.unhealthy, c.unhealthy], "container")).toBe("down");
+    expect(verdict([c.healthy, c.healthy], "container")).toBe("up");
+    expect(verdict([c.starting, c.starting, c.starting], "container")).toBe("unknown");
+    expect(verdict([c.none, c.none, c.none], "container")).toBe("unknown");
+  });
+});
+
+describe("judge over several sources", () => {
+  const now = at(2);
+  const http = (...v: number[]) => ({ source: "probe" as const, samples: series(...v) });
+  const health = (...v: number[]) => ({ source: "container" as const, samples: series(...v) });
+  const { healthy, unhealthy, none } = DOCKER_HEALTH_CODES;
+
+  test("any source down is down", () => {
+    const v = judge([http(UP, UP, UP), health(unhealthy, unhealthy, unhealthy)], now);
+    expect(v).toMatchObject({ kind: "down", detail: "its container healthcheck is unhealthy" });
+  });
+
+  test("up needs every source that applies", () => {
+    expect(judge([http(UP, UP, UP), health(healthy, healthy, healthy)], now).kind).toBe("up");
+    expect(judge([http(UP, UP, UP), health(unhealthy, unhealthy, healthy)], now).kind).toBe(
+      "unknown",
+    );
+  });
+
+  test("a stale source blocks recovery", () => {
+    const old = { source: "container" as const, samples: series(unhealthy) };
+    expect(judge([http(UP, UP, UP, UP, UP, UP), old], at(5)).kind).toBe("unknown");
+  });
+
+  test("no healthcheck and never sampled have no say", () => {
+    expect(judge([http(UP, UP, UP), health(none, none, none)], now).kind).toBe("up");
+    expect(judge([http(UP, UP, UP), health()], now).kind).toBe("up");
+    expect(judge([health(none, none, none)], now).kind).toBe("unknown");
   });
 });
 
