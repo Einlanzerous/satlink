@@ -46,8 +46,9 @@ Numbers are cited from code, docs and `REVIEW.md`; do not renumber.
 5. **CI runs on GitHub-hosted runners; nothing runs a workflow on the estate host (SATL-188).** The
    repo is public, and a runner there shares `$HOME` and the Docker daemon with production: no
    workflow uses `self-hosted`, and none is added. Work that has to read the host runs from a
-   user timer installed there (`host/router-check/`, `host/docker-state/`). `pr-review.yml` is
-   not added: the shared reviewer needs a self-hosted runner.
+   user timer installed there (`host/router-check/`, `host/docker-state/`). Hosted jobs
+   name `ubuntu-24.04`, not `ubuntu-latest`. `pr-review.yml` is not added: the shared reviewer needs a
+   self-hosted runner.
 6. **/healthz is the PRINCIPLES §4 contract**, unauthenticated for exactly
    `GET /healthz`: `{status, version, sha}` plus a `collectors` summary, same
    shape on 200 and 503. `lib/build-identity.ts` reports `dev` for anything that

@@ -47,9 +47,10 @@ one line and review the diff on its own terms.
 - **A credential shared across consumers** rather than minted per actor.
 - **A Python file**, or a dependency with a `^`/`~` range or released inside the
   last two weeks.
-- **A renamed CI job** without the matching `protect-main` ruleset edit, a
-  `DATABASE_URL_TEST` that is not loopback and `_test`, or a workflow that uses
-  `self-hosted` (CLAUDE.md invariant 5).
+- **A renamed CI job** without the matching `protect-main` ruleset edit, a CI job
+  that binds a fixed host port (the estate Postgres owns 5432) or a `DATABASE_URL_TEST`
+  that is not loopback and `_test`, or a registry login that does not isolate
+  `DOCKER_CONFIG` (the runner shares `$HOME`).
 - **A visible change described in prose with no image.** A Nit: the fix is one
   Trestle upload.
 
