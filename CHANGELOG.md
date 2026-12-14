@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.20.0](https://github.com/Einlanzerous/satlink/compare/v0.19.1...v0.20.0) (2026-12-14)
+
+
+### Features
+
+* **alerts:** post down and recovered messages to Catenary (SATL-39) ([#124](https://github.com/Einlanzerous/satlink/issues/124)) ([4eb77d7](https://github.com/Einlanzerous/satlink/commit/4eb77d793361e2acb27f2c756f6bb48bb3f61893))
+* **alerts:** watch every compose service and check Ollama, Open WebUI and Copyparty (SATL-183) ([#125](https://github.com/Einlanzerous/satlink/issues/125)) ([749057c](https://github.com/Einlanzerous/satlink/commit/749057cb082e7760cdecf49b9c185695990f2220))
+
 ## [0.19.1](https://github.com/Einlanzerous/satlink/compare/v0.19.0...v0.19.1) (2026-12-14)
 
 
