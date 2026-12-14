@@ -109,8 +109,8 @@ neighbouring repository (construct-server, Switchyard, Signet, Trestle) is
    - a plan that adds or renames a CI job names the ruleset edit (invariant 3);
    - a plan that adds a writer to the API says which per-actor token it uses
      (`docs/design.md`, per-actor tokens);
-   - a plan that adds a runner-dependent workflow says the runner exists
-     (invariant 5).
+   - a plan that adds a workflow runs it on a hosted runner, and reads the host
+     from a host timer instead (invariant 5).
 4. **Numbers copied from another service carry that service's constraints.** A
    TTL, interval, timeout or cap inherited from elsewhere says what bounds it
    here, and the arithmetic is checked against this repo's own constants (the

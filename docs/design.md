@@ -222,7 +222,7 @@ intentional. Classification is per subject (`classifyRouter`: exact target, mapp
 `internal`, intentional row, else unmapped; the provider is the last `@` segment), counting is per
 name with the stricter result winning. `unattributed` narrows what it meant; `intentional` is
 additive and mixes declared rows with the `internal` provider rule, which nothing verifies.
-Residual risks: the verifier runs daily (`router-aliases.yml`, SATL-96) against the deploy-root file, so between runs an edge change is
+Residual risks: the verifier runs daily (`host/router-check/`, SATL-188) against the deploy-root file, so between runs an edge change is
 unseen; a declared backend is checked by name only; the verifier covers the file provider only; and
 a removed or renamed router stays in the reading for `ROUTER_FORGET_MS` (7 days) plus the 24 h
 window, about 8 days, while the verifier demands its row be deleted at once.

@@ -1,0 +1,16 @@
+# Drives satlink-router-check.service once a day (SATL-188). Installed by install.sh.
+#
+# To run while the user is logged out it needs lingering (`sudo loginctl enable-linger $USER`);
+# install.sh checks it and says so.
+
+[Unit]
+Description=Satlink router-alias check, daily
+
+[Timer]
+Unit=satlink-router-check.service
+OnCalendar=*-*-* 03:17:00
+# A run missed while the host was off happens at the next boot.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
