@@ -172,10 +172,6 @@
     "sources": ["container"]
   },
   {
-    "subject": "uptime-kuma",
-    "sources": ["container"]
-  },
-  {
     "subject": "watchtower",
     "sources": ["container"]
   },
