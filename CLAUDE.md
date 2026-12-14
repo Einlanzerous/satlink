@@ -43,12 +43,11 @@ Numbers are cited from code, docs and `REVIEW.md`; do not renumber.
    function coalesces missing data to 0. Raw samples are append-only; a rollup is
    never overwritten by a smaller recomputation; the store clock, not a caller,
    supplies "now".
-5. **CI runs on the self-hosted `satlink-runner` (SATL-89).** Jobs run on
-   the `self-hosted` label, installed by `host/runner/install-runner.sh`. The runner shares `$HOME`
-   and the Docker daemon with the estate: the integration job's Postgres is a per-job
-   service container on a Docker-assigned loopback port (never 5432), and a job that
-   logs in to a registry isolates `DOCKER_CONFIG` to `$RUNNER_TEMP`. `pr-review.yml` is
-   still not added.
+5. **CI runs on GitHub-hosted runners; nothing runs a workflow on the estate host (SATL-188).** The
+   repo is public, and a runner there shares `$HOME` and the Docker daemon with production: no
+   workflow uses `self-hosted`, and none is added. Work that has to read the host runs from a
+   user timer installed there (`host/router-check/`, `host/docker-state/`). `pr-review.yml` is
+   not added: the shared reviewer needs a self-hosted runner.
 6. **/healthz is the PRINCIPLES §4 contract**, unauthenticated for exactly
    `GET /healthz`: `{status, version, sha}` plus a `collectors` summary, same
    shape on 200 and 503. `lib/build-identity.ts` reports `dev` for anything that

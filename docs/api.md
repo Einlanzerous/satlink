@@ -352,9 +352,21 @@ declares a service or backend other than the one the router forwards to (a route
 line included), when a config router is neither an exact target, mapped nor intentional, or when the wiki's
 hard-coded service name, image or port differs from the compose block and nginx conf it mounts (the
 compose file is the optional second argument, else the one three directories above the routers file; unreadable fails). It speaks
-for the file provider only. `router-aliases.yml` (SATL-96) runs it daily on the runner against the deploy-root
-file `/opt/construct-server/config/traefik/dynamic/routers.yml` (a red run opens or updates the issue labelled
-`router-alias-drift`); by hand, pass that path, since the default is the dev checkout. No run means unknown, not no drift.
+for the file provider only. A systemd user timer on the host runs it daily (03:17, SATL-188) against main's
+table and the deploy-root file `/opt/construct-server/config/traefik/dynamic/routers.yml`; by hand, pass that
+path, since the default is the dev checkout.
+
+**The daily run.** Install on the host, from a checkout of main: `host/router-check/install.sh`. It uses
+that user's `gh` login (to fetch main and write issues) and no other credential. A failed run leaves
+`satlink-router-check.service` failed (`systemctl --user --failed`) and opens, or comments on, the issue
+labelled `router-alias-drift`; a clean run closes it. `router-alias-notify.yml` comments on a newly opened
+one, which is what notifies the owner: GitHub says nothing to a user about an issue their own login opened.
+So one notification per episode, not one per day. The issue names the failing step only, since the repo is
+public; the routers are in `journalctl --user -u satlink-router-check`. Force a red run with
+`ROUTERS_FILE=/nonexistent bun ~/.local/share/satlink-router-check/router-check.js ~/.local/share/satlink-router-check`.
+No run means unknown, not no drift: a stopped timer, or a `gh` login that has expired, raises no issue.
+Check with `systemctl --user list-timers satlink-router-check.timer`.
+
 The unit tier pins the table's own shape (no alias or
 intentional row shadows an exact-name router, an intentional backend is not a target, no duplicates, a
 reason on every row). Residual conflict: after a router is removed or renamed the verifier demands its

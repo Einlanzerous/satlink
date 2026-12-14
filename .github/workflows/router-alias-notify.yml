@@ -1,0 +1,27 @@
+name: Router alias notify
+
+# The router-alias check runs from a timer on the estate host (host/router-check, SATL-188) and
+# opens its issue with the owner's own `gh` login, which GitHub does not notify the owner about.
+# A comment from the Actions bot does. It runs on a hosted runner and reads nothing but the event.
+# The public can open issues here but cannot label them; the author check is a second gate.
+
+on:
+  issues:
+    types: [opened, reopened]
+
+permissions:
+  issues: write
+
+jobs:
+  notify:
+    if: github.event.issue.user.login == github.repository_owner && contains(github.event.issue.labels.*.name, 'router-alias-drift')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Comment so the owner is notified
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+          OWNER: ${{ github.repository_owner }}
+        run: gh issue comment "$NUMBER" --body "@${OWNER} the router-alias check on the host failed. The cause is above."

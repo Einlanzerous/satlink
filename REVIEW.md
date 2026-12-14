@@ -47,10 +47,9 @@ one line and review the diff on its own terms.
 - **A credential shared across consumers** rather than minted per actor.
 - **A Python file**, or a dependency with a `^`/`~` range or released inside the
   last two weeks.
-- **A renamed CI job** without the matching `protect-main` ruleset edit, a CI job
-  that binds a fixed host port (the estate Postgres owns 5432) or a `DATABASE_URL_TEST`
-  that is not loopback and `_test`, or a registry login that does not isolate
-  `DOCKER_CONFIG` (the runner shares `$HOME`).
+- **A renamed CI job** without the matching `protect-main` ruleset edit, a
+  `DATABASE_URL_TEST` that is not loopback and `_test`, or a workflow that uses
+  `self-hosted` (CLAUDE.md invariant 5).
 - **A visible change described in prose with no image.** A Nit: the fix is one
   Trestle upload.
 
@@ -109,8 +108,8 @@ neighbouring repository (construct-server, Switchyard, Signet, Trestle) is
    - a plan that adds or renames a CI job names the ruleset edit (invariant 3);
    - a plan that adds a writer to the API says which per-actor token it uses
      (`docs/design.md`, per-actor tokens);
-   - a plan that adds a runner-dependent workflow says the runner exists
-     (invariant 5).
+   - a plan that adds a workflow runs it on a hosted runner, and reads the host
+     from a host timer instead (invariant 5).
 4. **Numbers copied from another service carry that service's constraints.** A
    TTL, interval, timeout or cap inherited from elsewhere says what bounds it
    here, and the arithmetic is checked against this repo's own constants (the

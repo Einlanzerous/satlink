@@ -8,7 +8,7 @@ import { INTENTIONAL_ROUTERS, ROUTER_ALIASES } from "../../src/overview/router-a
 import { guardRoutersFile } from "../../src/overview/routers-file-guard";
 
 // The router names come from the checked-in table and the forwarding lines are synthesized here:
-// this is never a copy of the estate's file. Checks the verifier as the workflow runs it (exit
+// this is never a copy of the estate's file. Checks the verifier as the host timer runs it (exit
 // code and stderr); the decision logic itself is covered by checkAliases in router-aliases.test.ts.
 const VERIFIER = join(import.meta.dir, "../../src/overview/verify-router-aliases.ts");
 

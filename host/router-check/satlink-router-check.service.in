@@ -1,0 +1,23 @@
+# Satlink router-alias check: systemd USER unit TEMPLATE (SATL-188).
+#
+# Do not install this file directly: install.sh renders it into
+# ~/.config/systemd/user/satlink-router-check.service.
+#
+# It checks main's router-aliases.json against the deploy root's routers file, read-only. A failed
+# check leaves this unit failed and opens a GitHub issue (src/host/router-check.ts).
+
+[Unit]
+Description=Satlink: check router-aliases.json against the edge routers file
+
+[Service]
+Type=oneshot
+
+# A hung fetch or install must end as a failed unit. (Type=oneshot has no start timeout by default.)
+TimeoutStartSec=15min
+
+Environment=PATH=@PATH@
+Environment=GH=@GH@
+ExecStart=@BUN@ @PROGRAM@ @DATA@
+
+Nice=10
+SyslogIdentifier=satlink-router-check

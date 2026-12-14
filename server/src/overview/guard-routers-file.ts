@@ -1,4 +1,4 @@
-// Readability guard for the scheduled router-alias job (SATL-96): `bun run guard:routers-file <path>`.
+// Readability guard for the daily router-alias check (SATL-96): `bun run guard:routers-file <path>`.
 // Reads only; exits 1 naming the cause so a host problem is not mistaken for drift.
 import { readFileSync } from "node:fs";
 

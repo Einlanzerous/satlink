@@ -85,7 +85,7 @@ SERV-343): 200 `ok` is healthy, 503 is unhealthy (`http-503`), and `version` is 
 semver, which the probe stores as sent. The probe is unchanged, so an HTML 200 or an oversize body is
 `unreachable` for the wiki as for every other target. The hard-coded port and name are checked against
 compose and the mounted nginx conf by `bun run verify:router-aliases [routers.yml] [docker-compose.yml]`
-(the daily runner job reads the deploy root; by hand before merging a construct-server PR that touches
+(the daily host timer reads the deploy root; by hand before merging a construct-server PR that touches
 the wiki block or `config/wiki/`).
 
 `PROBE_TARGETS` (JSON array of `{name, url|null}`) replaces the list. Malformed or empty is
