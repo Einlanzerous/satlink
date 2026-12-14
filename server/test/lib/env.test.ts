@@ -204,3 +204,30 @@ describe("SWITCHYARD_ALLOW_HTTP_HOST (SATL-49)", () => {
     ).toBeUndefined();
   });
 });
+
+describe("CATENARY_URL (SATL-39): the bot token travels only where the other bearers may", () => {
+  const parse = (extra: Record<string, string>) =>
+    parseEnv({ ...ACCESS_ENV, DATABASE_URL: URL, ...extra });
+
+  test("cleartext needs loopback or the one allowed host", () => {
+    const url = "http://catenary:4012";
+    expect(() => parse({ CATENARY_URL: url })).toThrow(/CATENARY_URL/);
+    expect(() => parse({ CATENARY_URL: url, CATENARY_ALLOW_HTTP_HOST: "other" })).toThrow(
+      /CATENARY_URL/,
+    );
+    expect(parse({ CATENARY_URL: url, CATENARY_ALLOW_HTTP_HOST: "catenary" }).CATENARY_URL).toBe(
+      url,
+    );
+  });
+
+  test("blank is unset", () => {
+    const env = parse({
+      CATENARY_URL: "",
+      SATLINK_CATENARY_BOT_TOKEN: " ",
+      CATENARY_ALERT_HANDLE: "",
+    });
+    expect(env.CATENARY_URL).toBeUndefined();
+    expect(env.SATLINK_CATENARY_BOT_TOKEN).toBeUndefined();
+    expect(env.CATENARY_ALERT_HANDLE).toBeUndefined();
+  });
+});

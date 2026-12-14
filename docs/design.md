@@ -277,8 +277,8 @@ directly is refused (`server/src/lib/access.ts`).
 
 **Credentials.** Eight are held or planned (database role, Postgres monitor role, Switchyard dashboard
 token, GitHub PAT, the retired bearer, and three future readers); the plan's table gives each its
-principal, scope and Signet key. Satlink writes to exactly two places: its own database and, later, one
-Catenary conversation.
+principal, scope and Signet key. Satlink writes to exactly two places: its own database and one
+Catenary conversation ("Alerts").
 
 The Switchyard dashboard token (`SWITCHYARD_TOKEN`) is read-only and shared by three collectors
 inside this one consumer: the delivery ledger, LLM usage and PR rounds (`docs/collectors/pr-rounds.md`),
@@ -293,6 +293,30 @@ by Signet or by a service the owner runs and revoked at its source, with no expi
 each is rotated when a leak is suspected or its holder changes (the database roles by `ALTER ROLE`,
 a new Signet value and a restart; the Switchyard token and the Catenary bot token by revoke and
 re-mint).
+
+## Alerts (SATL-39)
+
+Satlink posts to Catenary when a core service goes down and when it recovers. Kuma is being retired, so
+there is one bot (`satlink`), one token (`SATLINK_CATENARY_BOT_TOKEN`) and one reader: the bot's direct
+conversation with the person named by `CATENARY_ALERT_HANDLE`. Nothing pages, and Catenary has no push
+yet, so a post is seen when a client is open.
+
+- **Watched** (`alerts/judge.ts`): `catenary`, `switchyard` and `lyceum` by their `/healthz` probe;
+  `traefik` and `postgres` by their container healthcheck. A container source sees `unhealthy` only:
+  a stopped or removed container, or one looping in `starting`, posts nothing.
+- **What cannot be reported.** Satlink's own state and Catenary's messages are on the shared Postgres,
+  so a Postgres that is fully down posts nothing. A Catenary outage is reported once it is back.
+- **Thresholds.** 3 failing samples in a row are down and 2 healthy ones are recovered, so a deploy's
+  restart posts nothing. A stale sample, a hole over 2 minutes, `unprobed` or a failed source collector
+  is unknown and changes nothing: absence is never down and never recovered.
+- **Exactly once.** `alert_state` holds one row per service: its state and the post, with the
+  `client_id` Catenary dedups on, written before the send. A failed post stays owed and is sent again
+  every 30 s with the same id, across restarts. A newer transition replaces a post that never got
+  through, so an outage of Catenary ends in one `RECOVERED` message, not a backlog.
+- **Unconfigured** (no `CATENARY_URL`, token or handle) the `alerts` task reports `unavailable` and
+  records no state, so whatever is down when it is configured posts then.
+- **Not here:** an incident history and post log (SATL-40), the Routing page and the Overview's open
+  alert count (SATL-9).
 
 ## Per-actor tokens
 

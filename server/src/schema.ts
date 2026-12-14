@@ -2,6 +2,7 @@ import { PRACTICE_SCAN_STATUSES, PRACTICE_STATES } from "@satlink/shared";
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  boolean,
   check,
   doublePrecision,
   index,
@@ -11,6 +12,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  uuid,
 } from "drizzle-orm/pg-core";
 
 /**
@@ -129,6 +131,20 @@ export const collectorState = pgTable(
   },
   (t) => [primaryKey({ columns: [t.collector, t.key] })],
 );
+
+/**
+ * The alert outbox (SATL-39): the last state change of each watched service and whether its
+ * Catenary post got through. Current state, not history (the incident log is SATL-40).
+ */
+export const alertState = pgTable("alert_state", {
+  subject: text("subject").primaryKey(),
+  down: boolean("down").notNull(),
+  since: timestamp("since", { withTimezone: true, mode: "date" }).notNull(),
+  /** Catenary's dedup key for this post, kept so every retry reuses it. */
+  clientId: uuid("client_id").notNull(),
+  message: text("message").notNull(),
+  postedAt: timestamp("posted_at", { withTimezone: true, mode: "date" }),
+});
 
 /**
  * One row per stored practices scan, written in the same transaction as its cells, so a scan is
