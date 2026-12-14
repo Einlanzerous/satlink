@@ -296,7 +296,7 @@ re-mint).
 
 ## Alerts (SATL-39)
 
-Satlink posts to Catenary when a service goes down and when it recovers. Kuma is being retired, so
+Satlink posts to Catenary when a service goes down and when it recovers. Uptime Kuma is retired (SERV-473), so
 there is one bot (`satlink`), one token (`SATLINK_CATENARY_BOT_TOKEN`) and one reader: the bot's direct
 conversation with the person named by `CATENARY_ALERT_HANDLE`. Nothing pages, and Catenary has no push
 yet, so a post is seen when a client is open.
