@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.19.1](https://github.com/Einlanzerous/satlink/compare/v0.19.0...v0.19.1) (2026-12-14)
+
+
+### Maintenance
+
+* **ci:** move CI, image and release jobs to GitHub-hosted runners (SATL-187) ([#126](https://github.com/Einlanzerous/satlink/issues/126)) ([3cfa2fa](https://github.com/Einlanzerous/satlink/commit/3cfa2fa0f35933717ba51262d962a63766bf4ca5))
+* **ci:** run the router-alias check from a host timer and retire the runner (SATL-188) ([#127](https://github.com/Einlanzerous/satlink/issues/127)) ([eeef51b](https://github.com/Einlanzerous/satlink/commit/eeef51b92d7e457369946d766c4ad4baed05f9bc))
+
 ## [0.19.0](https://github.com/Einlanzerous/satlink/compare/v0.18.0...v0.19.0) (2026-12-13)
 
 
