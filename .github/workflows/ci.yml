@@ -1,13 +1,10 @@
 name: CI
 
-# Self-hosted runner `satlink-runner` (SATL-89). GitHub-hosted jobs stopped starting
-# when the account's payments failed, and every other estate repo already runs on the
-# homelab host. The runner is added by host/runner/install-runner.sh; until it is
-# online every job here queues. Do not add pr-review.yml until that is its own ticket.
-#
-# Shared host rules: the runner shares $HOME with the other runners (setup-bun installs
-# to $HOME/.bun/bin, see ~/runners/POOL-README.md), has no login shell, and Postgres on
-# 127.0.0.1:5432 is the estate's own, so no job may bind or touch that port.
+# GitHub-hosted runners (SATL-187): the repo is to be public, so CI, which runs a pull
+# request's code, must not reach the self-hosted runner that shares $HOME and the Docker
+# daemon with production. The image label names a release rather than `ubuntu-latest` so
+# the OS changes only in a reviewed commit. Do not add pr-review.yml until that is its own
+# ticket.
 #
 # The job names (`check`, `unit`, `integration`, `client-build`) are the required
 # status checks in the `protect-main` ruleset. Renaming one without editing the
@@ -30,15 +27,13 @@ concurrency:
 
 jobs:
   check:
-    runs-on: self-hosted
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
-      - name: Verify bun is on PATH (the runner has no login shell)
-        run: command -v bun && bun --version
       - run: bun install --frozen-lockfile
       - run: bun run format:check
       - run: bun run lint
@@ -49,21 +44,19 @@ jobs:
       - run: git diff --exit-code && test -z "$(git status --porcelain)"
 
   unit:
-    runs-on: self-hosted
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
-      - name: Verify bun is on PATH (the runner has no login shell)
-        run: command -v bun && bun --version
       - run: bun install --frozen-lockfile
       # No database and no DATABASE_URL_TEST: the directory is the tier.
       - run: bun run test:unit
 
   integration:
-    runs-on: self-hosted
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
       postgres:
@@ -72,15 +65,12 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_HOST_AUTH_METHOD: trust
           POSTGRES_DB: satlink_test
-        # Loopback and a Docker-assigned host port, never a fixed one: the estate's Postgres
-        # already holds 127.0.0.1:5432, and a second runner or a concurrent run would collide
-        # on any fixed number. `trust` is only acceptable because the port is unreachable
-        # off-box and lives for one job. The runner names the container per job.
+        # Loopback and a Docker-assigned host port: nothing off the runner can reach it, which is
+        # what makes `trust` acceptable, and no fixed number can collide with anything.
         ports:
           - "127.0.0.1::5432"
-        # Throwaway: the data directory lives in RAM and dies with the job. The tmpfs is also
-        # what stops the image's anonymous VOLUME leaking one cluster per run on a host that
-        # outlives the job (SWY-371 in switchyard); the cap bounds it.
+        # Throwaway: the data directory lives in RAM, for speed and because nothing in it
+        # outlives the job; the cap bounds it.
         options: >-
           --mount type=tmpfs,destination=/var/lib/postgresql/data,tmpfs-size=512m
           --health-cmd "pg_isready -U postgres"
@@ -92,8 +82,6 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
-      - name: Verify bun is on PATH (the runner has no login shell)
-        run: command -v bun && bun --version
       - run: bun install --frozen-lockfile
       # Step-level because `job.services` is not available in a job-level env. The name ends in
       # _test and the host is loopback, which server/test/db-guard.ts demands (invariant 1).
@@ -102,25 +90,23 @@ jobs:
           PGPORT: ${{ job.services.postgres.ports['5432'] }}
         run: |
           test -n "$PGPORT" || { echo "service port not assigned"; exit 1; }
-          test "$PGPORT" != 5432 || { echo "refusing the estate Postgres port"; exit 1; }
           echo "[ci] integration Postgres on host port ${PGPORT}"
           echo "DATABASE_URL_TEST=postgres://postgres@127.0.0.1:${PGPORT}/satlink_test" >> "$GITHUB_ENV"
       - run: bun run test:integration
 
   client-build:
-    runs-on: self-hosted
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
-      - name: Verify bun is on PATH (the runner has no login shell)
-        run: command -v bun && bun --version
       - run: bun install --frozen-lockfile
       - run: bun run build
       # Firefox is the primary browser: smoke the built bundle in it (client/e2e, synthetic mock only).
-      - run: bunx playwright install firefox
+      # --with-deps: a fresh runner image does not promise the system libraries Firefox needs.
+      - run: bunx playwright install --with-deps firefox
         working-directory: client
       - run: bun run test:e2e
         working-directory: client
