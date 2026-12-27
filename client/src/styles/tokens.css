@@ -29,7 +29,7 @@
   --accent-solid-text: #ffffff;
   --focus-ring: #1f4bff;
 
-  --brand-mark-bg: #0a0d14;
+  --brand-mark-bg: #1f4bff;
   --brand-mark-fg: #ffffff;
   --brand-mark-dot: #ff3b2f;
 
@@ -83,8 +83,8 @@
     --accent-solid-text: #0b0e14;
     --focus-ring: #9db1ff;
 
-    --brand-mark-bg: #e9ecf3;
-    --brand-mark-fg: #0b0e14;
+    --brand-mark-bg: #1f4bff;
+    --brand-mark-fg: #ffffff;
 
     --chip-ok-bg: #0f3a2b;
     --chip-ok-fg: #6ee7b7;
@@ -130,8 +130,8 @@
   --accent-solid-text: #0b0e14;
   --focus-ring: #9db1ff;
 
-  --brand-mark-bg: #e9ecf3;
-  --brand-mark-fg: #0b0e14;
+  --brand-mark-bg: #1f4bff;
+  --brand-mark-fg: #ffffff;
 
   --chip-ok-bg: #0f3a2b;
   --chip-ok-fg: #6ee7b7;
