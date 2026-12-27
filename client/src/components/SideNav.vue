@@ -16,17 +16,18 @@ const route = useRoute();
   <nav id="primary-nav" class="sidenav" :class="{ collapsed }" aria-label="Primary">
     <div class="brand">
       <div class="mark">
-        <svg
-          aria-hidden="true"
-          width="16"
-          height="16"
-          viewBox="0 0 16 16"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.6"
-        >
-          <ellipse cx="8" cy="8" rx="6.6" ry="2.7" transform="rotate(-35 8 8)" />
-          <circle cx="8" cy="8" r="1.9" fill="var(--brand-mark-dot)" stroke="none" />
+        <svg aria-hidden="true" width="28" height="28" viewBox="0 0 64 64" fill="currentColor">
+          <path
+            d="M13.44 32.66 L19.38 27.68 L28.89 39.01 L22.95 43.99ZM5.78 39.09 L11.72 34.1 L21.23 45.43 L15.29 50.42ZM32.11 16.99 L38.05 12.01 L47.56 23.34 L41.62 28.32ZM39.77 10.57 L45.71 5.58 L55.22 16.91 L49.28 21.9ZM22.84 32.43 L36.19 21.23 L38.16 23.57 L24.81 34.77Z"
+          />
+          <path d="M20.11 24.74 L29.09 17.2 L40.89 31.26 L31.91 38.8Z" />
+          <path
+            d="M44.96 37.27A7.65 7.65 0 0 1 37.12 43.85L37.22 40.79A4.59 4.59 0 0 0 41.93 36.84Z"
+          />
+          <path
+            d="M51.02 38.12A13.77 13.77 0 0 1 36.9 49.97L37.01 46.91A10.71 10.71 0 0 0 47.99 37.69Z"
+          />
+          <circle cx="30.5" cy="28" r="3.57" fill="var(--brand-mark-dot)" />
         </svg>
       </div>
       <div class="lbl brand-name">{{ title }}</div>

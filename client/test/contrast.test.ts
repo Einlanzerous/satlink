@@ -38,6 +38,8 @@ const PAIRS: Array<[string, string]> = [
   ["chip-bad-fg", "chip-bad-bg"],
   ["chip-neutral-fg", "chip-neutral-bg"],
   ["accent", "accent-soft"],
+  // The sidebar mark is white artwork on the Satlink-blue tile in both themes (SATL-194).
+  ["brand-mark-fg", "brand-mark-bg"],
 ];
 
 describe("token contrast", () => {
