@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.0](https://github.com/Einlanzerous/satlink/compare/v0.20.1...v0.21.0) (2026-12-27)
+
+
+### Features
+
+* **client:** new satellite mark for the favicon, touch icon and sidebar (SATL-194) ([#135](https://github.com/Einlanzerous/satlink/issues/135)) ([3a76931](https://github.com/Einlanzerous/satlink/commit/3a7693135ef30bddaded8dca35ff46ccad5b8e1b))
+
 ## [0.20.1](https://github.com/Einlanzerous/satlink/compare/v0.20.0...v0.20.1) (2026-12-14)
 
 
