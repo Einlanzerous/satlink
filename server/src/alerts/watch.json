@@ -5,7 +5,7 @@
   },
   {
     "subject": "amber",
-    "sources": ["probe", "container"]
+    "sources": ["probe", "reach", "container"]
   },
   {
     "subject": "aperture-backend",

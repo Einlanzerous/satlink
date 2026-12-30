@@ -308,7 +308,7 @@ yet, so a post is seen when a client is open.
   `watch.json` and `repos.json` match construct-server's `main` compose, and opens one issue naming what is missing. A service is down when
   any of these readings is, and recovered only when all that apply are healthy. A container reading
   sees `unhealthy` only: a stopped or removed container, or one looping in `starting`, posts nothing.
-- **Reachability checks** (the `reach` collector): `ollama` (200 and `Ollama is running`),
+- **Reachability checks** (the `reach` collector): `amber`'s `/readyz` (SATL-192: 200 is good, any other answer is bad; its `/healthz` answers 200 whatever capture is doing; the one 503 that writes no sample is the cold-archive `no successful ingest has ever been recorded`, a first pass of about 5 minutes that compose gives a 15 minute start period, so a first deploy is neither up nor down, and a restart on a warm index is ready at once; a cold archive that never finishes is left to the container healthcheck), `ollama` (200 and `Ollama is running`),
   `open-webui` (2xx) and `copyparty` (anything below 500), by container name, so each must share a
   Docker network with `satlink`. A timeout or refused connection is a failed check. They feed the
   alerts only, not the boards.

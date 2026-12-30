@@ -1,6 +1,8 @@
-// Reachability of the third-party services Satlink took over from Uptime Kuma (SATL-183). They do
-// not speak the /healthz contract, so each has its own idea of an answer. Docker names, not the
-// published ports: all three must share a network with satlink (docs/design.md "Alerts").
+// Reachability checks that the /healthz probe cannot make (SATL-183): the third-party services
+// Satlink took over from Uptime Kuma, which do not speak the /healthz contract, and amber's
+// /readyz (SATL-192), whose /healthz answers 200 whatever capture is doing. Each has its own idea
+// of an answer. Docker names, not the published ports: all must share a network with satlink
+// (docs/design.md "Alerts").
 
 import { CHECK_METRIC, CHECK_STATE_CODES } from "@satlink/shared";
 
@@ -15,13 +17,48 @@ const MAX_BODY_BYTES = 1024 * 1024;
 export interface ReachCheck {
   name: string;
   url: string;
-  /** Why this answer is a failure, or null when it is good. */
-  fault(status: number, body: string): string | null;
+  /**
+   * Why this answer is a failure, or null when it is good. `NOT_READY_YET` says the service
+   * is starting and cannot answer yet: no sample is written, since a startup is neither up nor
+   * down and the alerts read a hole as unknown.
+   */
+  fault(status: number, body: string): string | typeof NOT_READY_YET | null;
+}
+
+export const NOT_READY_YET = Symbol("not-ready-yet");
+
+// Amber's /readyz is 503 on a cold archive until its first pass finishes (about 5 minutes, which
+// is why its compose healthcheck has a 15 minute start period). A restart on a warm index is not
+// affected: the ingest history is in Postgres. This is the one reason amber gives for exactly
+// that case, matched whole; any other reason, or a body that is not what amber sends, is a fault.
+const AMBER_FIRST_PASS_PENDING = "no successful ingest has ever been recorded";
+
+function amberFault(status: number, body: string): string | typeof NOT_READY_YET | null {
+  if (status === 200) return null;
+  if (status !== 503) return `http-${status}`;
+  try {
+    const reasons = (JSON.parse(body) as { reasons?: unknown }).reasons;
+    if (
+      Array.isArray(reasons) &&
+      reasons.length > 0 &&
+      reasons.every((r) => r === AMBER_FIRST_PASS_PENDING)
+    ) {
+      return NOT_READY_YET;
+    }
+  } catch {
+    // Not JSON: a proxy's page or a half-written body is a fault, not a startup.
+  }
+  return "http-503";
 }
 
 const httpFault = (ok: boolean, status: number): string | null => (ok ? null : `http-${status}`);
 
 export const REACH_CHECKS: readonly ReachCheck[] = [
+  {
+    name: "amber",
+    url: "http://amber:4008/readyz",
+    fault: amberFault,
+  },
   {
     name: "ollama",
     url: "http://ollama:11434/",
@@ -67,10 +104,11 @@ export function createReachCollector(
     timeoutMs: 10_000,
     async collect(ctx: CollectContext): Promise<CollectResult> {
       const ts = clock.now();
-      const samples = await Promise.all(
+      const results = await Promise.all(
         checks.map(async (check) => {
           const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(timeoutMs)]);
           const cause = await faultOf(check, signal, fetchImpl);
+          if (cause === NOT_READY_YET) return null;
           return {
             subject: check.name,
             metric: CHECK_METRIC.state,
@@ -80,7 +118,7 @@ export function createReachCollector(
           };
         }),
       );
-      return { samples };
+      return { samples: results.filter((r) => r !== null) };
     },
   };
 }
