@@ -54,6 +54,8 @@ and the label wins over any other port. Without it the port is the one the servi
 healthcheck dials for exactly `/healthz` (a URL or the bash `/dev/tcp` form). A first-party service with an HTTP port but neither is checked live at derivation: one bounded, read-only `GET /healthz` on its host-published loopback port, judged by the probe's own contract check; it is probed when it answers the contract. A service sharing no compose network with the `satlink` block is `url: null` with basis `shares no Docker network with satlink`, whatever its healthcheck says (SATL-115): a URL Satlink cannot dial would read `unreachable` forever. With no `satlink` block on a network, derivation fails. Everything else is `url: null` (registered, `unprobed`). Each target records `basis`, why it is probed or not (no HTTP port in compose, no published port to verify, did not answer the contract, unreachable at derivation). Unreachable at derivation means unprobed, so re-derive when a service gains the contract or was down. `hostPort` is the
 host-published port for that container port (null if none) and is read only by `evidence.ts`.
 Review the diff when regenerating: a service that adds a `/healthz` healthcheck moves to probed.
+A first-party service is a target only once its repo is in `repos.json`: a new one needs `practices/derive-repos.ts` first,
+then this, then `alerts/derive-watch.ts`. The daily `compose-drift.yml` run reports a service that skipped a step.
 
 **`construct.unprobed` (SATL-135).** A service's owner states why it is not probed with this compose
 label, the same one construct-server's healthcheck-coverage script reads. A labelled target is
