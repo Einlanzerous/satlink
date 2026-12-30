@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { SERVICE_NAME } from "@satlink/shared";
 import { dbAlertStore } from "./alerts/store.js";
-import { createAlertTask } from "./alerts/task.js";
+import { createEvaluateTask, createPostTask } from "./alerts/task.js";
 import { createApp } from "./app.js";
 import { collectorTask } from "./collector/run.js";
 import { dbMaintenanceStore, maintenanceTasks, TouchedHours } from "./collector/maintenance.js";
@@ -51,6 +51,7 @@ async function main(): Promise<void> {
   const identity = resolveBuildIdentity(env);
   const { db } = database;
 
+  const alertStore = dbAlertStore(db);
   const collectors = buildCollectors({ env, db });
   const touched = new TouchedHours();
   const tasks = [
@@ -66,7 +67,8 @@ async function main(): Promise<void> {
       collectorLagMs: Math.max(0, ...collectors.map((c) => c.intervalMs + c.timeoutMs)),
     }),
     ...practicesTasks({ env, db }),
-    createAlertTask({ env, store: dbAlertStore(db) }),
+    createEvaluateTask({ store: alertStore }),
+    createPostTask({ env, store: alertStore }),
   ];
   const scheduler = createScheduler({
     tasks,

@@ -56,7 +56,7 @@ export interface JudgedSample {
 }
 
 export type Verdict =
-  | { kind: "down"; since: Date; detail: string }
+  | { kind: "down"; since: Date; detail: string; source: Reading }
   | { kind: "up"; since: Date }
   /** Too little, too old or in between: it changes nothing, in either direction. */
   | { kind: "unknown" };
@@ -118,7 +118,7 @@ function judgeSource(source: Reading, samples: readonly JudgedSample[], now: Dat
     oldest = s;
   }
   return kind === "down"
-    ? { kind, since: oldest.ts, detail: detailOf(source, newest) }
+    ? { kind, since: oldest.ts, detail: detailOf(source, newest), source }
     : { kind, since: oldest.ts };
 }
 

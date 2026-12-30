@@ -172,7 +172,7 @@ const Env = z
     LYCEUM_ALLOW_HTTP_HOST: blankAsUnset(singleHost()),
     SATLINK_LYCEUM_TOKEN: blankAsUnset(z.string()),
     // The alert posts (SATL-39). All optional, no default: with any of URL, token or handle unset
-    // the alerts task reports `unavailable` and tracks nothing. The token is the Catenary bot's
+    // the post task reports `unavailable` and incidents are still recorded. The token is the Catenary bot's
     // bearer, so the cleartext rule is the same as above. The handle names the one person the bot
     // posts to, in their direct conversation.
     CATENARY_URL: blankAsUnset(httpBaseUrl()),

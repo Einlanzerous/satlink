@@ -9,8 +9,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { createCatenaryClient, type CatenaryClient } from "../../src/alerts/catenary";
 import { judge, type JudgedSample, type Source, type Watched } from "../../src/alerts/judge";
-import type { AlertState, AlertStore } from "../../src/alerts/store";
-import { createAlertTask } from "../../src/alerts/task";
+import { clientIdFor, type AlertStore, type Incident } from "../../src/alerts/store";
+import { createEvaluateTask, createPostTask } from "../../src/alerts/task";
 import { clock } from "../../src/store/types";
 
 const WEB: Watched = { subject: "lyceum", sources: ["probe"] };
@@ -96,22 +96,100 @@ describe("judge over several sources", () => {
   });
 });
 
-/** An in-memory store, a sample series that grows a minute at a time, and a Catenary that records. */
-function harness(env: Record<string, string> = FULL_ENV) {
-  const rows = new Map<string, AlertState>();
+interface MemEvent {
+  incidentId: string;
+  ts: Date;
+  kind: "detected" | "resolved" | "post_ok" | "post_failed";
+  clientId: string;
+  detail: string;
+}
+
+/** An in-memory incident log with the same contract as the database store. */
+function memoryStore() {
+  const incidents: Incident[] = [];
+  const events: MemEvent[] = [];
   const history: JudgedSample[] = [];
+  let ids = 0;
+  const store: AlertStore = {
+    newestSamples: async (_s, _m, limit) => history.slice(0, limit),
+    openIncidents: async () => incidents.filter((i) => i.resolvedAt === null),
+    open: async ({ subject, signal, since, message }) => {
+      if (incidents.some((i) => i.subject === subject && i.resolvedAt === null)) return false;
+      const id = `incident-${(ids += 1)}`;
+      incidents.push({
+        id,
+        subject,
+        signal,
+        state: "detected",
+        openedAt: since,
+        resolvedAt: null,
+      });
+      events.push({
+        incidentId: id,
+        ts: clock.now(),
+        kind: "detected",
+        clientId: clientIdFor(id, "detected"),
+        detail: message,
+      });
+      return true;
+    },
+    resolve: async (id, message) => {
+      const i = incidents.find((x) => x.id === id && x.resolvedAt === null);
+      if (!i) return false;
+      Object.assign(i, { state: "resolved", resolvedAt: clock.now() });
+      events.push({
+        incidentId: id,
+        ts: clock.now(),
+        kind: "resolved",
+        clientId: clientIdFor(id, "resolved"),
+        detail: message,
+      });
+      return true;
+    },
+    owedPosts: async () =>
+      events
+        .filter(
+          (e) =>
+            (e.kind === "detected" || e.kind === "resolved") &&
+            !events.some((p) => p.kind === "post_ok" && p.clientId === e.clientId),
+        )
+        .map((e) => ({
+          incidentId: e.incidentId,
+          kind: e.kind as "detected" | "resolved",
+          ts: e.ts,
+          clientId: e.clientId,
+          text: e.detail,
+        })),
+    recordPostOk: async (p) => {
+      events.push({
+        incidentId: p.incidentId,
+        ts: clock.now(),
+        kind: "post_ok",
+        clientId: p.clientId,
+        detail: "posted",
+      });
+    },
+    recordPostFailed: async (p, reason) => {
+      events.push({
+        incidentId: p.incidentId,
+        ts: clock.now(),
+        kind: "post_failed",
+        clientId: p.clientId,
+        detail: reason,
+      });
+    },
+    recentIncidents: async () => incidents,
+    lastPostOk: async () => events.filter((e) => e.kind === "post_ok").at(-1)?.ts ?? null,
+  };
+  return { store, incidents, events, history };
+}
+
+/** A sample series that grows a minute at a time, evaluated and posted after each sample. */
+function harness(env: Record<string, string> = FULL_ENV) {
+  const mem = memoryStore();
   const delivered = new Map<string, string>();
   const attempts: string[] = [];
   let online = true;
-  let ids = 0;
-  const store: AlertStore = {
-    states: async () => [...rows.values()],
-    newestSamples: async (_s, _m, limit) => history.slice(0, limit),
-    save: async (s) => void rows.set(s.subject, { ...s, postedAt: null }),
-    markPosted: async (subject) => {
-      rows.set(subject, { ...rows.get(subject)!, postedAt: clock.now() });
-    },
-  };
   const client: CatenaryClient = {
     openDirect: async () =>
       online ? { ok: true, value: "conv" } : { ok: false, reason: "catenary down" },
@@ -121,24 +199,28 @@ function harness(env: Record<string, string> = FULL_ENV) {
       return { ok: true, value: null };
     },
   };
-  const task = createAlertTask({
-    env,
-    store,
-    client,
-    watched: [WEB],
-    newId: () => `id-${(ids += 1)}`,
-  });
+  const evaluate = createEvaluateTask({ store: mem.store, watched: [WEB] });
+  const post = createPostTask({ env, store: mem.store, client });
   let minute = 0;
+  const signal = () => new AbortController().signal;
   return {
-    rows,
+    ...mem,
     delivered,
     attempts,
+    evaluate: () => evaluate.run(signal()),
+    post: () => post.run(signal()),
     setOnline: (v: boolean) => (online = v),
-    async check(value: number) {
-      history.unshift({ ts: at(minute), value, labels: { cause: "http-503" } });
+    /** One minute passes with this reading, then the evaluator runs (and only it). */
+    async sample(value: number) {
+      mem.history.unshift({ ts: at(minute), value, labels: { cause: "http-503" } });
       clock.now = () => at(minute);
       minute += 1;
-      return task.run(new AbortController().signal);
+      return evaluate.run(signal());
+    },
+    /** One reading, the evaluator, then the poster. */
+    async check(value: number) {
+      await this.sample(value);
+      return post.run(signal());
     },
   };
 }
@@ -149,8 +231,69 @@ const FULL_ENV = {
   CATENARY_ALERT_HANDLE: "someone",
 };
 
-describe("the alert task", () => {
-  test("one failure posts once however long it lasts, and recovery posts once", async () => {
+describe("the evaluator", () => {
+  test("3 consecutive bad samples open exactly one incident, 2 bad samples open nothing", async () => {
+    const h = harness();
+    await h.sample(GONE);
+    await h.sample(GONE);
+    expect(h.incidents).toHaveLength(0);
+    await h.sample(GONE);
+    expect(h.incidents).toHaveLength(1);
+    expect(h.events.map((e) => e.kind)).toEqual(["detected"]);
+    for (let i = 0; i < 5; i += 1) await h.sample(GONE);
+    expect(h.incidents).toHaveLength(1);
+    expect(h.events).toHaveLength(1);
+  });
+
+  test("2 consecutive good samples resolve it, 1 does not", async () => {
+    const h = harness();
+    for (const v of [GONE, GONE, GONE, UP]) await h.sample(v);
+    expect(h.incidents[0]).toMatchObject({ state: "detected", resolvedAt: null });
+    await h.sample(UP);
+    expect(h.incidents[0]).toMatchObject({ state: "resolved" });
+    expect(h.incidents[0]!.resolvedAt).not.toBeNull();
+    expect(h.events.map((e) => e.kind)).toEqual(["detected", "resolved"]);
+  });
+
+  test("missing and stale samples, and an unprobed source, neither open nor resolve", async () => {
+    const h = harness();
+    await h.evaluate();
+    expect(h.incidents).toHaveLength(0);
+    for (const v of [GONE, GONE, GONE]) await h.sample(v);
+    // The samples stop arriving: ten minutes later they are stale, and the incident stays open.
+    clock.now = () => at(12);
+    await h.evaluate();
+    expect(h.incidents[0]!.resolvedAt).toBeNull();
+    // `unprobed` is not a recovery either.
+    for (const v of [NONE, NONE, NONE]) await h.sample(v);
+    expect(h.incidents[0]!.resolvedAt).toBeNull();
+    expect(h.events).toHaveLength(1);
+  });
+
+  test("one sample read twice counts once", async () => {
+    const h = harness();
+    await h.sample(GONE);
+    await h.sample(GONE);
+    // The evaluator runs again over the same two samples: still not three.
+    await h.evaluate();
+    await h.evaluate();
+    expect(h.incidents).toHaveLength(0);
+  });
+
+  test("it records incidents with Catenary unconfigured, and the poster says why it posts nothing", async () => {
+    const h = harness({});
+    for (const v of [GONE, GONE]) await h.check(v);
+    expect(await h.check(GONE)).toEqual({
+      status: "unavailable",
+      reason: "CATENARY_URL is not set",
+    });
+    expect(h.incidents).toHaveLength(1);
+    expect(h.attempts).toEqual([]);
+  });
+});
+
+describe("the post task", () => {
+  test("one down and one recovery make two requests with stable, distinct client_ids", async () => {
     const h = harness();
     for (const v of [UP, UP, SICK, SICK, SICK, SICK, SICK, SICK]) await h.check(v);
     expect([...h.delivered.values()]).toEqual([
@@ -161,29 +304,37 @@ describe("the alert task", () => {
       "RECOVERED: lyceum is healthy again. Down about 6 min, from 2026-12-13 19:02 UTC to 2026-12-13 19:08 UTC.",
     );
     expect(h.attempts).toHaveLength(2);
+    expect(new Set(h.attempts).size).toBe(2);
+    const id = h.incidents[0]!.id;
+    expect(h.attempts).toEqual([clientIdFor(id, "detected"), clientIdFor(id, "resolved")]);
+    expect(clientIdFor(id, "detected")).toBe(clientIdFor(id, "detected"));
+    expect(clientIdFor(id, "detected")).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
   });
 
   test("a blip shorter than the threshold posts nothing", async () => {
     const h = harness();
     for (const v of [UP, GONE, GONE, UP, UP, GONE, UP]) await h.check(v);
     expect(h.attempts).toEqual([]);
-    expect(h.rows.size).toBe(0);
+    expect(h.incidents).toHaveLength(0);
   });
 
-  test("a post that cannot get through is retried with the same client_id", async () => {
+  test("a post that cannot get through is recorded as failed and retried with the same client_id", async () => {
     const h = harness();
     h.setOnline(false);
     for (const v of [GONE, GONE]) await h.check(v);
     await expect(h.check(GONE)).rejects.toThrow("catenary down");
     await expect(h.check(GONE)).rejects.toThrow("catenary down");
+    expect(h.events.filter((e) => e.kind === "post_failed")).toHaveLength(2);
     h.setOnline(true);
     expect(await h.check(GONE)).toMatchObject({ status: "ok", note: "1 posted" });
-    expect(h.attempts).toEqual(["id-1"]);
+    expect(h.attempts).toEqual([clientIdFor(h.incidents[0]!.id, "detected")]);
     await h.check(GONE);
-    expect(h.attempts).toEqual(["id-1"]);
+    expect(h.attempts).toHaveLength(1);
   });
 
-  test("a recovery replaces a down post that never got through", async () => {
+  test("a recovery does not replace a down post that never got through: both are sent in order", async () => {
     const h = harness();
     h.setOnline(false);
     for (const v of [GONE, GONE]) await h.check(v);
@@ -192,11 +343,10 @@ describe("the alert task", () => {
     await h.check(UP).catch(() => {});
     h.setOnline(true);
     await h.check(UP);
-    expect([...h.delivered.keys()]).toEqual(["id-2"]);
-    expect(h.delivered.get("id-2")).toStartWith("RECOVERED: lyceum");
+    expect([...h.delivered.values()].map((t) => t.split(":")[0])).toEqual(["DOWN", "RECOVERED"]);
   });
 
-  test("unconfigured is unavailable, with nothing tracked", async () => {
+  test("unconfigured is unavailable with the reason, and the incident is still recorded", async () => {
     for (const missing of Object.keys(FULL_ENV)) {
       const h = harness(
         Object.fromEntries(Object.entries(FULL_ENV).filter(([k]) => k !== missing)),
@@ -206,7 +356,8 @@ describe("the alert task", () => {
         status: "unavailable",
         reason: `${missing} is not set`,
       });
-      expect(h.rows.size).toBe(0);
+      expect(h.incidents).toHaveLength(1);
+      expect(h.events.map((e) => e.kind)).toEqual(["detected"]);
     }
   });
 });
@@ -362,22 +513,22 @@ describe("a container's running state (SATL-181)", () => {
   });
 });
 
-describe("the alert task reads a container's health and its running state", () => {
+describe("the evaluator reads a container's health and its running state", () => {
   test("a traefik-like container with no probe: removal posts DOWN once, return posts RECOVERED once", async () => {
     const C = CONTAINER_STATE_CODES;
     const H = DOCKER_HEALTH_CODES;
     const history = new Map<string, JudgedSample[]>();
-    const rows = new Map<string, AlertState>();
+    const mem = memoryStore();
     const sent: string[] = [];
     const store: AlertStore = {
-      states: async () => [...rows.values()],
+      ...mem.store,
       newestSamples: async (_s, metric, limit) => (history.get(metric) ?? []).slice(0, limit),
-      save: async (s) => void rows.set(s.subject, { ...s, postedAt: null }),
-      markPosted: async (subject) => {
-        rows.set(subject, { ...rows.get(subject)!, postedAt: clock.now() });
-      },
     };
-    const task = createAlertTask({
+    const evaluate = createEvaluateTask({
+      store,
+      watched: [{ subject: "traefik", sources: ["container"] }],
+    });
+    const post = createPostTask({
       env: {
         CATENARY_URL: "http://catenary:4012",
         SATLINK_CATENARY_BOT_TOKEN: "t",
@@ -391,7 +542,6 @@ describe("the alert task reads a container's health and its running state", () =
           return { ok: true, value: null };
         },
       },
-      watched: [{ subject: "traefik", sources: ["container"] }],
     });
     const push = (metric: string, minute: number, value: number | null, labels = {}) => {
       // null: the series has no sample this minute (a removed container's health stops)
@@ -406,7 +556,8 @@ describe("the alert task reads a container's health and its running state", () =
       push(DOCKER_METRIC.health, minute, health);
       clock.now = () => at(minute);
       minute += 1;
-      await task.run(new AbortController().signal);
+      await evaluate.run(new AbortController().signal);
+      await post.run(new AbortController().signal);
     };
     // healthy, then a deploy-style gap of two samples (nothing), then really gone for four
     for (const [s, h] of [
@@ -427,6 +578,7 @@ describe("the alert task reads a container's health and its running state", () =
       await tick(s, h);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toContain("DOWN: traefik is failing: its container is gone");
+    expect(mem.incidents).toMatchObject([{ subject: "traefik", signal: "state" }]);
     for (const [s, h] of [
       [C.running, H.starting],
       [C.running, H.healthy],
