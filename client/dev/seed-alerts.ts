@@ -113,7 +113,7 @@ export function syntheticAlerts(scenario: AlertsScenario, now: Date = new Date()
     rules: [
       {
         severity: "err",
-        when: "One of the 24 watched services fails 3 checks in a row (its health probe, its reachability check or its container healthcheck).",
+        when: "One of the 24 watched services fails 3 checks in a row (its health probe, its reachability check, its container healthcheck or its container's run state).",
         goesTo: "Catenary, as a direct message from the satlink bot",
         how: "Posted once when it opens and once after 2 good checks in a row. A failed post is retried with the same message id for 24 hours. Nothing pages.",
       },

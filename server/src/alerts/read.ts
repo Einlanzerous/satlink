@@ -80,7 +80,7 @@ export function rulesInForce(): AlertRule[] {
       severity: "err",
       when:
         `One of the ${WATCHED.length} watched services fails ${DOWN_AFTER} checks in a row ` +
-        "(its health probe, its reachability check or its container healthcheck).",
+        "(its health probe, its reachability check, its container healthcheck or its container's run state).",
       goesTo: "Catenary, as a direct message from the satlink bot",
       how:
         `Posted once when it opens and once after ${UP_AFTER} good checks in a row. A failed post is ` +
