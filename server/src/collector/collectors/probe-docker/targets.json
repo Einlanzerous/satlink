@@ -158,6 +158,18 @@
   {
     "name": "sextant",
     "url": "http://sextant:4015/healthz",
+    "hostPort": 4015,
+    "basis": "port from construct.healthz-port label, not verified at derivation"
+  },
+  {
+    "name": "alembic",
+    "url": "http://alembic:4031/healthz",
+    "hostPort": 4031,
+    "basis": "compose healthcheck on /healthz"
+  },
+  {
+    "name": "paquebot",
+    "url": "http://paquebot:4033/healthz",
     "hostPort": null,
     "basis": "port from construct.healthz-port label, not verified at derivation"
   },

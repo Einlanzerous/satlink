@@ -14,8 +14,18 @@
     "cta-watch-serv-*",
     "arcus-aokana-unpack"
   ],
-  "count": 24,
+  "count": 26,
   "repos": [
+    {
+      "name": "alembic",
+      "kind": "service",
+      "derivation": ["compose service alembic runs ghcr.io/einlanzerous/alembic"],
+      "checkout": "~/projects/alembic",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
     {
       "name": "amber",
       "kind": "service",
@@ -90,8 +100,7 @@
       "kind": "service",
       "derivation": [
         "compose service asr runs ghcr.io/einlanzerous/estate-asr",
-        "compose service chronicle runs ghcr.io/einlanzerous/chronicle",
-        "compose service eidolon-whisper runs ghcr.io/einlanzerous/estate-asr"
+        "compose service chronicle runs ghcr.io/einlanzerous/chronicle"
       ],
       "checkout": "~/projects/chronicle",
       "github": {
@@ -167,6 +176,16 @@
       "kind": "service",
       "derivation": ["compose service lyceum runs ghcr.io/einlanzerous/lyceum"],
       "checkout": "~/projects/lyceum",
+      "github": {
+        "exists": true,
+        "archived": false
+      }
+    },
+    {
+      "name": "paquebot",
+      "kind": "service",
+      "derivation": ["compose service paquebot runs ghcr.io/einlanzerous/paquebot"],
+      "checkout": "~/projects/paquebot",
       "github": {
         "exists": true,
         "archived": false

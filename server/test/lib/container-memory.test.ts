@@ -108,7 +108,7 @@ describe("memoryReading", () => {
 });
 
 describe("the exporter projection carries memory", () => {
-  test("with a stats map the file has a memory section; the six fields are unchanged", () => {
+  test("with a stats map the file has a memory section; the container fields are unchanged", () => {
     const out = projectInspect([running(8 * GIB)], NOW, new Map([[ID, cgroup2]]));
     expect(Object.keys(out.containers[0]!).sort()).toEqual([
       "health",
@@ -117,6 +117,7 @@ describe("the exporter projection carries memory", () => {
       "name",
       "restartCount",
       "startedAtS",
+      "status",
     ]);
     expect(out.memory).toEqual({
       containers: [
@@ -224,13 +225,13 @@ describe("reading the file", () => {
     expect("samples" in docker).toBe(true);
   });
 
-  test("a new file read by the Docker collector yields the same three samples as before", async () => {
+  test("a new file read by the Docker collector yields the same samples as one without memory", async () => {
     const docker = await createDockerCollector(
       { DOCKER_STATE_FILE: "/s" },
-      { readFile: async () => file(), now: () => NOW },
+      { readFile: async () => file(), now: () => NOW, watched: [] },
     ).collect(ctx());
     if (!("samples" in docker)) throw new Error("expected samples");
-    expect(docker.samples).toHaveLength(3);
+    expect(docker.samples).toHaveLength(4); // the three, and the running state (SATL-181)
   });
 
   test("a malformed memory section reads as absent; bad entries are dropped", async () => {

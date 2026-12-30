@@ -1,6 +1,13 @@
 import { readFile, stat } from "node:fs/promises";
 
-import { DOCKER_HEALTH_CODES, DOCKER_METRIC } from "@satlink/shared";
+import {
+  CONTAINER_STATE_CODES,
+  CONTAINER_STATE_METRIC,
+  DOCKER_HEALTH_CODES,
+  DOCKER_METRIC,
+} from "@satlink/shared";
+
+import { WATCHED } from "../../../alerts/judge.js";
 
 import { clock } from "../../../store/types.js";
 import type { SampleInput } from "../../../store/samples.js";
@@ -100,7 +107,45 @@ export function containerSamples(c: ContainerState, ts: Date): SampleInput[] {
       labels: { ...labels, health: c.health },
     });
   }
+  if (c.status !== null) {
+    out.push({
+      subject: c.name,
+      metric: CONTAINER_STATE_METRIC,
+      ts,
+      value: CONTAINER_STATE_CODES[c.status],
+      labels: { ...labels, state: c.status },
+    });
+  }
   return out;
+}
+
+/** The containers whose absence the alerts judge: those watched by their container reading. */
+export const WATCHED_CONTAINERS: readonly string[] = WATCHED.filter((w) =>
+  w.sources.includes("container"),
+).map((w) => w.subject);
+
+/**
+ * A watched container missing from an export that is complete (SATL-181). The caller has already
+ * established that the data is fresh (a stale file never gets here) and that the list is whole, so
+ * this is a measurement: Docker was asked for everything and this was not there. An export that is
+ * not known to be complete, or a run that is `unavailable`, writes none of these, and the alerts
+ * then see only a stale series, which is unknown. No labels but the state: there is no container id.
+ */
+export function absentSamples(
+  present: readonly ContainerState[],
+  watched: readonly string[],
+  ts: Date,
+): SampleInput[] {
+  const names = new Set(present.map((c) => c.name));
+  return watched
+    .filter((name) => !names.has(name))
+    .map((name) => ({
+      subject: name,
+      metric: CONTAINER_STATE_METRIC,
+      ts,
+      value: CONTAINER_STATE_CODES.absent,
+      labels: { state: "absent" },
+    }));
 }
 
 /** The file's text, null when it is missing; anything else unreadable throws. A size cap first. */
@@ -123,6 +168,7 @@ async function collectFromFile(
   path: string,
   read: (path: string) => Promise<string | null>,
   now: () => Date,
+  watched: readonly string[],
 ): Promise<CollectResult> {
   let text: string | null;
   try {
@@ -138,7 +184,9 @@ async function collectFromFile(
   if (samples.length === 0) {
     return { unavailable: `no container could be read (${state.listed} listed)` };
   }
-  return { samples };
+  return {
+    samples: [...samples, ...(state.complete ? absentSamples(state.containers, watched, t) : [])],
+  };
 }
 
 export function createDockerCollector(
@@ -148,11 +196,14 @@ export function createDockerCollector(
     /** The state file's text, or null when it does not exist. Injectable for tests. */
     readFile?: (path: string) => Promise<string | null>;
     now?: () => Date;
+    /** Container names whose absence from a complete export is a measurement (SATL-181). */
+    watched?: readonly string[];
   } = {},
 ): Collector {
   const fetchImpl = opts.fetch ?? ((url, init) => fetch(url, init));
   const readFile = opts.readFile ?? readStateText;
   const now = opts.now ?? (() => clock.now());
+  const watched = opts.watched ?? WATCHED_CONTAINERS;
   return {
     name: "docker",
     intervalMs: 60_000,
@@ -162,7 +213,8 @@ export function createDockerCollector(
       if (env.DOCKER_STATE_FILE && env.DOCKER_API_BASE) {
         return { unavailable: "DOCKER_API_BASE and DOCKER_STATE_FILE are both set" };
       }
-      if (env.DOCKER_STATE_FILE) return collectFromFile(env.DOCKER_STATE_FILE, readFile, now);
+      if (env.DOCKER_STATE_FILE)
+        return collectFromFile(env.DOCKER_STATE_FILE, readFile, now, watched);
       if (!env.DOCKER_API_BASE) return { unavailable: "DOCKER_API_BASE is not set" };
       let base: DockerBase;
       try {
@@ -184,7 +236,7 @@ export function createDockerCollector(
       const containers = await Promise.all(
         ids.map(async (id) => {
           try {
-            // Reduced to six fields before it leaves this function.
+            // Reduced to seven fields before it leaves this function.
             return extractContainer(
               await dockerGet(base, `/containers/${id}/json`, ctx.signal, fetchImpl),
               id,
@@ -198,7 +250,10 @@ export function createDockerCollector(
       if (samples.length === 0) {
         return { unavailable: `no container could be read (${ids.length} listed)` };
       }
-      return { samples };
+      // Absence counts only when every listed container was read: one failed inspect could be it.
+      const present = containers.filter((c): c is ContainerState => c !== null);
+      const complete = present.length === ids.length;
+      return { samples: [...samples, ...(complete ? absentSamples(present, watched, ts) : [])] };
     },
   };
 }
