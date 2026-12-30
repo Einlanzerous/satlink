@@ -7,6 +7,7 @@ import { clock } from "../store/types.js";
 import { createCatenaryClient, type CatenaryClient } from "./catenary.js";
 import {
   METRIC_OF,
+  READINGS_OF,
   SAMPLES_NEEDED,
   WATCHED,
   downMessage,
@@ -43,10 +44,12 @@ export function createAlertTask(deps: AlertTaskDeps): Task {
   /** The row after this tick's verdict: a new one only when the state changed. */
   async function advance(w: Watched, row: AlertState | undefined): Promise<AlertState | undefined> {
     const readings = await Promise.all(
-      w.sources.map(async (source) => ({
-        source,
-        samples: await store.newestSamples(w.subject, METRIC_OF[source], SAMPLES_NEEDED),
-      })),
+      w.sources
+        .flatMap((s) => READINGS_OF[s])
+        .map(async (source) => ({
+          source,
+          samples: await store.newestSamples(w.subject, METRIC_OF[source], SAMPLES_NEEDED),
+        })),
     );
     const verdict = judge(readings, clock.now());
     let next: Omit<AlertState, "postedAt" | "clientId" | "subject"> | null = null;
