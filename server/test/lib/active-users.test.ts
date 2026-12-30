@@ -359,6 +359,7 @@ describe("the readings: absence is never a number (invariants 15 and 18)", () =>
     diskDaily: new Map(),
     practices: null,
     evals: null,
+    alerts: null,
     ...over,
   });
   const latest = (a: number, l: number) =>

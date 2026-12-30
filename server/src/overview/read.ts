@@ -193,6 +193,7 @@ export async function readSnapshot(
     | "intentionalRouters"
     | "practices"
     | "evals"
+    | "alerts"
   >
 > {
   const from = new Date(now.getTime() - READ_WINDOW_MS);

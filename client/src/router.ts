@@ -12,6 +12,7 @@ const BUILT = {
   practices: () => import("./views/PracticesBoard.vue"),
   evals: () => import("./views/EvalsBoard.vue"),
   delivery: () => import("./views/DeliveryBoard.vue"),
+  alerts: () => import("./views/AlertsBoard.vue"),
 };
 
 const recoveries = new WeakMap<Router, ReturnType<typeof installChunkRecovery>>();
@@ -39,9 +40,11 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
                   related: LINKED_PAGES.filter((p) => item.related?.includes(p.name)),
                 }
               : false,
-          meta: { title: item.label },
+          meta: { title: item.title ?? item.label },
         };
       }),
+      // The design's Routing board is the Alerts board (its menu entry opens "Alerts and routing").
+      { path: "/routing", redirect: "/alerts" },
       // The drill-down is not a nav item: it is reached from a row on the Overview or Services. The name is a param,
       // validated by the board before it is used.
       {

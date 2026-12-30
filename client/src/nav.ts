@@ -3,6 +3,8 @@ export interface Page {
   name: string;
   path: string;
   label: string;
+  /** The page's heading when it differs from its menu label. */
+  title?: string;
   /** The ticket a page that is not built yet names. */
   ticket?: string;
   /** Unbuilt pages with no menu entry that this one leads to. */
@@ -44,8 +46,8 @@ export const NAV_ITEMS: readonly NavItem[] = [
     name: "alerts",
     path: "/alerts",
     label: "Alerts",
-    ticket: "SATL-9",
-    related: ["routing"],
+    // The design's Alerts entry opens its "Alerts and routing" board.
+    title: "Alerts and routing",
     icon: "M8 2a4 4 0 014 4v3l1 2H3l1-2V6a4 4 0 014-4zM6.5 13a1.5 1.5 0 003 0",
   },
   {
@@ -58,9 +60,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
 ];
 
-// The design draws these boards but gives them no menu entry: Routing is reached from Alerts, and
-// Incident is part of the same work as Ask.
+// The design draws this board but gives it no menu entry: Incident is part of the same work as Ask.
 export const LINKED_PAGES: readonly Page[] = [
   { name: "incident", path: "/incident", label: "Incident", ticket: "SATL-8" },
-  { name: "routing", path: "/routing", label: "Routing", ticket: "SATL-9" },
 ];

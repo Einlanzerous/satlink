@@ -48,9 +48,10 @@ afterEach(() => {
 });
 
 describe("routes", () => {
-  // The Overview, The box, Practices, Evals and Delivery boards are built (their own *Board.test.ts); every other board is still a placeholder.
+  // The Overview, The box, Practices, Evals, Delivery and Alerts boards are built (their own *Board.test.ts); every other board is still a placeholder.
   const unbuilt = [...NAV_ITEMS, ...LINKED_PAGES].filter(
-    (i) => !["overview", "services", "box", "practices", "evals", "delivery"].includes(i.name),
+    (i) =>
+      !["overview", "services", "box", "practices", "evals", "delivery", "alerts"].includes(i.name),
   );
   for (const item of unbuilt) {
     test(`${item.label} says it is coming later and names its ticket`, async () => {
@@ -78,14 +79,21 @@ describe("routes", () => {
     ]);
   });
 
-  test.each([
-    ["/alerts", "/routing"],
-    ["/ask", "/incident"],
-  ])("%s leads to %s, which has no menu entry", async (from, to) => {
-    const { wrapper } = await mountAt(from);
-    expect(wrapper.find(`.not-wired a[href="${to}"]`).exists()).toBe(true);
-    expect(wrapper.find(`nav a[href="${to}"]`).exists()).toBe(false);
+  test("/routing is the Alerts board: it redirects to /alerts", async () => {
+    const { router, wrapper } = await mountAt("/routing");
+    expect(router.currentRoute.value.path).toBe("/alerts");
+    expect(wrapper.find("h1").text()).toBe("Alerts and routing");
+    expect(wrapper.find(".not-wired").exists()).toBe(false);
   });
+
+  test.each([["/ask", "/incident"]])(
+    "%s leads to %s, which has no menu entry",
+    async (from, to) => {
+      const { wrapper } = await mountAt(from);
+      expect(wrapper.find(`.not-wired a[href="${to}"]`).exists()).toBe(true);
+      expect(wrapper.find(`nav a[href="${to}"]`).exists()).toBe(false);
+    },
+  );
 });
 
 describe("navigation", () => {

@@ -1,4 +1,5 @@
 import type {
+  AlertsResponse,
   BoxRange,
   BoxResponse,
   DeliveryResponse,
@@ -9,6 +10,7 @@ import type {
   ServiceResponse,
 } from "@satlink/shared";
 import { signInRecovered } from "../lib/signin-reload";
+import { isAlerts } from "./alerts-shape";
 import { isBox } from "./box-shape";
 import { isDelivery } from "./delivery-shape";
 import { isEvals } from "./evals-shape";
@@ -141,6 +143,10 @@ export function getBox(range: BoxRange, signal?: AbortSignal): Promise<ApiResult
 
 export function getDelivery(signal?: AbortSignal): Promise<ApiResult<DeliveryResponse>> {
   return apiGet("/delivery", (body) => (isDelivery(body) ? body : null), {}, signal);
+}
+
+export function getAlerts(signal?: AbortSignal): Promise<ApiResult<AlertsResponse>> {
+  return apiGet("/alerts", (body) => (isAlerts(body) ? body : null), {}, signal);
 }
 
 /** The name is a path segment: encoded here, so no name can add a segment or a query. */

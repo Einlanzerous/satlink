@@ -340,8 +340,11 @@ yet, so a post is seen when a client is open.
   its own task, so evaluation is never delayed by it.
 - **Unconfigured** (no `CATENARY_URL`, token or handle) incidents are still recorded and `alerts-post` reports
   `unavailable` with the reason, so what is owed, and under 24 h old, posts when Catenary is wired up.
-- **For the Alerts page** (SATL-185): `recentIncidents` (open first), `lastPostOk` (the Catenary channel's
-  last successful post) and the `alerts-evaluate` run in the collector status (its freshness).
+- **For the Alerts page** (SATL-185, `alerts/read.ts`): `recentIncidents` (open first), `eventLog` (each event with the
+  outcome of its post, aggregated in the database), `lastPostOk` (the Catenary channel's last successful post) and the
+  `alerts-evaluate` and `alerts-post` runs in the collector status. The open-alerts figure is only said while the
+  evaluator has finished a successful run within twice its interval: a stopped evaluator leaves open incidents it cannot
+  close, so the answer is `unavailable`, never a 0. The same reading feeds the Overview's `openAlerts`.
 - **Cutover from SATL-39.** Migration 0005 copies `alert_state` (one row per service) into the new tables in the
   same transaction: a service down and posted becomes an open incident with a `post_ok`; down and unposted an
   open incident whose `detected` event is owed under its old `client_id` (so a post that did get through is
@@ -349,7 +352,8 @@ yet, so a post is seen when a client is open.
   that only says "fine" nothing. `alert_state` is not read or written any more but is kept for one release so
   the previous image runs after a rollback (migration rule 2); a rolled-back image resumes from the table as of
   the migration, so it may repeat a post made since. A follow-up drops it.
-- **Not here:** the Routing page and the Overview's open alert count (SATL-185).
+- **Not here:** acknowledging, test posts and quiet hours (no non-GET route exists), direct push and the off-box
+  heartbeat (SATL-11), and any warning group (SATL-193).
 
 ## Per-actor tokens
 

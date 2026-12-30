@@ -143,6 +143,27 @@ place a delivery reading is interpreted (exhaustive over every state and kind). 
 - Mock: `GET /__delivery/<value|quiet|stale|unavailable|not_wired>` or a `satlink-delivery` cookie
   (`client/dev/seed-delivery.ts`, invented names).
 
+## The Alerts board (SATL-185)
+
+`views/AlertsBoard.vue` draws `GET /api/alerts` with `usePolled` (every 30 s) and the same connection and Access
+words as the other boards. `api/alerts-shape.ts` is its boundary check and `lib/alerts.ts` the one place the
+channel, post and signal unions are interpreted (exhaustive, so a new kind is a compile error). Design:
+`Routing.dc.html` ("Alerts and routing", the design's Alerts menu entry); `/routing` redirects to `/alerts`. The
+Overview's Open alerts tile reads the same evaluator reading and links here.
+
+- Four channel cards, the rules in force, and the incident list with the outcome of each message.
+- States: configured, not configured (Catenary card says so, incidents still listed, nothing claimed sent), empty
+  (no incident, with the evaluator's measured 0), detection stopped (no count; the list is warned as possibly out of
+  date) and failed (the shared "No alerts to show" card).
+- A `signal` the build does not know reads `a signal this build does not know ("...")`, bounded to 32 characters.
+- Departures from the design: no "Send a test page" or "Quiet hours" button (no non-GET route exists); Direct push,
+  Off-box heartbeat and Switchyard filing are drawn not wired, and the Switchyard panel is left out; only the rules in
+  force are listed; the Catenary thread panel is Satlink's own incident list in Satlink's theme (not a copy of the
+  conversation, no Acknowledge or Open incident buttons, no "Open in Catenary" link); the channel is the bot's direct
+  message, not `#ops`; the page heading is the menu entry's board title.
+- Mock: `GET /__alerts/<configured|not_configured|empty|detection_stopped|unknown_signal>` or a `satlink-alerts` cookie
+  (`client/dev/seed-alerts.ts`, invented names).
+
 ## Run it against the mock (synthetic data)
 
 ```sh

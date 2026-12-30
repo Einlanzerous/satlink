@@ -10,6 +10,7 @@ import {
   noEvals,
   noBox,
   noDelivery,
+  noAlerts,
 } from "../support";
 import { createDatabase } from "../../src/db";
 import { runMigrations } from "../../src/lib/migrate";
@@ -69,6 +70,7 @@ test("/healthz is 200 against the real database", async () => {
     evals: noEvals,
     box: noBox,
     delivery: noDelivery,
+    alerts: noAlerts,
     access: GATE,
   });
   const res = await app.request("/healthz");
@@ -93,6 +95,7 @@ test("/healthz degrades within the deadline when the database is unreachable", a
     evals: noEvals,
     box: noBox,
     delivery: noDelivery,
+    alerts: noAlerts,
     access: GATE,
   });
   const started = Date.now();

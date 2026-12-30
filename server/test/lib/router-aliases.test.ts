@@ -64,6 +64,7 @@ const overview = (
       diskDaily: new Map(),
       practices: null,
       evals: null,
+      alerts: null,
     } satisfies Snapshot,
     "prod",
   );

@@ -1,0 +1,76 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// The Alerts board (SATL-185) from the built bundle in Playwright's bundled Firefox, a primary
+// browser check and not a proof of the Firefox 160 floor. Synthetic data only: the mock picks the
+// state per browser context by cookie (dev/mock-api.ts).
+type State = "configured" | "not_configured" | "empty" | "detection_stopped" | "unknown_signal";
+
+async function open(page: Page, state: State, path = "/alerts") {
+  await page
+    .context()
+    .addCookies([{ name: "satlink-alerts", value: state, url: test.info().project.use.baseURL! }]);
+  await page.goto(path);
+  await expect(page.getByRole("heading", { level: 1, name: "Alerts and routing" })).toBeVisible();
+}
+
+const sidewaysScroll = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+
+test("configured: the channels, the rule and the incidents render", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await open(page, "configured");
+  await expect(page.locator("[data-channel]")).toHaveCount(4);
+  await expect(page.getByText("Catenary direct message")).toBeVisible();
+  await expect(page.locator("[data-rule]")).toHaveCount(1);
+  await expect(page.locator(".incident")).toHaveCount(3);
+  await expect(page.locator(".incident").first()).toHaveAttribute("data-state", "open");
+  expect(errors).toEqual([]);
+});
+
+test("not configured, empty and detection stopped each say so in words", async ({ page }) => {
+  await open(page, "not_configured");
+  await expect(page.locator("[data-channel='catenary']")).toContainText("Not configured");
+  await open(page, "empty");
+  await expect(page.locator("[data-empty]")).toContainText("No incident has been recorded");
+  await open(page, "detection_stopped");
+  await expect(page.locator("[data-detection]")).toContainText("Unavailable");
+  await expect(page.getByRole("note")).toContainText("may be out of date");
+});
+
+test("a signal this build does not know is said, not a crash", async ({ page }) => {
+  await open(page, "unknown_signal");
+  await expect(page.getByText("a signal this build does not know")).toBeVisible();
+});
+
+test("failed: a down API draws no incident and says the page is not reachable", async ({
+  page,
+}) => {
+  await page
+    .context()
+    .addCookies([{ name: "satlink-mock", value: "down", url: test.info().project.use.baseURL! }]);
+  await page.goto("/alerts");
+  await expect(page.locator(".incident")).toHaveCount(0);
+  await expect(page.locator("[data-channel]")).toHaveCount(0);
+});
+
+test("/routing is the Alerts board", async ({ page }) => {
+  await open(page, "configured", "/routing");
+  expect(new URL(page.url()).pathname).toBe("/alerts");
+});
+
+test("the Overview's open-alerts tile links to the board", async ({ page }) => {
+  await page.goto("/");
+  const tile = page.getByLabel("Open alerts");
+  await expect(tile.locator("[data-open-alerts]")).toHaveText("1");
+  await tile.getByRole("link", { name: /Alerts and routing/ }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Alerts and routing" })).toBeVisible();
+});
+
+for (const width of [1440, 1088, 390]) {
+  test(`no sideways page scroll at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, "configured");
+    expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
+  });
+}

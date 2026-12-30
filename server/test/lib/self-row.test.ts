@@ -40,6 +40,7 @@ const snap = (over: Partial<Snapshot>): Snapshot => ({
   diskDaily: new Map(),
   practices: null,
   evals: null,
+  alerts: null,
   ...over,
 });
 

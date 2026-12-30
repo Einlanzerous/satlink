@@ -8,7 +8,7 @@ import { runMigrations } from "../../src/lib/migrate";
 import { createOverview } from "../../src/overview/index";
 import { insertSamples } from "../../src/store/samples";
 import { clock } from "../../src/store/types";
-import { collectorStatus, noCollectors, noPractices, noEvals } from "../support";
+import { collectorStatus, noCollectors, noPractices, noEvals, noAlerts } from "../support";
 
 // The collector's real output through the real store and the real Overview build. Synthetic data.
 
@@ -95,6 +95,7 @@ async function runAndStore(routes: Routes = {}): Promise<string | null> {
 async function overviewWith(status: CollectorStatus | null): Promise<OverviewResponse> {
   const list = status ? [status] : [];
   const overview = createOverview({
+    alerts: noAlerts,
     db,
     collectors: { ...noCollectors, list: async () => list },
     targets: [],

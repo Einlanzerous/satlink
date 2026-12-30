@@ -78,6 +78,7 @@ const snapshot = (over: Partial<Snapshot>): Snapshot => ({
   diskDaily: new Map(),
   practices: null,
   evals: null,
+  alerts: null,
   ...over,
 });
 const probeSample = (code: number) =>

@@ -1,0 +1,203 @@
+import type {
+  AlertEvent,
+  AlertIncident,
+  AlertRule,
+  AlertsResponse,
+  CatenaryChannel,
+  NotWired,
+  PostState,
+} from "@satlink/shared";
+import { formatDuration, formatTime } from "./format";
+import { assertNever, describeReading, staleAsOf } from "./reading";
+
+// The words and tones of the Alerts board, in one place so each union is interpreted once and a new
+// kind stops compiling here (invariant 16).
+
+export type Tone = "ok" | "warn" | "bad" | "neutral";
+
+/** The reading a signal names. Anything else is said in words, never guessed at. */
+const KNOWN_SIGNALS = {
+  probe: "its health probe",
+  reach: "its reachability check",
+  container: "its container healthcheck",
+  state: "its container's run state",
+  migrated: "the earlier alert log (carried over)",
+} as const;
+type KnownSignal = keyof typeof KNOWN_SIGNALS;
+
+const isKnown = (signal: string): signal is KnownSignal => Object.hasOwn(KNOWN_SIGNALS, signal);
+
+/** How an incident was seen. A signal from a newer server is named as unknown, with its text bounded. */
+export function signalText(signal: string): string {
+  if (isKnown(signal)) return KNOWN_SIGNALS[signal];
+  const shown = signal.length > 32 ? `${signal.slice(0, 32)}…` : signal;
+  return `a signal this build does not know ("${shown}")`;
+}
+
+export interface PostMark {
+  tone: Tone;
+  label: string;
+  detail: string;
+}
+
+/** What became of one message. Exhaustive: a new state is a compile error. */
+export function postMark(post: PostState): PostMark {
+  switch (post.kind) {
+    case "posted":
+      return { tone: "ok", label: "Posted", detail: formatTime(post.at) };
+    case "owed": {
+      const tries =
+        post.failures === 0
+          ? "Not sent yet."
+          : `${post.failures} ${post.failures === 1 ? "try" : "tries"} failed${
+              post.lastFailedAt === null ? "" : `, the last at ${formatTime(post.lastFailedAt)}`
+            }. Retrying.`;
+      return { tone: "warn", label: "Not delivered", detail: tries };
+    }
+    case "gave_up":
+      return {
+        tone: "bad",
+        label: "Never delivered",
+        detail: `Retried for 24 hours and dropped at ${formatTime(post.at)}.`,
+      };
+    default:
+      return assertNever(post);
+  }
+}
+
+/** What the event was about, in the words of a person reading the log. */
+export function eventLabel(kind: AlertEvent["kind"]): string {
+  switch (kind) {
+    case "detected":
+      return "Down";
+    case "resolved":
+      return "Recovered";
+    default:
+      return assertNever(kind);
+  }
+}
+
+/** How long an incident lasted or has lasted, from its own times. */
+export function incidentDuration(i: AlertIncident, now: number): string {
+  const end = i.resolvedAt === null ? now : Date.parse(i.resolvedAt);
+  return formatDuration(Math.max(0, (end - Date.parse(i.openedAt)) / 1000));
+}
+
+export function incidentTitle(i: AlertIncident): string {
+  switch (i.state) {
+    case "open":
+      return `Down since ${formatTime(i.openedAt)}, ${signalText(i.signal)}`;
+    case "resolved":
+      return `Down at ${formatTime(i.openedAt)}, ${signalText(i.signal)}`;
+    default:
+      return assertNever(i.state);
+  }
+}
+
+export interface ChannelCard {
+  id: string;
+  name: string;
+  tone: Tone;
+  state: string;
+  body: string;
+  meta: string;
+  /** Dashed edge: nothing was observed or nothing exists, so the chip is not a verdict. */
+  unknown: boolean;
+}
+
+function notWiredCard(id: string, name: string, r: NotWired): ChannelCard {
+  return {
+    id,
+    name,
+    tone: "neutral",
+    state: "Not wired",
+    body: r.note,
+    meta: `wired by ${r.ticket}`,
+    unknown: true,
+  };
+}
+
+const CATENARY = "Catenary direct message";
+const CATENARY_BODY =
+  "Each failure and each recovery is sent as a direct message from the satlink bot. Catenary has no push yet, so it is seen when a client is open.";
+
+/** The Catenary card. Exhaustive over the channel kind and the poster's reading. */
+export function catenaryCard(c: CatenaryChannel): ChannelCard {
+  switch (c.kind) {
+    case "not_configured":
+      return {
+        id: "catenary",
+        name: CATENARY,
+        tone: "neutral",
+        state: "Not configured",
+        body: "Incidents are recorded and listed here. Nothing is sent to Catenary until it is set up.",
+        meta: "no messages sent",
+        unknown: true,
+      };
+    case "configured": {
+      const last =
+        c.lastPostOkAt === null
+          ? "no post has got through yet"
+          : `last post: ${formatTime(c.lastPostOkAt)}`;
+      const poster = c.poster;
+      switch (poster.kind) {
+        case "value": {
+          const behind = poster.value.owed > 0;
+          const stale = staleAsOf(poster);
+          return {
+            id: "catenary",
+            name: CATENARY,
+            tone: behind ? "warn" : "ok",
+            state: behind ? "Behind" : "Ready",
+            body: behind
+              ? `${poster.value.owed} ${poster.value.owed === 1 ? "message is" : "messages are"} waiting to be delivered. ${CATENARY_BODY}`
+              : CATENARY_BODY,
+            meta: stale === null ? last : `${last} · stale, as of ${formatTime(stale)}`,
+            unknown: false,
+          };
+        }
+        case "unavailable": {
+          const failing = poster.reason === "collector_error";
+          return {
+            id: "catenary",
+            name: CATENARY,
+            tone: failing ? "bad" : "neutral",
+            state: failing ? "Failing" : "Unavailable",
+            body: describeReading(poster).detail,
+            meta: last,
+            unknown: !failing,
+          };
+        }
+        case "not_wired":
+          return {
+            id: "catenary",
+            name: CATENARY,
+            tone: "neutral",
+            state: "Not wired",
+            body: describeReading(poster).detail,
+            meta: last,
+            unknown: true,
+          };
+        default:
+          return assertNever(poster);
+      }
+    }
+    default:
+      return assertNever(c);
+  }
+}
+
+/** The four channel cards, in the design's order. */
+export function channelCards(channels: AlertsResponse["channels"]): ChannelCard[] {
+  return [
+    catenaryCard(channels.catenary),
+    notWiredCard("direct-push", "Direct push", channels.directPush),
+    notWiredCard("switchyard", "Switchyard filing", channels.switchyardFiling),
+    notWiredCard("heartbeat", "Off-box heartbeat", channels.offBoxHeartbeat),
+  ];
+}
+
+/** The rule's severity chip. A Record over the union, so a second group is a compile error until worded. */
+export const SEVERITY_CHIP: Record<AlertRule["severity"], { label: string; tone: Tone }> = {
+  err: { label: "ERR", tone: "bad" },
+};

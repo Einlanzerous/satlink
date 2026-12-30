@@ -16,6 +16,7 @@ import {
   noEvals,
   noBox,
   noDelivery,
+  noAlerts,
 } from "../support";
 import { passingAccess } from "../access-fixture";
 
@@ -269,6 +270,7 @@ function appFor(statuses: CollectorStatus[]) {
     evals: noEvals,
     box: noBox,
     delivery: noDelivery,
+    alerts: noAlerts,
     services,
     access: ACCESS,
   });
@@ -803,6 +805,7 @@ describe("the route", () => {
       evals: noEvals,
       box: noBox,
       delivery: noDelivery,
+      alerts: noAlerts,
       services: {
         known: () => true,
         cache: { size: () => 0, limit: 0 },

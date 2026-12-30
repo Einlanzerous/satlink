@@ -37,7 +37,15 @@ defineProps<{ kpis: OverviewKpis }>();
     </KpiTile>
 
     <KpiTile label="Open alerts">
-      <ReadingView :reading="kpis.openAlerts" />
+      <ReadingView :reading="kpis.openAlerts">
+        <template #value="{ value }">
+          <span class="big" data-open-alerts>{{ value.open }}</span>
+          <span class="unit">open</span>
+          <span class="note">
+            <RouterLink :to="{ name: 'alerts' }">Alerts and routing →</RouterLink>
+          </span>
+        </template>
+      </ReadingView>
       <span class="note">MTTA</span>
       <ReadingView :reading="kpis.mtta" />
     </KpiTile>
@@ -93,6 +101,11 @@ defineProps<{ kpis: OverviewKpis }>();
 .note {
   font-size: 12px;
   color: var(--text-muted);
+}
+
+.note a {
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .people {

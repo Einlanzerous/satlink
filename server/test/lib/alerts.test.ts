@@ -190,6 +190,7 @@ function memoryStore() {
     },
     recentIncidents: async () => incidents,
     lastPostOk: async () => events.filter((e) => e.kind === "post_ok").at(-1)?.ts ?? null,
+    eventLog: async () => [],
   };
   return { store, incidents, events, history };
 }
