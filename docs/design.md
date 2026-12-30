@@ -304,9 +304,11 @@ yet, so a post is seen when a client is open.
 - **Watched** (SATL-183, `alerts/watch.json`): every long-running service of construct-server's
   production compose, never a `-dev` one, by its container healthcheck, plus its `/healthz` probe or
   reachability check where it has one. Regenerate with `bun server/src/alerts/derive-watch.ts` after
-  compose or `targets.json` changes; a new service is unwatched until then. A service is down when
-  any of these readings is, and recovered only when all that apply are healthy. The container source
-  is two readings (SATL-181): the healthcheck (`unhealthy` is down) and the running state
+  compose or `targets.json` changes; a new service is unwatched until then. `compose-drift.yml`
+  (SATL-195) checks daily, on a hosted runner and never on a pull request, that `watch.json` and
+  `repos.json` match construct-server's `main` compose, and opens one issue naming what is missing.
+  A service is down when any of these readings is, and recovered only when all that apply are
+  healthy. The container source is two readings (SATL-181): the healthcheck (`unhealthy` is down) and the running state
   (`container_state`, from Docker's `State.Status`): `exited`, `dead`, `created` and `absent` are
   down, `running` is up, and `restarting`, `paused` and `removing` say nothing. A container looping
   in `starting` or `restarting` posts nothing (SATL-196).
