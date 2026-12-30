@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DOCKER_METRIC } from "@satlink/shared";
+import { CONTAINER_STATE_CODES, CONTAINER_STATE_METRIC, DOCKER_METRIC } from "@satlink/shared";
 
 import { ACCESS_ENV } from "../access-fixture";
 import { buildCollectors } from "../../src/collector/registry";
@@ -38,17 +38,17 @@ const SENTINELS = [
   "Env",
   "Cmd",
 ];
-const SIX = ["health", "id", "imageRevision", "name", "restartCount", "startedAtS"];
+const SEVEN = ["health", "id", "imageRevision", "name", "restartCount", "startedAtS", "status"];
 
 describe("the exporter projection", () => {
   const out = projectInspect([inspectFixture], NOW);
   const text = JSON.stringify(out);
 
-  test("emits only the six stored fields and a generatedAt", () => {
-    expect(Object.keys(out).sort()).toEqual(["containers", "generatedAt"]);
+  test("emits only the seven stored fields and a generatedAt", () => {
+    expect(Object.keys(out).sort()).toEqual(["complete", "containers", "generatedAt"]);
     expect(out.generatedAt).toBe(NOW.toISOString());
     expect(out.containers).toHaveLength(1);
-    expect(Object.keys(out.containers[0]!).sort()).toEqual(SIX);
+    expect(Object.keys(out.containers[0]!).sort()).toEqual(SEVEN);
     expect(out.containers[0]).toEqual({
       name: "lyceum",
       id: ID,
@@ -56,6 +56,7 @@ describe("the exporter projection", () => {
       startedAtS: Math.floor(Date.parse("2026-11-09T21:30:15.987654321Z") / 1000),
       restartCount: 2,
       health: "healthy",
+      status: "running",
     });
   });
 
@@ -96,15 +97,20 @@ describe("reading the state file", () => {
   const collect = (text: string | null, now = NOW) =>
     createDockerCollector(
       { DOCKER_STATE_FILE: "/state/docker-state.json" },
-      { readFile: async () => text, now: () => now },
+      { readFile: async () => text, now: () => now, watched: [] },
     ).collect(ctx());
 
-  test("a fresh file yields the three samples per container, labelled with the id", async () => {
+  test("a fresh file yields the four samples per container, labelled with the id", async () => {
     const r = await collect(file());
     expect("samples" in r).toBe(true);
     if (!("samples" in r)) return;
     expect(r.samples.map((s) => s.metric).sort()).toEqual(
-      [DOCKER_METRIC.health, DOCKER_METRIC.restartCount, DOCKER_METRIC.startedAtS].sort(),
+      [
+        DOCKER_METRIC.health,
+        DOCKER_METRIC.restartCount,
+        DOCKER_METRIC.startedAtS,
+        CONTAINER_STATE_METRIC,
+      ].sort(),
     );
     expect(r.samples.every((s) => s.subject === "lyceum" && s.labels?.container_id === ID)).toBe(
       true,
@@ -234,6 +240,87 @@ describe("reading the state file", () => {
   });
 });
 
+describe("running state and absence (SATL-181)", () => {
+  const WATCH = ["lyceum", "traefik"];
+  const stopped = {
+    ...inspectFixture,
+    State: { ...inspectFixture.State, Status: "exited", Running: false },
+  };
+  const file = (over: Record<string, unknown> = {}, bodies: unknown[] = [inspectFixture]) =>
+    JSON.stringify({ ...projectInspect(bodies, NOW), ...over });
+  const collect = (text: string, now = NOW) =>
+    createDockerCollector(
+      { DOCKER_STATE_FILE: "/state/docker-state.json" },
+      { readFile: async () => text, now: () => now, watched: WATCH },
+    ).collect(ctx());
+  const stateOf = async (text: string) => {
+    const r = await collect(text);
+    if (!("samples" in r)) throw new Error("expected samples");
+    return r.samples
+      .filter((s) => s.metric === CONTAINER_STATE_METRIC)
+      .map((s) => [s.subject, s.value] as const);
+  };
+
+  test("the status is Docker's State.Status, and a stopped container carries it", async () => {
+    expect(projectInspect([stopped], NOW).containers[0]!.status).toBe("exited");
+    expect(await stateOf(file({}, [stopped]))).toContainEqual([
+      "lyceum",
+      CONTAINER_STATE_CODES.exited,
+    ]);
+  });
+
+  test("a complete fresh export without a watched container writes `absent` for it only", async () => {
+    expect(projectInspect([inspectFixture], NOW).complete).toBe(true);
+    expect(await stateOf(file())).toEqual([
+      ["lyceum", CONTAINER_STATE_CODES.running],
+      ["traefik", CONTAINER_STATE_CODES.absent],
+    ]);
+  });
+
+  test("an export that is not known complete claims no absence", async () => {
+    // a body the projection dropped: the export knows it listed more than it holds
+    const dropped = projectInspect([inspectFixture, { ...inspectFixture, Id: "zz" }], NOW);
+    expect(dropped.complete).toBe(false);
+    expect(await stateOf(JSON.stringify(dropped))).toEqual([
+      ["lyceum", CONTAINER_STATE_CODES.running],
+    ]);
+    // an older exporter: no `complete` at all, no status either
+    const { complete: _c, ...rest } = projectInspect([inspectFixture], NOW);
+    const old = {
+      ...rest,
+      containers: rest.containers.map(({ status: _s, ...c }) => c),
+    };
+    expect(await stateOf(JSON.stringify(old))).toEqual([]);
+    // a hand-edited entry that no longer parses makes it incomplete, not absent
+    const bad = {
+      ...projectInspect([inspectFixture], NOW),
+      containers: [...projectInspect([inspectFixture], NOW).containers, { id: "zz" }],
+    };
+    expect(await stateOf(JSON.stringify(bad))).toEqual([["lyceum", CONTAINER_STATE_CODES.running]]);
+  });
+
+  test("a stale, future or unreadable export writes nothing, so nothing can read as stopped", async () => {
+    const stale = new Date(NOW.getTime() + STATE_STALE_MS + 1);
+    expect(await collect(file(), stale)).toEqual({ unavailable: "docker state file is stale" });
+    expect("samples" in (await collect("{"))).toBe(false);
+  });
+
+  test("a status this build does not know is unknown, and the container is kept", () => {
+    const odd = { ...inspectFixture, State: { ...inspectFixture.State, Status: "teleporting" } };
+    expect(projectInspect([odd], NOW).containers[0]!.status).toBeNull();
+    const r = readState(file({}, [odd]), NOW);
+    expect(r.ok && r.containers[0]!.status).toBeNull();
+  });
+
+  test("an old Satlink's parse of the new file is unchanged: extra keys are ignored", () => {
+    const text = file();
+    const doc = JSON.parse(text) as { containers: Record<string, unknown>[] };
+    // what the deployed collector reads: the six fields it knows
+    const six = doc.containers.map(({ status: _s, ...c }) => c);
+    expect(Object.keys(six[0]!).sort()).toEqual(SEVEN.filter((k) => k !== "status"));
+  });
+});
+
 describe("DOCKER_STATE_FILE", () => {
   const base = { ...ACCESS_ENV, DATABASE_URL: "postgres://x/y_test" };
 
@@ -294,7 +381,7 @@ describe("the host command", () => {
     );
   const fixturePath = join(import.meta.dir, "fixtures/docker/inspect.json");
 
-  test("writes a 0644 file with six fields per container and no environment", () => {
+  test("writes a 0644 file with seven fields per container and no environment", () => {
     fakeDocker(
       `case "$1" in ps) echo ${ID};; inspect) printf '[' ; cat ${fixturePath}; printf ']';; esac`,
     );
@@ -305,7 +392,7 @@ describe("the host command", () => {
     const text = readFileSync(out, "utf8");
     for (const s of SENTINELS) expect(text).not.toContain(s);
     const doc = JSON.parse(text) as { generatedAt: string; containers: object[] };
-    expect(Object.keys(doc.containers[0]!).sort()).toEqual(SIX);
+    expect(Object.keys(doc.containers[0]!).sort()).toEqual(SEVEN);
     expect(Date.now() - Date.parse(doc.generatedAt)).toBeLessThan(60_000);
     expect(res.stdout.toString() + res.stderr.toString()).not.toContain("FAKE-");
   });

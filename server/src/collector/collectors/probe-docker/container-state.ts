@@ -1,6 +1,11 @@
-import { DOCKER_HEALTH_CODES, type DockerHealthState } from "@satlink/shared";
+import {
+  CONTAINER_STATE_CODES,
+  DOCKER_HEALTH_CODES,
+  type ContainerStatus,
+  type DockerHealthState,
+} from "@satlink/shared";
 
-// The six stored fields of a container and how each is validated. Kept free of the store and the
+// The seven stored fields of a container and how each is validated. Kept free of the store and the
 // collector runtime so the host exporter (src/host/docker-state-export.ts) can bundle it alone:
 // the exporter and the collector must agree on this projection, so there is one copy.
 
@@ -22,13 +27,21 @@ export interface ContainerState {
   startedAtS: number | null;
   restartCount: number | null;
   health: DockerHealthState | null;
+  /**
+   * Docker's `State.Status` (SATL-181). Null is unknown: an exporter older than this has no such
+   * field, and a value this build does not know is not guessed at.
+   */
+  status: ContainerStatus | null;
 }
+
+const isStatus = (y: unknown): y is ContainerStatus =>
+  typeof y === "string" && y !== "absent" && Object.hasOwn(CONTAINER_STATE_CODES, y);
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
- * Pick the six fields this collector stores out of a `docker inspect` body, and nothing
+ * Pick the seven fields this collector stores out of a `docker inspect` body, and nothing
  * else. The body also carries `Config.Env` (every secret the container was started with)
  * so the caller keeps only this return value: no field of the body is copied, logged or
  * spread, and an unreadable field is null (absent), never a default.
@@ -55,6 +68,8 @@ export function extractContainer(body: unknown, requestedId: string): ContainerS
     }
   }
 
+  const status = isRecord(State) && isStatus(State.Status) ? State.Status : null;
+
   const labels = isRecord(Config) && isRecord(Config.Labels) ? Config.Labels : null;
   const revision = labels?.[REVISION_LABEL];
 
@@ -71,6 +86,7 @@ export function extractContainer(body: unknown, requestedId: string): ContainerS
         ? RestartCount
         : null,
     health,
+    status,
   };
 }
 
@@ -78,11 +94,11 @@ export function extractContainer(body: unknown, requestedId: string): ContainerS
 export const CONTAINER_ID = /^[0-9a-f]{12,64}$/;
 
 /**
- * Validate one container as read back from a state file, and rebuild it from its six fields. The
+ * Validate one container as read back from a state file, and rebuild it from its seven fields. The
  * file is written by a host process and read by this one, so nothing in it is trusted: an id or
  * name that fails the same rules `extractContainer` applies, or a field of the wrong type, drops
  * the container (a field the exporter could not read is an explicit null; a key that is missing altogether is not that file, so the container is dropped). Extra keys are never
- * copied, so a file that carried more than six fields could not widen what is stored.
+ * copied, so a file that carried more than seven fields could not widen what is stored.
  */
 export function parseContainerState(v: unknown): ContainerState | null {
   if (!isRecord(v)) return null;
@@ -111,5 +127,16 @@ export function parseContainerState(v: unknown): ContainerState | null {
   if (rev === undefined || started === undefined || restarts === undefined || h === undefined) {
     return null;
   }
-  return { name, id, imageRevision: rev, startedAtS: started, restartCount: restarts, health: h };
+  // Optional on read, unlike the other six: a file from an exporter older than SATL-181 has no
+  // `status` and stays valid. An unrecognised one is unknown, not a reason to drop the container
+  // (its health and restart count are still good).
+  return {
+    name,
+    id,
+    imageRevision: rev,
+    startedAtS: started,
+    restartCount: restarts,
+    health: h,
+    status: isStatus(v.status) ? v.status : null,
+  };
 }

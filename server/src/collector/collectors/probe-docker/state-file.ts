@@ -8,7 +8,7 @@ import {
 } from "./container-memory.js";
 
 // The host exporter's file (SATL-16 ruling 6, exporter option 0): a projection of `docker inspect`
-// that holds the six stored fields per container and a `generatedAt`, and nothing else. Satlink
+// that holds the seven stored fields per container and a `generatedAt`, and nothing else. Satlink
 // reads it instead of a Docker API, so it never sees an environment variable at all.
 
 /** A file whose `generatedAt` is older than this reads `unavailable`, never unchanged containers. */
@@ -20,11 +20,16 @@ export const STATE_MAX_BYTES = 1024 * 1024;
 
 /**
  * `memory` (SATL-45) is optional: a file from an exporter older than that has none, and an older
- * Satlink reading a newer file ignores it. The six-field `containers` list is unchanged.
+ * Satlink reading a newer file ignores it. The `containers` list gains one field (SATL-181), which an older Satlink ignores.
  */
 export type DockerStateFile = {
   generatedAt: string;
   containers: ContainerState[];
+  /**
+   * SATL-181: every container the exporter listed is in `containers`. Only then does a container's
+   * absence mean it is gone; a file without it (an older exporter) claims nothing about absence.
+   */
+  complete?: boolean;
   memory?: MemoryFile;
 };
 
@@ -35,7 +40,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
  * Project the full `docker inspect` array (every body carries `Config.Env`) to the state file.
  * Each container goes through `extractContainer`, the collector's own projection, with its own
  * `Id` as the requested id once that matches the hex pattern the collector's inspect path allows;
- * a body that fails is dropped. The return value is built from the six fields only: no part of a
+ * a body that fails is dropped. The return value is built from the seven fields only: no part of a
  * body is copied.
  *
  * `stats` (container id to the `stats?stream=false` body, absent for a call that failed) makes the
@@ -61,6 +66,7 @@ export function projectInspect(
   return {
     generatedAt: now.toISOString(),
     containers,
+    complete: containers.length === list.length,
     ...(stats ? { memory: { containers: memory } } : {}),
   };
 }
@@ -71,6 +77,11 @@ export type StateRead =
       containers: ContainerState[];
       generatedAt: Date;
       listed: number;
+      /**
+       * The exporter says it projected everything it listed (`complete: true`) and every entry read
+       * back valid and distinct. False for an older exporter's file: absence then says nothing.
+       */
+      complete: boolean;
       /** Null: the file has no memory section (an older exporter), which is not "no containers". */
       memory: MemoryEntry[] | null;
     }
@@ -121,5 +132,6 @@ export function readState(text: string, now: Date): StateRead {
           memSeen.add(parsed.id);
           return [parsed];
         });
-  return { ok: true, containers, generatedAt, listed: doc.containers.length, memory };
+  const complete = doc.complete === true && containers.length === doc.containers.length;
+  return { ok: true, containers, generatedAt, listed: doc.containers.length, complete, memory };
 }
