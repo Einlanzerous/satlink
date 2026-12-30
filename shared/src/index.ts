@@ -51,6 +51,24 @@ export const DOCKER_METRIC = {
   health: "container_health",
 } as const;
 
+// Whether a container is running (SATL-181), from Docker's `State.Status`, written by the `docker`
+// collector. A separate metric from the three above, which other readers take the newest of: this one
+// is read by the alerts only. `absent` is not a Docker status: it is written for a watched container
+// that a fresh, complete export does not list at all (removed). Nothing is written for a status the
+// collector could not read, and codes start at 1 as everywhere.
+export const CONTAINER_STATE_METRIC = "container_state";
+export const CONTAINER_STATE_CODES = {
+  running: 1,
+  restarting: 2,
+  paused: 3,
+  created: 4,
+  exited: 5,
+  dead: 6,
+  removing: 7,
+  absent: 8,
+} as const;
+export type ContainerStatus = Exclude<keyof typeof CONTAINER_STATE_CODES, "absent">;
+
 // Reachability of the third-party services with no health contract (SATL-183), written by the
 // `reach` collector. Read by the alerts only, not the boards. 0 is a failed check, a measurement.
 export const CHECK_METRIC = { state: "check_state" } as const;

@@ -9,6 +9,7 @@ import { clock } from "../store/types.js";
 import { createCatenaryClient, type CatenaryClient } from "./catenary.js";
 import {
   METRIC_OF,
+  READINGS_OF,
   SAMPLES_NEEDED,
   WATCHED,
   downMessage,
@@ -57,10 +58,12 @@ export function createEvaluateTask(deps: EvaluateDeps): Task {
       for (const w of watched) {
         signal.throwIfAborted();
         const readings = await Promise.all(
-          w.sources.map(async (source) => ({
-            source,
-            samples: await store.newestSamples(w.subject, METRIC_OF[source], SAMPLES_NEEDED),
-          })),
+          w.sources
+            .flatMap((s) => READINGS_OF[s])
+            .map(async (source) => ({
+              source,
+              samples: await store.newestSamples(w.subject, METRIC_OF[source], SAMPLES_NEEDED),
+            })),
         );
         const verdict = judge(readings, clock.now());
         const incident = open.get(w.subject);

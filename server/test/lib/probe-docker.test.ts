@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   DOCKER_HEALTH_CODES,
+  CONTAINER_STATE_METRIC,
   DOCKER_METRIC,
   PROBE_METRIC,
   PROBE_STATE_CODES,
@@ -1014,7 +1015,7 @@ describe("docker base", () => {
 const ID = inspectFixture.Id;
 
 describe("extractContainer", () => {
-  test("keeps exactly the six fields", () => {
+  test("keeps exactly the seven fields", () => {
     expect(extractContainer(inspectFixture, ID)).toEqual({
       name: "lyceum",
       id: inspectFixture.Id,
@@ -1022,6 +1023,7 @@ describe("extractContainer", () => {
       startedAtS: Math.floor(Date.parse("2026-11-09T21:30:15.987654321Z") / 1000),
       restartCount: 2,
       health: "healthy",
+      status: "running",
     });
   });
   test("a container with no healthcheck is `none`; unreadable fields are null, never 0", () => {
@@ -1076,11 +1078,16 @@ describe("docker collector", () => {
     });
     const result = await createDockerCollector(
       { DOCKER_API_BASE: "/var/run/docker.sock" },
-      { fetch: fx.fetchImpl },
+      { fetch: fx.fetchImpl, watched: [] },
     ).collect(ctx());
     if (!("samples" in result)) throw new Error("expected samples");
     expect(result.samples.map((s) => s.metric).sort()).toEqual(
-      [DOCKER_METRIC.health, DOCKER_METRIC.restartCount, DOCKER_METRIC.startedAtS].sort(),
+      [
+        DOCKER_METRIC.health,
+        DOCKER_METRIC.restartCount,
+        DOCKER_METRIC.startedAtS,
+        CONTAINER_STATE_METRIC,
+      ].sort(),
     );
     expect(fx.seen.every((c) => c.method === "GET" && c.unix === "/var/run/docker.sock")).toBe(
       true,

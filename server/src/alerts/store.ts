@@ -7,7 +7,7 @@ import { and, asc, desc, eq, inArray, isNull, notExists, sql } from "drizzle-orm
 
 import { incidentEvents, incidents, samples, type IncidentState } from "../schema.js";
 import { clock, type Db } from "../store/types.js";
-import type { JudgedSample, Source } from "./judge.js";
+import type { JudgedSample, Reading } from "./judge.js";
 
 export interface Incident {
   id: string;
@@ -40,7 +40,7 @@ export interface AlertStore {
    */
   open(input: {
     subject: string;
-    signal: Source;
+    signal: Reading;
     /** When the failure began, by its first bad sample: the incident's `opened_at`. */
     since: Date;
     message: string;
