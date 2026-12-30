@@ -4,7 +4,7 @@
 //
 // Runs on the host under Bun, never in a container (which would recreate the socket mount). It asks
 // the local `docker` for every container (`docker ps -aq`, `docker inspect`), projects each full
-// inspect body, `Config.Env` included, to the six fields the collector stores (the collector's own
+// inspect body, `Config.Env` included, to the seven fields the collector stores (the collector's own
 // `extractContainer`), and writes `{ generatedAt, containers }` atomically with mode 0644 so the
 // container's user can read it. The body is never printed or logged. On any failure it exits
 // non-zero and leaves the previous file alone: an old `generatedAt` reads `unavailable` in Satlink

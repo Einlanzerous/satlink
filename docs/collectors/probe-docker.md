@@ -54,6 +54,8 @@ and the label wins over any other port. Without it the port is the one the servi
 healthcheck dials for exactly `/healthz` (a URL or the bash `/dev/tcp` form). A first-party service with an HTTP port but neither is checked live at derivation: one bounded, read-only `GET /healthz` on its host-published loopback port, judged by the probe's own contract check; it is probed when it answers the contract. A service sharing no compose network with the `satlink` block is `url: null` with basis `shares no Docker network with satlink`, whatever its healthcheck says (SATL-115): a URL Satlink cannot dial would read `unreachable` forever. With no `satlink` block on a network, derivation fails. Everything else is `url: null` (registered, `unprobed`). Each target records `basis`, why it is probed or not (no HTTP port in compose, no published port to verify, did not answer the contract, unreachable at derivation). Unreachable at derivation means unprobed, so re-derive when a service gains the contract or was down. `hostPort` is the
 host-published port for that container port (null if none) and is read only by `evidence.ts`.
 Review the diff when regenerating: a service that adds a `/healthz` healthcheck moves to probed.
+A first-party service is a target only once its repo is in `repos.json`: a new one needs `practices/derive-repos.ts` first,
+then this, then `alerts/derive-watch.ts`. The daily `compose-drift.yml` run reports a service that skipped a step.
 
 **`construct.unprobed` (SATL-135).** A service's owner states why it is not probed with this compose
 label, the same one construct-server's healthcheck-coverage script reads. A labelled target is
@@ -99,8 +101,8 @@ checked against an allowlist before any request; ids must be hex). `DOCKER_API_B
 access is not assumed). Unset, malformed or unreadable is `unavailable` with a reason and no samples.
 
 An inspect body contains every environment variable of the container, secrets included. `extractContainer`
-keeps six fields (name, id, `org.opencontainers.image.revision` label, `State.StartedAt`,
-`RestartCount`, `State.Health.Status`) and the body is garbage after that; JSON parse errors are
+keeps seven fields (name, id, `org.opencontainers.image.revision` label, `State.StartedAt`,
+`RestartCount`, `State.Health.Status`, `State.Status`) and the body is garbage after that; JSON parse errors are
 replaced by a fixed message because a parser's text can quote the input. A test feeds a fixture with
 fake secrets and asserts they appear in no sample, label, reason or log.
 
@@ -108,7 +110,11 @@ Subject is the container name. Samples: `container_started_at_s` (Unix seconds),
 `container_health` (`DOCKER_HEALTH_CODES`: none 1, starting 2, healthy 3, unhealthy 4; `none` is a
 container with no healthcheck). Every sample is labelled with `container_id` (and `image_revision`
 when present). Compose recreating a container resets the restart count, so a count that
-fell under a new `container_id` is a recreate, and a `0` under a new id says nothing about earlier runs of the old container. A field Docker did not give (never-started container, non-integer count) gets no
+fell under a new `container_id` is a recreate, and a `0` under a new id says nothing about earlier runs of the old container. `container_state` (SATL-181; `CONTAINER_STATE_CODES`: running 1, restarting 2, paused 3, created 4,
+exited 5, dead 6, removing 7, absent 8) is the seventh field's sample, read by the alerts only, which is why it is
+not in `DOCKER_METRIC` (other readers take the newest of those). `absent` (labelled `state: absent`, no container
+id) is written for each watched container missing from an export that is known complete, see "Running state
+and absence" below. A field Docker did not give (never-started container, non-integer count) gets no
 sample. If no container yields any sample the run is `unavailable`.
 
 ## State-file mode: the host exporter (SATL-57)
@@ -143,6 +149,28 @@ renders without touching systemd. The user needs lingering (`loginctl show-user 
 script warns and never runs sudo. There is no auto-update: re-run the script after a release that changes
 the projection. The compose bind source is the output directory (read-only, long syntax with
 `create_host_path: false`, in the construct-server PR, not here).
+
+## Running state and absence (SATL-181)
+
+The exporter adds one field per container, `status` (Docker's `State.Status`, one of the known words,
+nothing else) and one top-level boolean, `complete` (every listed container was projected). Nothing sensitive
+is added. Rollout order does not matter:
+
+- **Old file, new Satlink:** no `status`, no `complete`. Every container reads `status: null` (unknown), no
+  `container_state` sample is written and no absence is claimed, so nothing alerts until the exporter is
+  re-installed.
+- **New file, old Satlink:** extra keys are never copied, so it reads exactly as before.
+- A `status` this build does not know is null, and the container is kept.
+
+Telling "gone" from "unknown": the collector writes `absent` only when it has just read a file that is under
+90 s old, whose `complete` is true and whose entries all read back valid and distinct (with the API source:
+every listed container inspected). Otherwise it writes no `container_state` sample for anything not listed,
+and the run is `unavailable` if the file is stale or unreadable, so the alerts see an ageing series, which is
+unknown after two minutes. A watched container is one whose watch entry has the `container` source
+(`alerts/watch.json`).
+
+Limits: a container in a restart loop alternates `restarting` and `running` and is not down (follow-up
+SATL-196). Postgres fully down cannot post, as Satlink's own state is on it.
 
 ## Container memory (SATL-45)
 

@@ -304,15 +304,29 @@ yet, so a post is seen when a client is open.
 - **Watched** (SATL-183, `alerts/watch.json`): every long-running service of construct-server's
   production compose, never a `-dev` one, by its container healthcheck, plus its `/healthz` probe or
   reachability check where it has one. Regenerate with `bun server/src/alerts/derive-watch.ts` after
-  compose or `targets.json` changes; a new service is unwatched until then. A service is down when
-  any of these readings is, and recovered only when all that apply are healthy. A container reading
-  sees `unhealthy` only: a stopped or removed container, or one looping in `starting`, posts nothing.
+  compose or `targets.json` changes; a new service is unwatched until then. `compose-drift.yml`
+  (SATL-195) checks daily, on a hosted runner and never on a pull request, that `watch.json` and
+  `repos.json` match construct-server's `main` compose, and opens one issue naming what is missing.
+  A service is down when any of these readings is, and recovered only when all that apply are
+  healthy. The container source is two readings (SATL-181): the healthcheck (`unhealthy` is down) and the running state
+  (`container_state`, from Docker's `State.Status`): `exited`, `dead`, `created` and `absent` are
+  down, `running` is up, and `restarting`, `paused` and `removing` say nothing. A container looping
+  in `starting` or `restarting` posts nothing (SATL-196).
+- **Absent is a measurement only from a complete, fresh export.** `absent` (a watched container the
+  export does not list: removed) is written by the `docker` collector in the same run that read the
+  file, and only when the file passed the freshness rule (`generatedAt` under 90 s old) and the
+  exporter's `complete: true` (every listed container projected; the collector re-checks that each
+  entry read back valid and distinct). A stale, missing, malformed or older-format file (no
+  `complete`, no `status`) writes no state sample at all, so the series goes stale and the judge
+  sees unknown, never stopped. A container that was never observed (no health sample ever, such as
+  the compose `identity` profile) is not judged by absence.
 - **Reachability checks** (the `reach` collector): `ollama` (200 and `Ollama is running`),
   `open-webui` (2xx) and `copyparty` (anything below 500), by container name, so each must share a
   Docker network with `satlink`. A timeout or refused connection is a failed check. They feed the
   alerts only, not the boards.
 - **What cannot be reported.** Satlink's own state and Catenary's messages are on the shared Postgres,
-  so a Postgres that is fully down posts nothing. A Catenary outage is reported once it is back.
+  so a Postgres that is fully down posts nothing, and a stopped `postgres` container is not seen
+  as down either: the samples that would say so cannot be written. That is a documented limit, not worked around. A Catenary outage is reported once it is back.
 - **Thresholds.** 3 failing samples in a row are down and 2 healthy ones are recovered, so a deploy's
   restart posts nothing. A stale sample, a hole over 2 minutes, `unprobed` or a failed source collector
   is unknown and changes nothing: absence is never down and never recovered.

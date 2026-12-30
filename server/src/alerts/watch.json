@@ -1,5 +1,9 @@
 [
   {
+    "subject": "alembic",
+    "sources": ["probe", "container"]
+  },
+  {
     "subject": "amber",
     "sources": ["probe", "container"]
   },
@@ -116,6 +120,10 @@
     "sources": ["reach", "container"]
   },
   {
+    "subject": "paquebot",
+    "sources": ["probe", "container"]
+  },
+  {
     "subject": "placard",
     "sources": ["probe", "container"]
   },
@@ -129,6 +137,10 @@
   },
   {
     "subject": "postgres",
+    "sources": ["container"]
+  },
+  {
+    "subject": "postgres-paquebot",
     "sources": ["container"]
   },
   {

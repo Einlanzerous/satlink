@@ -1,4 +1,10 @@
-import { DOCKER_HEALTH_CODES, PROBE_STATE_CODES } from "@satlink/shared";
+import {
+  CONTAINER_STATE_CODES,
+  CONTAINER_STATE_METRIC,
+  DOCKER_HEALTH_CODES,
+  DOCKER_METRIC,
+  PROBE_STATE_CODES,
+} from "@satlink/shared";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { createCatenaryClient, type CatenaryClient } from "../../src/alerts/catenary";
@@ -536,5 +542,181 @@ describe("the Catenary client", () => {
     });
     const odd = client(() => Response.json({ id: 4 }));
     expect(await odd.c.openDirect("someone", signal())).toMatchObject({ ok: false });
+  });
+});
+
+describe("a container's running state (SATL-181)", () => {
+  const C = CONTAINER_STATE_CODES;
+  // The container's health series says it was once observed (`none`: no healthcheck, no say).
+  const seen = { source: "container" as const, samples: series(DOCKER_HEALTH_CODES.none) };
+  const state = (...values: number[]) =>
+    judge([seen, { source: "state", samples: series(...values) }], at(values.length - 1)).kind;
+
+  test("stopped, never started, dead and removed are down after three; running is up after two", () => {
+    for (const code of [C.exited, C.dead, C.created, C.absent]) {
+      expect(state(code, code, code)).toBe("down");
+      expect(state(code, code)).toBe("unknown");
+    }
+    expect(state(C.exited, C.running, C.running)).toBe("up");
+  });
+
+  test("a deploy recreating a container (a gap of one or two samples) posts nothing", () => {
+    expect(state(C.running, C.absent, C.absent)).toBe("unknown");
+    expect(state(C.absent, C.absent, C.running)).toBe("unknown");
+  });
+
+  test("restarting, paused and removing say nothing either way", () => {
+    for (const code of [C.restarting, C.paused, C.removing])
+      expect(state(code, code, code)).toBe("unknown");
+  });
+
+  test("no state samples (an old exporter) and stale ones are never down", () => {
+    expect(judge([seen, { source: "state", samples: [] }], at(0)).kind).toBe("unknown");
+    expect(
+      judge([seen, { source: "state", samples: series(C.exited, C.exited, C.exited) }], at(9)).kind,
+    ).toBe("unknown");
+  });
+
+  test("a stopped container is down although its health still says healthy; recovery needs both", () => {
+    const h = DOCKER_HEALTH_CODES.healthy;
+    const both = (stateVals: number[], healthVals: number[], minute: number) =>
+      judge(
+        [
+          { source: "container", samples: series(...healthVals) },
+          { source: "state", samples: series(...stateVals) },
+        ],
+        at(minute),
+      );
+    expect(both([C.exited, C.exited, C.exited], [h, h, h], 2).kind).toBe("down");
+    expect(both([C.exited, C.running, C.running], [h, h, h], 2).kind).toBe("up");
+    // running again but not yet healthy: not recovered
+    expect(
+      both(
+        [C.exited, C.running, C.running],
+        [DOCKER_HEALTH_CODES.starting, DOCKER_HEALTH_CODES.starting, DOCKER_HEALTH_CODES.starting],
+        2,
+      ).kind,
+    ).toBe("unknown");
+  });
+
+  test("a container never observed (a compose profile never started) is not down", () => {
+    const absent = series(C.absent, C.absent, C.absent);
+    expect(
+      judge(
+        [
+          { source: "container", samples: [] },
+          { source: "state", samples: absent },
+        ],
+        at(2),
+      ).kind,
+    ).toBe("unknown");
+  });
+
+  test("the down post says what happened", () => {
+    const gone = judge(
+      [
+        seen,
+        {
+          source: "state",
+          samples: series(C.absent, C.absent, C.absent).map((s) => ({
+            ...s,
+            labels: { state: "absent" },
+          })),
+        },
+      ],
+      at(2),
+    );
+    expect(gone).toMatchObject({ kind: "down", detail: expect.stringContaining("gone") });
+    const off = judge(
+      [
+        seen,
+        {
+          source: "state",
+          samples: series(C.exited, C.exited, C.exited).map((s) => ({
+            ...s,
+            labels: { state: "exited" },
+          })),
+        },
+      ],
+      at(2),
+    );
+    expect(off).toMatchObject({ kind: "down", detail: "its container is not running (exited)" });
+  });
+});
+
+describe("the evaluator reads a container's health and its running state", () => {
+  test("a traefik-like container with no probe: removal posts DOWN once, return posts RECOVERED once", async () => {
+    const C = CONTAINER_STATE_CODES;
+    const H = DOCKER_HEALTH_CODES;
+    const history = new Map<string, JudgedSample[]>();
+    const mem = memoryStore();
+    const sent: string[] = [];
+    const store: AlertStore = {
+      ...mem.store,
+      newestSamples: async (_s, metric, limit) => (history.get(metric) ?? []).slice(0, limit),
+    };
+    const evaluate = createEvaluateTask({
+      store,
+      watched: [{ subject: "traefik", sources: ["container"] }],
+    });
+    const post = createPostTask({
+      env: {
+        CATENARY_URL: "http://catenary:4012",
+        SATLINK_CATENARY_BOT_TOKEN: "t",
+        CATENARY_ALERT_HANDLE: "someone",
+      },
+      store,
+      client: {
+        openDirect: async () => ({ ok: true, value: "conv" }),
+        send: async (_c, _id, text) => {
+          sent.push(text);
+          return { ok: true, value: null };
+        },
+      },
+    });
+    const push = (metric: string, minute: number, value: number | null, labels = {}) => {
+      // null: the series has no sample this minute (a removed container's health stops)
+      if (value !== null)
+        history.set(metric, [{ ts: at(minute), value, labels }, ...(history.get(metric) ?? [])]);
+    };
+    let minute = 0;
+    const tick = async (state: number, health: number | null) => {
+      push(CONTAINER_STATE_METRIC, minute, state, {
+        state: state === C.absent ? "absent" : "running",
+      });
+      push(DOCKER_METRIC.health, minute, health);
+      clock.now = () => at(minute);
+      minute += 1;
+      await evaluate.run(new AbortController().signal);
+      await post.run(new AbortController().signal);
+    };
+    // healthy, then a deploy-style gap of two samples (nothing), then really gone for four
+    for (const [s, h] of [
+      [C.running, H.healthy],
+      [C.running, H.healthy],
+      [C.absent, null],
+      [C.absent, null],
+      [C.running, H.healthy],
+    ] as const)
+      await tick(s, h);
+    expect(sent).toEqual([]);
+    for (const [s, h] of [
+      [C.absent, null],
+      [C.absent, null],
+      [C.absent, null],
+      [C.absent, null],
+    ] as const)
+      await tick(s, h);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("DOWN: traefik is failing: its container is gone");
+    expect(mem.incidents).toMatchObject([{ subject: "traefik", signal: "state" }]);
+    for (const [s, h] of [
+      [C.running, H.starting],
+      [C.running, H.healthy],
+      [C.running, H.healthy],
+    ] as const)
+      await tick(s, h);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toContain("RECOVERED: traefik is healthy again");
   });
 });
