@@ -69,6 +69,8 @@ export const REASON_VIEW: Record<UnavailableReason, ReasonView> = {
   not_in_source: GENERIC,
   not_comparable: GENERIC,
   unrecognised_value: GENERIC,
+  collector_stale: GENERIC,
+  source_unreadable: GENERIC,
 };
 
 /** One figure as the card draws it: text or the words for why there is none. Never a number it was not given. */

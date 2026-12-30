@@ -52,6 +52,23 @@ const BAR_CELLS = 24;
 const notWired = (ticket: string, note: string): NotWired => ({ kind: "not_wired", ticket, note });
 
 /**
+ * The tile is the Alerts board's own `evaluator` reading, so the two cannot disagree. A failed read
+ * of the incident log is `unavailable`, never a count of 0 (invariant 15).
+ */
+function openAlertsReading(alerts: Snapshot["alerts"]): OverviewKpis["openAlerts"] {
+  if (alerts === null) {
+    return {
+      kind: "unavailable",
+      source: "alerts",
+      reason: "source_unreadable",
+      asOf: null,
+      stale: false,
+    };
+  }
+  return alerts.evaluator;
+}
+
+/**
  * The whole response from one snapshot. Pure: the clock is `snapshot.now`, the store reads are
  * already done, so the known-answer tests drive it with hand-built snapshots.
  */
@@ -304,11 +321,8 @@ export function buildOverview(s: Snapshot, env: OverviewEnv): OverviewResponse {
     kpis: {
       servicesHealthy,
       devAhead,
-      openAlerts: notWired(
-        "SATL-9",
-        "alert routing is not built; there is no alert state to count",
-      ),
-      mtta: notWired("SATL-9", "needs alerts, which are not wired"),
+      openAlerts: openAlertsReading(s.alerts),
+      mtta: notWired("SATL-9", "there is no acknowledgement to measure"),
       // Two readings from two collectors, never summed: watching now and active in 15 minutes are
       // different measures of different apps.
       activeUsers: {

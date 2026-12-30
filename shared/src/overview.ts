@@ -40,6 +40,10 @@ export const UNAVAILABLE_REASONS = [
   "not_comparable",
   /** A stored code this build does not know (a newer collector than this reader). */
   "unrecognised_value",
+  /** The task ran, but not within twice its interval: it has stopped, so what it last said is not current. */
+  "collector_stale",
+  /** The store could not be read for this figure just now. */
+  "source_unreadable",
 ] as const;
 export type UnavailableReason = (typeof UNAVAILABLE_REASONS)[number];
 
@@ -313,7 +317,8 @@ export interface PracticeCoverage {
 export interface OverviewKpis {
   servicesHealthy: Reading<ServicesHealthyKpi>;
   devAhead: Reading<DevAheadKpi>;
-  openAlerts: NotWired;
+  /** SATL-185: the open incidents, only while the evaluator is running. */
+  openAlerts: Reading<{ open: number }>;
   mtta: NotWired;
   activeUsers: ActiveUsersKpi;
 }

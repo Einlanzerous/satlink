@@ -687,7 +687,7 @@ export function syntheticOverview(
         "probe",
       ),
       devAhead: value({ ahead: 2, comparable: 3, oldestAgeS: 4 * 86_400 }, now, "ledger"),
-      openAlerts: wired("SATL-9"),
+      openAlerts: value({ open: 1 }, now, "alerts-evaluate"),
       mtta: wired("SATL-9"),
       activeUsers: syntheticActiveUsers(people, now),
     },

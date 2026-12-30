@@ -9,6 +9,7 @@ import {
   noEvals,
   noBox,
   noDelivery,
+  noAlerts,
 } from "../support";
 import { ASSERTION_HEADER } from "../../src/lib/access";
 import { makeGate, signToken } from "../access-fixture";
@@ -26,6 +27,7 @@ function appFor(env: { VERSION?: string; GIT_SHA?: string }) {
     evals: noEvals,
     box: noBox,
     delivery: noDelivery,
+    alerts: noAlerts,
     access: fixture.gate.middleware,
   });
 }

@@ -16,6 +16,7 @@ import {
   type PracticesScenario,
   type StorageScenario,
 } from "./seed";
+import { ALERTS_SCENARIOS, syntheticAlerts, type AlertsScenario } from "./seed-alerts";
 import { syntheticService } from "./seed-service";
 import { BOX_SCENARIOS, syntheticBox } from "./seed-box";
 import { DELIVERY_SCENARIOS, syntheticDelivery, type DeliveryScenario } from "./seed-delivery";
@@ -33,6 +34,9 @@ let evals: EvalsScenario = "value";
 
 // GET /__delivery/<value|quiet|stale|unavailable|not_wired> switches the Delivery board.
 let delivery: DeliveryScenario = "value";
+
+// GET /__alerts/<configured|not_configured|empty|detection_stopped|unknown_signal> switches the Alerts board.
+let alerts: AlertsScenario = "configured";
 
 const port = Number(process.env.MOCK_PORT ?? 4590);
 
@@ -79,6 +83,13 @@ Bun.serve({
       delivery = name;
       return new Response(delivery);
     }
+    if (url.pathname.startsWith("/__alerts/")) {
+      const name = url.pathname.slice("/__alerts/".length) as AlertsScenario;
+      if (!ALERTS_SCENARIOS.includes(name))
+        return new Response("unknown scenario", { status: 404 });
+      alerts = name;
+      return new Response(alerts);
+    }
     // A cookie breaks the API for the one browser context that set it, never the whole mock, so
     // browser tests can run side by side. `satlink-mock=down` answers 503; `signin` answers as the
     // edge does for a lapsed session, with a redirect to another origin.
@@ -113,6 +124,14 @@ Bun.serve({
       )?.[1];
       const now = DELIVERY_SCENARIOS.find((n) => n === cookie) ?? delivery;
       return Response.json(syntheticDelivery(now));
+    }
+    if (url.pathname === "/api/alerts") {
+      // A cookie picks the state for one browser context, as for the other boards.
+      const cookie = /(?:^|;\s*)satlink-alerts=(\w+)/.exec(
+        request.headers.get("cookie") ?? "",
+      )?.[1];
+      const now = ALERTS_SCENARIOS.find((n) => n === cookie) ?? alerts;
+      return Response.json(syntheticAlerts(now));
     }
     if (url.pathname === "/api/practices") return Response.json(syntheticPractices(scenario));
     const service = /^\/api\/services\/([^/]+)$/.exec(url.pathname);

@@ -16,6 +16,7 @@ import {
   noOverview,
   noPractices,
   noServices,
+  noAlerts,
 } from "../support";
 import { passingAccess } from "../access-fixture";
 
@@ -83,6 +84,7 @@ function appFor(statuses: CollectorStatus[], delivery?: DeliverySource) {
     evals: noEvals,
     box: noBox,
     delivery: delivery ?? createDelivery({ db, collectors, cacheTtlMs: 0 }),
+    alerts: noAlerts,
     access: ACCESS,
   });
 }

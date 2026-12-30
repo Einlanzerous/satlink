@@ -9,6 +9,7 @@ import type { PracticesSource } from "../src/practices/index";
 import type { EvalsSource } from "../src/evals/index";
 import type { BoxSource } from "../src/box/index";
 import type { DeliverySource } from "../src/delivery/index";
+import type { AlertsSource } from "../src/alerts/read";
 
 export const EMPTY_SUMMARY: CollectorSummary = {
   total: 0,
@@ -90,4 +91,9 @@ export const noEvals: EvalsSource = async () => {
 /** A box source for tests that are not about the box: it must never be reached. */
 export const noBox: BoxSource = async () => {
   throw new Error("box not under test");
+};
+
+/** An alerts source for tests that are not about it: it must never be reached. */
+export const noAlerts: AlertsSource = async () => {
+  throw new Error("alerts not under test");
 };

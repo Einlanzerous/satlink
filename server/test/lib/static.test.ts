@@ -21,6 +21,7 @@ import {
   noBox,
   noServices,
   noDelivery,
+  noAlerts,
 } from "../support";
 
 // client/dist is gitignored, so the test builds its own root and injects it.
@@ -58,6 +59,7 @@ const app = (staticRoot: string | undefined = root, up = true, access = OPEN) =>
     evals: noEvals,
     box: noBox,
     delivery: noDelivery,
+    alerts: noAlerts,
     access,
     staticRoot,
   });
@@ -173,6 +175,7 @@ describe("serving the built client", () => {
       evals: noEvals,
       box: noBox,
       delivery: noDelivery,
+      alerts: noAlerts,
       access: OPEN,
     });
     expect((await a.request("/")).status).toBe(404);

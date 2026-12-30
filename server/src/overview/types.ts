@@ -1,4 +1,4 @@
-import type { EvalsResponse, PracticesResponse } from "@satlink/shared";
+import type { AlertsResponse, EvalsResponse, PracticesResponse } from "@satlink/shared";
 import type { CollectorStatus } from "../collector/status.js";
 import type { DailyDiskPoint } from "../forecast.js";
 
@@ -68,4 +68,6 @@ export interface Snapshot {
   practices: PracticesResponse | null;
   /** The evals source's own answer, for the same reason; null when its read failed. */
   evals: EvalsResponse | null;
+  /** The alerts source's own answer (the open-alerts tile); null when its read failed. */
+  alerts: AlertsResponse | null;
 }

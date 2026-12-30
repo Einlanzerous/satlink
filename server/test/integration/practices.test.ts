@@ -31,7 +31,15 @@ import {
   writeScan,
 } from "../../src/practices/store";
 import { clock } from "../../src/store/types";
-import { collectorStatus, noOverview, noServices, noEvals, noBox, noDelivery } from "../support";
+import {
+  collectorStatus,
+  noOverview,
+  noServices,
+  noEvals,
+  noBox,
+  noDelivery,
+  noAlerts,
+} from "../support";
 import { passingAccess } from "../access-fixture";
 
 const { access: ACCESS, headers: ASSERTION } = await passingAccess();
@@ -437,6 +445,7 @@ describe("GET /api/practices", () => {
       evals: noEvals,
       box: noBox,
       delivery: noDelivery,
+      alerts: noAlerts,
       practices: createPractices({
         db,
         collectors: listing(run),
@@ -634,6 +643,7 @@ describe("GET /api/practices", () => {
       evals: noEvals,
       box: noBox,
       delivery: noDelivery,
+      alerts: noAlerts,
       practices: async () => {
         throw new Error("password authentication failed for user x");
       },
@@ -663,6 +673,7 @@ describe("the Overview's Practice coverage panel", () => {
       box: noBox,
       practices,
       overview: createOverview({
+        alerts: noAlerts,
         db,
         collectors,
         targets: [],
@@ -725,6 +736,7 @@ describe("the Overview's Practice coverage panel", () => {
 
   test("a failed practices read costs the panel, not the Overview", async () => {
     const overview = createOverview({
+      alerts: noAlerts,
       db,
       collectors: listing("ok"),
       targets: [],

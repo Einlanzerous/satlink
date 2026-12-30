@@ -6,6 +6,8 @@ import type { Component } from "vue";
 import { syntheticEvals, syntheticOverview, syntheticPractices } from "../dev/seed";
 import { syntheticService } from "../dev/seed-service";
 import { syntheticDelivery } from "../dev/seed-delivery";
+import { syntheticAlerts } from "../dev/seed-alerts";
+import AlertsBoard from "../src/views/AlertsBoard.vue";
 import ServicePracticesCard from "../src/components/service/ServicePracticesCard.vue";
 import { POLL_INTERVAL_MS } from "../src/composables/usePolled";
 import { PRACTICES_POLL_MS } from "../src/lib/practices";
@@ -110,6 +112,16 @@ const VIEWS: View[] = [
     loading: "Loading the delivery ledger",
     noData: "No delivery to show",
     figure: "svc-alpha",
+  },
+  {
+    name: "Alerts",
+    component: AlertsBoard,
+    path: "/alerts",
+    interval: POLL_INTERVAL_MS,
+    good: () => json(200, syntheticAlerts("configured")),
+    loading: "Loading the alerts",
+    noData: "No alerts to show",
+    figure: "svc-bravo",
   },
   {
     name: "the practices card",

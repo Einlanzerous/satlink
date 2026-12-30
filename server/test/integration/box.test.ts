@@ -16,6 +16,7 @@ import {
   noOverview,
   noPractices,
   noServices,
+  noAlerts,
 } from "../support";
 import { passingAccess } from "../access-fixture";
 
@@ -74,6 +75,7 @@ function app() {
     practices: noPractices,
     evals: noEvals,
     delivery: noDelivery,
+    alerts: noAlerts,
     box: createBox({ db, collectors, mounts: ["/data"], cacheTtlMs: 0 }),
     access: ACCESS,
   });

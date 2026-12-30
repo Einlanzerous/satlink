@@ -16,6 +16,7 @@ import { buildOverview } from "./build.js";
 import { readSnapshot } from "./read.js";
 import type { PracticesSource } from "../practices/index.js";
 import type { EvalsSource } from "../evals/index.js";
+import type { AlertsSource } from "../alerts/read.js";
 
 export type OverviewSource = (env: OverviewEnv) => Promise<OverviewResponse>;
 
@@ -50,6 +51,8 @@ export interface OverviewDeps {
   practices: PracticesSource;
   /** The evals source: the panel is its answer, shared with `GET /api/evals`. */
   evals: EvalsSource;
+  /** The alerts source: the open-alerts tile is its `evaluator` reading, shared with `GET /api/alerts`. */
+  alerts: AlertsSource;
   /** How long a built response is served again; a parameter only so tests can move it. */
   cacheTtlMs?: number;
 }
@@ -70,12 +73,13 @@ export const OVERVIEW_CACHE_TTL_MS = 10_000;
 export function createOverview(deps: OverviewDeps): OverviewSource {
   async function build(env: OverviewEnv): Promise<OverviewResponse> {
     const now = clock.now();
-    const [list, read, practices, evals] = await Promise.all([
+    const [list, read, practices, evals, alerts] = await Promise.all([
       deps.collectors.list(),
       readSnapshot(deps.db, now, deps.mounts),
       // The practices read failing costs the tile, not the whole Overview.
       deps.practices().catch(() => null),
       deps.evals().catch(() => null),
+      deps.alerts().catch(() => null),
     ]);
     return buildOverview(
       {
@@ -87,6 +91,7 @@ export function createOverview(deps: OverviewDeps): OverviewSource {
         intentionalRouters: deps.routerIntentional ?? INTENTIONAL_ROUTERS,
         practices,
         evals,
+        alerts,
         ...read,
       },
       env,

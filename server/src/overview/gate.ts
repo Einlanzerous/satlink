@@ -6,6 +6,7 @@ import { ARGOSY_COLLECTOR } from "../collector/collectors/active-users/argosy.js
 import { LYCEUM_COLLECTOR } from "../collector/collectors/active-users/lyceum.js";
 import { LLM_USAGE_COLLECTOR } from "../collector/collectors/llm-usage/metrics.js";
 import { llmUsageReasonClass } from "../collector/collectors/llm-usage/reasons.js";
+import { EVALUATE_TASK, POST_TASK } from "../alerts/task.js";
 import { PR_ROUNDS_COLLECTOR } from "../collector/collectors/pr-rounds/metrics.js";
 import { prRoundsReasonClass } from "../collector/collectors/pr-rounds/reasons.js";
 
@@ -47,6 +48,8 @@ function wiredBy(name: string): string {
   if (name === COLLECTOR.llmUsage) return "SATL-102";
   if (name === COLLECTOR.prRounds) return "SATL-163";
   if (name === COLLECTOR.system || name === COLLECTOR.temps) return "SATL-158";
+  if (name === EVALUATE_TASK) return "SATL-40";
+  if (name === POST_TASK) return "SATL-39";
   return "SATL-20";
 }
 

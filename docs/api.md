@@ -162,6 +162,28 @@ not know or a run with no environment keyed `prod`).
   intervals breaks a run. `exact` is true only when a different state was sampled within that gap just
   before; otherwise the pair has been so for at least that long.
 
+## `GET /api/alerts` (SATL-185)
+
+The Alerts board's one read. No parameters, behind the Access gate like every route, and the only alerts route:
+nothing acknowledges, silences or tests a post. Types: `shared/src/alerts.ts` (`AlertsResponse`). A store failure
+or a read past 8 s is `503 {"error":"alerts unavailable"}`; built once per 10 s, a failure is never cached.
+
+- `evaluator`: a reading of `{open}`, the count of every unresolved incident, gated on the `alerts-evaluate` run as
+  above (a stopped evaluator leaves incidents it cannot close, so no count is said).
+- `channels`: `catenary` is `{kind: "not_configured"}` (the URL, token or handle is unset: incidents are recorded and
+  nothing is sent) or `{kind: "configured", lastPostOkAt, poster}`, where `lastPostOkAt` is the newest successful post
+  or null (never posted) and `poster` is a reading of `{owed}` (events not yet delivered) from the `alerts-post`
+  run. `directPush`, `offBoxHeartbeat` and `switchyardFiling` are `not_wired` with their tickets. The destination is a
+  direct conversation, and nothing that identifies it (URL, token, handle, conversation id) is ever in the response.
+- `rules`: only the rules in force (today one, `err`), worded from the evaluator's own constants. A list, so a second
+  group is another entry.
+- `incidents`: at most 30, open first and then the most recent, each `{id, subject, signal, state: open|resolved,
+openedAt, resolvedAt, events}`. `signal` is the stored reading name as a string (`probe`, `reach`, `container`,
+  `state`, `migrated`): the client names a value it does not know in words. `events` are the `detected` and `resolved`
+  events, oldest first, each with `text` (the message) and `post`: `posted {at}`, `owed {failures, lastFailedAt}` (not
+  delivered yet, retrying or unconfigured) or `gave_up {at}` (the 24 hour window ended). Dedup keys are not exposed.
+  `moreIncidents` is true when older ones exist.
+
 ## `GET /api/overview?env=prod|dev|both` (SATL-28)
 
 The Overview board's one read. `env` defaults to `prod`; anything else is `400`, and so is a repeated `env` or an `env[]`. A store failure or a
@@ -196,7 +218,9 @@ names every one.
 `collector_unavailable`, `collector_error`, `collector_not_run` (the collector's latest run, or none),
 `no_samples` (collector fine, no sample in the last 24 h), `not_in_source` (collector fine, the
 source has nothing for this service), `not_comparable` (dev and prod not both observed),
-`unrecognised_value` (a stored code newer than this reader). Three more are only ever the `llm-usage`
+`unrecognised_value` (a stored code newer than this reader), `collector_stale` (an alert task whose latest run
+is older than twice its interval: it has stopped, so its last answer is not current) and `source_unreadable`
+(the store could not be read for that figure). Three more are only ever the `llm-usage`
 card's (SATL-102): `switchyard_unreachable` (Switchyard gave no usable answer), `producer_stale`
 (Switchyard's transcript sweep is stale, never ran or is not ok) and `token_not_instance_wide` (Satlink's
 token cannot see the whole estate); `docs/collectors/llm-usage.md` lists which stored reason is which
@@ -224,8 +248,11 @@ the latest run, so a row whose `status` is `unavailable` can still show its earl
 - `kpis`: `servicesHealthy` (the counts and a 10-point hourly trend: healthy of probed services that
   hour, taking the worst state of the hour per service; an hour with no probe is `unavailable`),
   `devAhead` (ledger `summarizeAhead`: services ahead, services comparable, age of the oldest
-  un-promoted version), `activeUsers` (SATL-32: `{argosy, lyceum}`, two readings of `{measure, count}`, `watching_now` and `active_last_15m`, never summed; see `docs/collectors/active-users.md`; `not_wired` only while a collector is not registered, a measured 0 is a `value`), and `openAlerts`, `mtta` as `not_wired`
-  naming SATL-9. The row is the design's four tiles; Practices and Evals are not KPI tiles but `panels`. The per-service Users column of the design
+  un-promoted version), `activeUsers` (SATL-32: `{argosy, lyceum}`, two readings of `{measure, count}`, `watching_now` and `active_last_15m`, never summed; see `docs/collectors/active-users.md`; `not_wired` only while a collector is not registered, a measured 0 is a `value`), `openAlerts` (SATL-185: `{open}`, the open incidents, the Alerts board's own `evaluator` reading, so a `value`
+  only while `alerts-evaluate` has finished a successful run within twice its interval, else `unavailable` with
+  `collector_not_run`, `collector_error` or `collector_stale`, and `source_unreadable` when the incident log cannot be
+  read: never a 0 made up; a measured 0 is a `value`) and `mtta` as `not_wired` naming SATL-9 (there is no acknowledgement
+  to measure). The row is the design's four tiles; Practices and Evals are not KPI tiles but `panels`. The per-service Users column of the design
   is cut.
 - `panels.llmUsage` (SATL-102): `Reading<LlmUsage>`, the full-width LLM usage card; it is not in `kpis`.
   `LlmUsage` is `{calls, notionalUsd: {today, sevenDay, floor}, inputTokens, outputTokens, turnP95Ms,

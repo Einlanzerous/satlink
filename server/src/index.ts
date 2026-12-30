@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { SERVICE_NAME } from "@satlink/shared";
 import { dbAlertStore } from "./alerts/store.js";
+import { createAlerts } from "./alerts/read.js";
 import { createEvaluateTask, createPostTask } from "./alerts/task.js";
 import { createApp } from "./app.js";
 import { collectorTask } from "./collector/run.js";
@@ -93,6 +94,7 @@ async function main(): Promise<void> {
     teamDomain: env.CF_ACCESS_TEAM_DOMAIN,
     aud: env.CF_ACCESS_AUD,
   });
+  const alerts = createAlerts({ store: alertStore, collectors: status, env });
   const practices = createPractices({ db, collectors: status });
   const evals = createEvals({ db, collectors: status });
   const app = createApp({
@@ -106,12 +108,14 @@ async function main(): Promise<void> {
       mounts: env.HOST_DISK_MOUNTS,
       practices,
       evals,
+      alerts,
     }),
     services: createServices({ db, collectors: status, targets: probeTargetNames(env) }),
     practices,
     evals,
     box: createBox({ db, collectors: status, mounts: env.HOST_DISK_MOUNTS }),
     delivery: createDelivery({ db, collectors: status }),
+    alerts,
     access: access.middleware,
     staticRoot: CLIENT_DIST,
   });

@@ -19,6 +19,7 @@ import {
   noEvals,
   noBox,
   noDelivery,
+  noAlerts,
 } from "../support";
 import { passingAccess } from "../access-fixture";
 
@@ -174,6 +175,7 @@ function appFor(statuses: CollectorStatus[], targets: readonly string[] = TARGET
     probeDatabase: async () => true,
     collectors,
     overview: createOverview({
+      alerts: noAlerts,
       db,
       collectors,
       targets,
@@ -186,6 +188,7 @@ function appFor(statuses: CollectorStatus[], targets: readonly string[] = TARGET
     evals,
     box: noBox,
     delivery: noDelivery,
+    alerts: noAlerts,
     access: ACCESS,
   });
 }
@@ -253,10 +256,10 @@ describe("known answers over seeded samples", () => {
     for (const k of ["argosy", "lyceum"] as const) {
       expect(r.kpis.activeUsers[k]).toMatchObject({ kind: "not_wired", ticket: "SATL-32" });
     }
-    for (const k of ["openAlerts", "mtta"] as const) {
-      expect(r.kpis[k].kind).toBe("not_wired");
-      expect(r.kpis[k]).toHaveProperty("ticket");
-    }
+    // The alerts source here throws (not under test): the tile is unavailable, never a 0.
+    // `mtta` has nothing to measure until there is an acknowledgement.
+    expect(r.kpis.openAlerts).toMatchObject({ kind: "unavailable", reason: "source_unreadable" });
+    expect(r.kpis.mtta).toMatchObject({ kind: "not_wired", ticket: "SATL-9" });
     // The design's KPI row has no Practices or Evals tile: they are panels.
     expect(Object.keys(r.kpis).sort()).toEqual([
       "activeUsers",
@@ -473,6 +476,7 @@ describe("known answers over seeded samples", () => {
     ]);
     const collectors = { ...noCollectors, list: async () => allOk };
     const overview = createOverview({
+      alerts: noAlerts,
       db,
       collectors,
       targets: TARGETS,
@@ -499,6 +503,7 @@ describe("known answers over seeded samples", () => {
     ]);
     const collectors = { ...noCollectors, list: async () => allOk };
     const overview = createOverview({
+      alerts: noAlerts,
       db,
       collectors,
       targets: TARGETS,
@@ -642,6 +647,7 @@ describe("the route sits behind the fail-closed gate", () => {
       evals: noEvals,
       box: noBox,
       delivery: noDelivery,
+      alerts: noAlerts,
       overview: async () => {
         throw new Error("password authentication failed for user");
       },
@@ -807,6 +813,7 @@ describe("one build serves concurrent requests", () => {
     return {
       builds: () => builds,
       overview: createOverview({
+        alerts: noAlerts,
         db,
         collectors,
         targets: TARGETS,

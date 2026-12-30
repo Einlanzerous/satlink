@@ -275,6 +275,58 @@ describe("OverviewBoard", () => {
     expect(states.filter((s) => s === "healthy")).toHaveLength(18);
   });
 
+  test("the open-alerts tile: a count is a measurement, an unavailable evaluator is words", async () => {
+    const seed = syntheticOverview("prod");
+    const tileOf = (w: Awaited<ReturnType<typeof board>>) =>
+      w.get("section[aria-label='Open alerts']");
+    fetchMock.mockResolvedValue(json(200, seed));
+    const some = await board();
+    expect(tileOf(some).get("[data-open-alerts]").text()).toBe("1");
+    expect(tileOf(some).text()).toContain("open");
+    // The MTTA reading beside it stays not wired: there is no acknowledgement to measure.
+    expect(tileOf(some).text()).toContain("Wired by SATL-9");
+
+    // A measured zero is drawn as a zero: the evaluator is running and nothing is open.
+    fetchMock.mockResolvedValue(
+      json(200, {
+        ...seed,
+        kpis: {
+          ...seed.kpis,
+          openAlerts: {
+            kind: "value",
+            source: "alerts-evaluate",
+            asOf: seed.generatedAt,
+            stale: false,
+            value: { open: 0 },
+          },
+        },
+      }),
+    );
+    const none = await board();
+    expect(tileOf(none).get("[data-open-alerts]").text()).toBe("0");
+
+    // The evaluator is not running: no number at all.
+    fetchMock.mockResolvedValue(
+      json(200, {
+        ...seed,
+        kpis: {
+          ...seed.kpis,
+          openAlerts: {
+            kind: "unavailable",
+            source: "alerts-evaluate",
+            reason: "collector_stale",
+            asOf: seed.generatedAt,
+            stale: true,
+          },
+        },
+      }),
+    );
+    const stopped = await board();
+    expect(tileOf(stopped).find("[data-open-alerts]").exists()).toBe(false);
+    expect(tileOf(stopped).text()).toContain("Unavailable");
+    expect(tileOf(stopped).text()).toContain("has not finished a run recently");
+  });
+
   test("container memory: usage with a limit, no-limit named as such, never a made-up limit", async () => {
     fetchMock.mockResolvedValue(json(200, syntheticOverview("prod")));
     const w = await board();
@@ -397,6 +449,7 @@ describe("an all-unavailable overview", () => {
         ...seed.kpis,
         servicesHealthy: u("probe"),
         devAhead: u("ledger"),
+        openAlerts: u("alerts-evaluate"),
         activeUsers: { argosy: u("active-users-argosy"), lyceum: u("active-users-lyceum") },
       },
       panels: {

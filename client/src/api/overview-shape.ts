@@ -161,7 +161,8 @@ export function isOverview(body: unknown, env: OverviewEnv): body is OverviewRes
       (v) =>
         rec(v) && num(v.ahead) && num(v.comparable) && (v.oldestAgeS === null || num(v.oldestAgeS)),
     ) &&
-    ["openAlerts", "mtta"].every((k) => reading(kpis[k])) &&
+    reading(kpis.openAlerts, (v) => rec(v) && num(v.open)) &&
+    reading(kpis.mtta) &&
     rec(panels) &&
     reading(panels.practiceCoverage, coverage) &&
     reading(panels.evals, prReviewerEval) &&

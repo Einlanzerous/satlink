@@ -19,6 +19,7 @@ import {
   noPractices,
   noServices,
   noDelivery,
+  noAlerts,
 } from "../support";
 import { passingAccess } from "../access-fixture";
 
@@ -88,6 +89,7 @@ function appFor(statuses: CollectorStatus[], evals?: EvalsSource) {
     probeDatabase: async () => true,
     collectors,
     overview: createOverview({
+      alerts: noAlerts,
       db,
       collectors,
       targets: [],
@@ -101,6 +103,7 @@ function appFor(statuses: CollectorStatus[], evals?: EvalsSource) {
     evals: source,
     box: noBox,
     delivery: noDelivery,
+    alerts: noAlerts,
     access: ACCESS,
   });
 }

@@ -22,6 +22,8 @@ export const REASON_TEXT: Record<UnavailableReason, string> = {
   not_in_source: "The source has nothing for this service.",
   not_comparable: "Dev and prod are not both observed.",
   unrecognised_value: "A newer collector wrote a value this build does not know.",
+  collector_stale: "The task has not finished a run recently, so its last answer is not current.",
+  source_unreadable: "The store could not be read for this just now.",
 };
 
 export interface ReadingText {

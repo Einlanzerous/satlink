@@ -64,7 +64,24 @@ export interface AlertStore {
   recentIncidents(limit: number): Promise<Incident[]>;
   /** The newest successful post, or null when none ever got through. */
   lastPostOk(): Promise<Date | null>;
+  /** What happened to these incidents and to each message about them (the Alerts page). */
+  eventLog(incidentIds: readonly string[]): Promise<EventLog>;
 }
+
+/** An incident's `detected` and `resolved` events, each with the outcome of posting it. */
+export interface LoggedEvent {
+  incidentId: string;
+  kind: PostableKind;
+  ts: Date;
+  text: string;
+  /** The newest `post_ok` for it, or null. */
+  postedAt: Date | null;
+  failures: number;
+  lastFailedAt: Date | null;
+  /** The retries ended (`GAVE_UP`) at this time, or null. */
+  gaveUpAt: Date | null;
+}
+export type EventLog = LoggedEvent[];
 
 /**
  * Catenary's dedup key for one event: a UUID derived from the incident id and the event kind
@@ -204,6 +221,60 @@ export function dbAlertStore(db: Db): AlertStore {
         .from(incidents)
         .orderBy(sql`${incidents.resolvedAt} IS NOT NULL`, desc(incidents.openedAt))
         .limit(limit),
+
+    async eventLog(incidentIds) {
+      if (incidentIds.length === 0) return [];
+      const events = await db
+        .select()
+        .from(incidentEvents)
+        .where(
+          and(
+            inArray(incidentEvents.incidentId, [...incidentIds]),
+            inArray(incidentEvents.kind, ["detected", "resolved"]),
+          ),
+        )
+        .orderBy(asc(incidentEvents.ts), asc(incidentEvents.id));
+      // Aggregated in the database: a day of retries is about 100 rows per event.
+      const posts = await db
+        .select({
+          clientId: incidentEvents.clientId,
+          kind: incidentEvents.kind,
+          detail: sql<boolean>`bool_or(${incidentEvents.detail} = ${GAVE_UP})`,
+          n: count(),
+          last: max(incidentEvents.ts),
+        })
+        .from(incidentEvents)
+        .where(
+          and(
+            inArray(incidentEvents.incidentId, [...incidentIds]),
+            inArray(incidentEvents.kind, ["post_ok", "post_failed"]),
+          ),
+        )
+        .groupBy(incidentEvents.clientId, incidentEvents.kind);
+      const ok = new Map<string, Date>();
+      const failed = new Map<string, { n: number; last: Date | null; gaveUp: boolean }>();
+      for (const p of posts) {
+        if (p.kind === "post_ok") {
+          if (p.last) ok.set(p.clientId, p.last);
+        } else {
+          failed.set(p.clientId, { n: Number(p.n), last: p.last, gaveUp: p.detail });
+        }
+      }
+      return events.map((e) => {
+        const f = failed.get(e.clientId);
+        return {
+          incidentId: e.incidentId,
+          kind: e.kind as PostableKind,
+          ts: e.ts,
+          text: e.detail,
+          postedAt: ok.get(e.clientId) ?? null,
+          // A give-up row is the end of the retries, not a failed attempt.
+          failures: f ? Math.max(0, f.n - (f.gaveUp ? 1 : 0)) : 0,
+          lastFailedAt: f?.last ?? null,
+          gaveUpAt: f?.gaveUp ? f.last : null,
+        };
+      });
+    },
 
     async lastPostOk() {
       const [row] = await db
