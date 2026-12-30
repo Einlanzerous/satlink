@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.22.0](https://github.com/Einlanzerous/satlink/compare/v0.21.0...v0.22.0) (2026-12-30)
+
+
+### Features
+
+* **alerts:** Alerts page, GET /api/alerts and the open-alerts tile (SATL-185) ([#142](https://github.com/Einlanzerous/satlink/issues/142)) ([03e2719](https://github.com/Einlanzerous/satlink/commit/03e27191c935f52fa017d8fd0c4d983c18230700))
+* **alerts:** check amber's /readyz directly (SATL-192) ([#140](https://github.com/Einlanzerous/satlink/issues/140)) ([56064e4](https://github.com/Einlanzerous/satlink/commit/56064e4b6dc66d24cd4333cdef9d217e77682e7a))
+* **alerts:** incidents and incident_events tables, separate evaluate and post tasks (SATL-40) ([#139](https://github.com/Einlanzerous/satlink/issues/139)) ([5216283](https://github.com/Einlanzerous/satlink/commit/52162830a19cc0ef076d1fcf030ff043370e6636))
+* **alerts:** retry Catenary posts for 24 hours with the same client_id (SATL-184) ([#141](https://github.com/Einlanzerous/satlink/issues/141)) ([b37bc4b](https://github.com/Einlanzerous/satlink/commit/b37bc4b8d0d5ba10510198932c83b59f9541b66b))
+
+
+### Bug Fixes
+
+* **alerts:** a stopped or removed container posts DOWN (SATL-181) ([#138](https://github.com/Einlanzerous/satlink/issues/138)) ([789ce45](https://github.com/Einlanzerous/satlink/commit/789ce450bac4c6d2f60ca6ab4eeaee6c3038196a))
+* **alerts:** watch alembic, paquebot and postgres-paquebot; report compose drift (SATL-195) ([#137](https://github.com/Einlanzerous/satlink/issues/137)) ([587f8fd](https://github.com/Einlanzerous/satlink/commit/587f8fdd2866bdc76ad98190f13321c969e8e041))
+
 ## [0.21.0](https://github.com/Einlanzerous/satlink/compare/v0.20.1...v0.21.0) (2026-12-27)
 
 
