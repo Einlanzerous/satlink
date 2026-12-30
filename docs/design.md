@@ -294,7 +294,7 @@ each is rotated when a leak is suspected or its holder changes (the database rol
 a new Signet value and a restart; the Switchyard token and the Catenary bot token by revoke and
 re-mint).
 
-## Alerts (SATL-39)
+## Alerts (SATL-39, SATL-40)
 
 Satlink posts to Catenary when a service goes down and when it recovers. Uptime Kuma is retired (SERV-473), so
 there is one bot (`satlink`), one token (`SATLINK_CATENARY_BOT_TOKEN`) and one reader: the bot's direct
@@ -316,14 +316,33 @@ yet, so a post is seen when a client is open.
 - **Thresholds.** 3 failing samples in a row are down and 2 healthy ones are recovered, so a deploy's
   restart posts nothing. A stale sample, a hole over 2 minutes, `unprobed` or a failed source collector
   is unknown and changes nothing: absence is never down and never recovered.
-- **Exactly once.** `alert_state` holds one row per service: its state and the post, with the
-  `client_id` Catenary dedups on, written before the send. A failed post stays owed and is sent again
-  every 30 s with the same id, across restarts. A newer transition replaces a post that never got
-  through, so an outage of Catenary ends in one `RECOVERED` message, not a backlog.
-- **Unconfigured** (no `CATENARY_URL`, token or handle) the `alerts` task reports `unavailable` and
-  records no state, so whatever is down when it is configured posts then.
-- **Not here:** an incident history and post log (SATL-40), the Routing page and the Overview's open
-  alert count (SATL-9).
+- **Two tasks, one log** (SATL-40). `alerts-evaluate` (every 60 s) judges each watched service from its stored
+  samples and opens or resolves an incident; `alerts-post` (every 30 s) sends what the log says is owed. They
+  share only the database, so a hung Catenary never delays detection, and neither is a collector (invariant 12).
+- **Incidents.** `incidents` has one row per outage (`subject`, `signal` = the reading that opened it,
+  `state`, `opened_at` = its first bad sample, `resolved_at`). A partial unique index allows one unresolved
+  incident per subject, so a restart or a second evaluator cannot open a duplicate; the streak is read from
+  stored sample timestamps and the open row is the only memory, so re-evaluating the same samples changes
+  nothing. `state` admits the five values of SATL-40 but only `detected` and `resolved` are written.
+- **Events.** `incident_events` is append-only: `detected`, `resolved`, and for each attempt to post one of
+  those, `post_ok` or `post_failed`. `ts` is the store clock. Opening or resolving writes the incident and its
+  event in one transaction. `client_id` is a UUID derived from the incident id and the event kind
+  (`clientIdFor`), stored on the event and repeated on its post events, so what is owed is a `detected` or
+  `resolved` event with no `post_ok` for its `client_id`, and a retry always sends the same id, across restarts.
+  `detail` is the exact message for `detected`/`resolved` and a fixed phrase with at most an HTTP status for
+  `post_failed`, never a response body.
+- **Unconfigured** (no `CATENARY_URL`, token or handle) incidents are still recorded and `alerts-post` reports
+  `unavailable` with the reason, so what is owed posts when Catenary is wired up.
+- **For the Alerts page** (SATL-185): `recentIncidents` (open first), `lastPostOk` (the Catenary channel's
+  last successful post) and the `alerts-evaluate` run in the collector status (its freshness).
+- **Cutover from SATL-39.** Migration 0005 copies `alert_state` (one row per service) into the new tables in the
+  same transaction: a service down and posted becomes an open incident with a `post_ok`; down and unposted an
+  open incident whose `detected` event is owed under its old `client_id` (so a post that did get through is
+  deduplicated by Catenary); a recovery still owed a resolved incident with the `resolved` event owed; a row
+  that only says "fine" nothing. `alert_state` is not read or written any more but is kept for one release so
+  the previous image runs after a rollback (migration rule 2); a rolled-back image resumes from the table as of
+  the migration, so it may repeat a post made since. A follow-up drops it.
+- **Not here:** the Routing page and the Overview's open alert count (SATL-185).
 
 ## Per-actor tokens
 

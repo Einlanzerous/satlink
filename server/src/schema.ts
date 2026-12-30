@@ -12,6 +12,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -133,8 +134,9 @@ export const collectorState = pgTable(
 );
 
 /**
- * The alert outbox (SATL-39): the last state change of each watched service and whether its
- * Catenary post got through. Current state, not history (the incident log is SATL-40).
+ * Retired by SATL-40: the alert outbox of SATL-39, one row per service. Nothing reads or writes it
+ * now; migration 0005 copied it into `incidents` and `incident_events`. Kept for one release so the
+ * previous image still runs after a rollback (migration rule 2), then dropped by a follow-up.
  */
 export const alertState = pgTable("alert_state", {
   subject: text("subject").primaryKey(),
@@ -145,6 +147,86 @@ export const alertState = pgTable("alert_state", {
   message: text("message").notNull(),
   postedAt: timestamp("posted_at", { withTimezone: true, mode: "date" }),
 });
+
+export const INCIDENT_STATES = [
+  "detected",
+  "investigating",
+  "mitigated",
+  "resolved",
+  "retro",
+] as const;
+export type IncidentState = (typeof INCIDENT_STATES)[number];
+
+export const INCIDENT_EVENT_KINDS = ["detected", "resolved", "post_ok", "post_failed"] as const;
+export type IncidentEventKind = (typeof INCIDENT_EVENT_KINDS)[number];
+
+/**
+ * One row per incident (SATL-40). A partial unique index allows one unresolved incident per
+ * subject, so a restart or a second evaluator can never open a duplicate. Only `detected` and
+ * `resolved` are written today; the other states exist for the incident board (SATL-8).
+ */
+export const incidents = pgTable(
+  "incidents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    subject: text("subject").notNull(),
+    /** The reading that opened it: `probe`, `reach` or `container` (`migrated` for a 0004 row). */
+    signal: text("signal").notNull(),
+    state: text("state").$type<IncidentState>().notNull(),
+    /** When the failure began, by its first bad sample; the `detected` event's `ts` is later. */
+    openedAt: timestamp("opened_at", { withTimezone: true, mode: "date" }).notNull(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true, mode: "date" }),
+  },
+  (t) => [
+    uniqueIndex("incidents_one_open_per_subject")
+      .on(t.subject)
+      .where(sql`${t.resolvedAt} IS NULL`),
+    index("incidents_opened_at_idx").on(t.openedAt),
+    check(
+      "incidents_state_valid",
+      sql`${t.state} IN ('detected', 'investigating', 'mitigated', 'resolved', 'retro')`,
+    ),
+    // A resolved incident has a resolution time and an unresolved one has none.
+    check(
+      "incidents_resolved_consistent",
+      sql`(${t.state} = 'resolved') = (${t.resolvedAt} IS NOT NULL)`,
+    ),
+  ],
+);
+
+/**
+ * Append-only log of what happened to an incident: it was detected or resolved, and each attempt
+ * to post that to Catenary. `ts` is the store clock. `client_id` is Catenary's dedup key: set on a
+ * `detected` or `resolved` event and repeated on the `post_ok` and `post_failed` events about it,
+ * so "what is still owed" is a join on it. `detail` is the exact message for `detected` and
+ * `resolved`, and a fixed failure phrase (never a response body) for `post_failed`.
+ */
+export const incidentEvents = pgTable(
+  "incident_events",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    incidentId: uuid("incident_id")
+      .notNull()
+      .references(() => incidents.id),
+    ts: timestamp("ts", { withTimezone: true, mode: "date" }).notNull(),
+    kind: text("kind").$type<IncidentEventKind>().notNull(),
+    clientId: uuid("client_id").notNull(),
+    detail: text("detail").notNull(),
+  },
+  (t) => [
+    index("incident_events_incident_idx").on(t.incidentId, t.ts),
+    index("incident_events_ts_idx").on(t.ts),
+    // One subject event and one success per client_id, however many times a retry ran.
+    uniqueIndex("incident_events_client_kind_uniq")
+      .on(t.clientId, t.kind)
+      .where(sql`${t.kind} <> 'post_failed'`),
+    check(
+      "incident_events_kind_valid",
+      sql`${t.kind} IN ('detected', 'resolved', 'post_ok', 'post_failed')`,
+    ),
+    check("incident_events_detail_bounded", sql`char_length(${t.detail}) <= 1000`),
+  ],
+);
 
 /**
  * One row per stored practices scan, written in the same transaction as its cells, so a scan is
