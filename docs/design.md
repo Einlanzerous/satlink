@@ -345,8 +345,15 @@ yet, so a post is seen when a client is open.
   `resolved` event with no `post_ok` for its `client_id`, and a retry always sends the same id, across restarts.
   `detail` is the exact message for `detected`/`resolved` and a fixed phrase with at most an HTTP status for
   `post_failed`, never a response body.
+- **Retry** (SATL-184). A failed post is recorded as `post_failed` (HTTP status or "no answer", never a body)
+  and the event stays owed. It is tried again with the same `client_id` after 30 s, doubling per failure up to
+  15 min, so a day of outage is about 100 rows per event. 24 hours after the event a final `post_failed`
+  ("gave up") ends it: Catenary being down for a day loses nothing, longer loses the oldest. Within one
+  incident the recovery never overtakes its down post. A tick ends at the first failure that says nothing about
+  one event (no answer, 5xx, 401/403, 408/429) because each try can cost its full 5 s timeout; the poster is
+  its own task, so evaluation is never delayed by it.
 - **Unconfigured** (no `CATENARY_URL`, token or handle) incidents are still recorded and `alerts-post` reports
-  `unavailable` with the reason, so what is owed posts when Catenary is wired up.
+  `unavailable` with the reason, so what is owed, and under 24 h old, posts when Catenary is wired up.
 - **For the Alerts page** (SATL-185): `recentIncidents` (open first), `lastPostOk` (the Catenary channel's
   last successful post) and the `alerts-evaluate` run in the collector status (its freshness).
 - **Cutover from SATL-39.** Migration 0005 copies `alert_state` (one row per service) into the new tables in the

@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import postgres from "postgres";
 
 import type { Watched } from "../../src/alerts/judge";
-import { clientIdFor, dbAlertStore } from "../../src/alerts/store";
+import { GAVE_UP, clientIdFor, dbAlertStore } from "../../src/alerts/store";
 import { createEvaluateTask, createPostTask } from "../../src/alerts/task";
 import { createDatabase } from "../../src/db";
 import { runMigrations } from "../../src/lib/migrate";
@@ -192,6 +192,8 @@ describe("the evaluator and poster over the real store", () => {
     status = 503;
     await expect(post()).rejects.toThrow("HTTP 503");
     status = 200;
+    // The failed event waits out its gap, then goes.
+    clock.now = () => new Date(Date.now() + 60_000);
     expect(await post()).toMatchObject({ status: "ok", note: "1 posted" });
     expect(await post()).toEqual({ status: "ok", samplesWritten: 0 });
     expect([...messages.values()]).toEqual([expect.stringMatching(/^DOWN: lyceum /)]);
@@ -242,6 +244,47 @@ describe("the evaluator and poster over the real store", () => {
   });
 });
 
+describe("retry over the real store", () => {
+  test("failed attempts are counted per event and a give-up ends the retries", async () => {
+    const store = dbAlertStore(db);
+    clock.now = () => new Date("2026-12-20T10:00:00Z");
+    await store.open({ subject: "lyceum", signal: "probe", since: clock.now(), message: "m" });
+    const [owed] = await store.owedPosts();
+    expect(owed).toMatchObject({ failures: 0, lastFailedAt: null });
+    clock.now = () => new Date("2026-12-20T10:01:00Z");
+    await store.recordPostFailed(owed!, "catenary send failed: HTTP 503");
+    clock.now = () => new Date("2026-12-20T10:02:00Z");
+    await store.recordPostFailed(owed!, "catenary send failed: HTTP 503");
+    expect(await store.owedPosts()).toEqual([
+      { ...owed!, failures: 2, lastFailedAt: new Date("2026-12-20T10:02:00Z") },
+    ]);
+    await store.recordPostFailed(owed!, GAVE_UP);
+    expect(await store.owedPosts()).toEqual([]);
+    expect(await store.lastPostOk()).toBeNull();
+  });
+
+  test("a refused post is recorded as post_failed with its status and retried under the same id", async () => {
+    await probe(db, "lyceum", GONE, GONE, GONE);
+    await evaluate();
+    status = 503;
+    await expect(post()).rejects.toThrow("HTTP 503");
+    // Inside the gap nothing is sent at all.
+    status = 200;
+    expect(await post()).toEqual({ status: "ok", samplesWritten: 0 });
+    expect(messages.size).toBe(0);
+    const [failed] = await rows<{ detail: string; client_id: string }>(
+      sql`SELECT detail, client_id FROM incident_events WHERE kind = 'post_failed'`,
+    );
+    expect(failed!.detail).toBe("catenary open conversation failed: HTTP 503");
+    // After the gap it goes, under the id the event already had.
+    const real = clock.now;
+    clock.now = () => new Date(real().getTime() + 60_000);
+    expect(await post()).toMatchObject({ note: "1 posted" });
+    expect([...messages.keys()]).toEqual([failed!.client_id]);
+    expect(await kinds()).toEqual(["detected", "post_failed", "post_ok"]);
+  });
+});
+
 describe("the cutover from a populated alert_state (migration 0005)", () => {
   const migrations = fileURLToPath(new URL("../../drizzle/migrations", import.meta.url));
   const cutoverName = `${new URL(url).pathname.slice(1).replace(/_test$/, "")}_cutover_test`;
@@ -255,7 +298,9 @@ describe("the cutover from a populated alert_state (migration 0005)", () => {
   let cdb: Db;
   const tmp = mkdtempSync(join(tmpdir(), "satlink-cutover-"));
 
-  const T = (m: number) => new Date(Date.UTC(2026, 11, 20, 10, m));
+  // Minutes from an hour ago: a 0004 post still owed is inside the 24 h retry window.
+  const BASE = Date.now() - 60 * 60_000;
+  const T = (m: number) => new Date(BASE + m * 60_000);
   const ID = {
     downPosted: "11111111-1111-4111-8111-111111111111",
     downOwed: "22222222-2222-4222-8222-222222222222",
