@@ -11,7 +11,10 @@ const MAX_BODY_BYTES = 64 * 1024;
 
 const Conversation = z.object({ id: z.uuid() });
 
-export type CatenaryResult<T> = { ok: true; value: T } | { ok: false; reason: string };
+export type CatenaryResult<T> =
+  | { ok: true; value: T }
+  /** `status` is the HTTP status when Catenary answered; absent when it did not (no answer). */
+  | { ok: false; reason: string; status?: number };
 
 export interface CatenaryClient {
   /** Find-or-create, so asking again is harmless; returns the conversation id. */
@@ -56,7 +59,11 @@ export function createCatenaryClient(config: {
       });
       if (res.status < 200 || res.status >= 300) {
         await res.body?.cancel();
-        return { ok: false, reason: `catenary ${what} failed: HTTP ${res.status}` };
+        return {
+          ok: false,
+          reason: `catenary ${what} failed: HTTP ${res.status}`,
+          status: res.status,
+        };
       }
       const text = await readCapped(res, MAX_BODY_BYTES);
       if (text === null) return { ok: false, reason: `catenary ${what} failed: oversize answer` };

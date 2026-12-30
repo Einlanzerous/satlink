@@ -3,8 +3,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { createCatenaryClient, type CatenaryClient } from "../../src/alerts/catenary";
 import { judge, type JudgedSample, type Source, type Watched } from "../../src/alerts/judge";
-import { clientIdFor, type AlertStore, type Incident } from "../../src/alerts/store";
-import { createEvaluateTask, createPostTask } from "../../src/alerts/task";
+import { GAVE_UP, clientIdFor, type AlertStore, type Incident } from "../../src/alerts/store";
+import {
+  RETRY_WINDOW_MS,
+  backoffMs,
+  createEvaluateTask,
+  createPostTask,
+} from "../../src/alerts/task";
 import { clock } from "../../src/store/types";
 
 const WEB: Watched = { subject: "lyceum", sources: ["probe"] };
@@ -145,15 +150,26 @@ function memoryStore() {
         .filter(
           (e) =>
             (e.kind === "detected" || e.kind === "resolved") &&
-            !events.some((p) => p.kind === "post_ok" && p.clientId === e.clientId),
+            !events.some(
+              (p) =>
+                p.clientId === e.clientId &&
+                (p.kind === "post_ok" || (p.kind === "post_failed" && p.detail === GAVE_UP)),
+            ),
         )
-        .map((e) => ({
-          incidentId: e.incidentId,
-          kind: e.kind as "detected" | "resolved",
-          ts: e.ts,
-          clientId: e.clientId,
-          text: e.detail,
-        })),
+        .map((e) => {
+          const failed = events.filter(
+            (p) => p.kind === "post_failed" && p.clientId === e.clientId,
+          );
+          return {
+            incidentId: e.incidentId,
+            kind: e.kind as "detected" | "resolved",
+            ts: e.ts,
+            clientId: e.clientId,
+            text: e.detail,
+            failures: failed.length,
+            lastFailedAt: failed.at(-1)?.ts ?? null,
+          };
+        }),
     recordPostOk: async (p) => {
       events.push({
         incidentId: p.incidentId,
@@ -184,11 +200,14 @@ function harness(env: Record<string, string> = FULL_ENV) {
   const delivered = new Map<string, string>();
   const attempts: string[] = [];
   let online = true;
+  /** Answers `send` with this failure instead of delivering, while set. */
+  let sendFails: { reason: string; status?: number } | null = null;
   const client: CatenaryClient = {
     openDirect: async () =>
       online ? { ok: true, value: "conv" } : { ok: false, reason: "catenary down" },
     send: async (_c, clientId, text) => {
       attempts.push(clientId);
+      if (sendFails) return { ok: false, ...sendFails };
       delivered.set(clientId, text);
       return { ok: true, value: null };
     },
@@ -204,10 +223,16 @@ function harness(env: Record<string, string> = FULL_ENV) {
     evaluate: () => evaluate.run(signal()),
     post: () => post.run(signal()),
     setOnline: (v: boolean) => (online = v),
+    failSends: (f: { reason: string; status?: number } | null) => (sendFails = f),
+    /** Moves the store clock to this many ms after the last sample, without a new sample. */
+    later(ms: number) {
+      clock.now = () => new Date(at(minute - 1).getTime() + ms);
+    },
     /** One minute passes with this reading, then the evaluator runs (and only it). */
     async sample(value: number) {
-      mem.history.unshift({ ts: at(minute), value, labels: { cause: "http-503" } });
-      clock.now = () => at(minute);
+      const t = at(minute);
+      mem.history.unshift({ ts: t, value, labels: { cause: "http-503" } });
+      clock.now = () => t;
       minute += 1;
       return evaluate.run(signal());
     },
@@ -336,8 +361,112 @@ describe("the post task", () => {
     await h.check(UP).catch(() => {});
     await h.check(UP).catch(() => {});
     h.setOnline(true);
-    await h.check(UP);
+    await h.sample(UP);
+    h.later(20 * 60_000);
+    await h.post();
     expect([...h.delivered.values()].map((t) => t.split(":")[0])).toEqual(["DOWN", "RECOVERED"]);
+  });
+
+  test("a failed event waits out a growing gap, then goes again with the same client_id", async () => {
+    const h = harness();
+    for (const v of [GONE, GONE, GONE]) await h.sample(v);
+    h.failSends({ reason: "catenary send failed: HTTP 503", status: 503 });
+    const id = clientIdFor(h.incidents[0]!.id, "detected");
+    await expect(h.post()).rejects.toThrow("HTTP 503");
+    expect(h.attempts).toEqual([id]);
+    // Too soon after the failure: nothing is sent, nothing is recorded.
+    h.later(backoffMs(1) - 1);
+    expect(await h.post()).toEqual({ status: "ok", samplesWritten: 0 });
+    expect(h.attempts).toHaveLength(1);
+    h.later(backoffMs(1));
+    await expect(h.post()).rejects.toThrow();
+    h.later(backoffMs(1) + backoffMs(2) - 1);
+    await h.post();
+    expect(h.attempts).toEqual([id, id]);
+    h.failSends(null);
+    h.later(backoffMs(1) + backoffMs(2) + backoffMs(3));
+    expect(await h.post()).toMatchObject({ note: "1 posted" });
+    expect(h.attempts).toEqual([id, id, id]);
+    expect(h.events.filter((e) => e.kind === "post_failed")).toHaveLength(2);
+    expect(backoffMs(40)).toBe(15 * 60_000);
+  });
+
+  test("after 24 hours the event is recorded as failed once and never tried again", async () => {
+    const h = harness();
+    h.failSends({ reason: "catenary send failed: no answer" });
+    for (const v of [GONE, GONE, GONE]) await h.sample(v);
+    await expect(h.post()).rejects.toThrow();
+    h.later(RETRY_WINDOW_MS - 1_000);
+    await expect(h.post()).rejects.toThrow();
+    h.failSends(null);
+    h.later(RETRY_WINDOW_MS + 1_000);
+    expect(await h.post()).toEqual({ status: "ok", samplesWritten: 0, note: "1 given up" });
+    expect(await h.post()).toEqual({ status: "ok", samplesWritten: 0 });
+    expect(h.delivered.size).toBe(0);
+    expect(h.events.filter((e) => e.detail === GAVE_UP)).toHaveLength(1);
+  });
+
+  test("Catenary being down ends the tick; one event refused for itself does not", async () => {
+    const h = harness();
+    const second: Watched = { subject: "argosy", sources: ["probe"] };
+    const evaluateBoth = createEvaluateTask({ store: h.store, watched: [WEB, second] });
+    for (const v of [GONE, GONE, GONE]) await h.sample(v);
+    h.history.length = 0;
+    // The two incidents share the history: both subjects read the same samples.
+    h.history.push(...[2, 1, 0].map((m) => ({ ts: at(m + 3), value: GONE, labels: null })));
+    clock.now = () => at(5);
+    await evaluateBoth.run(new AbortController().signal);
+    expect(h.incidents).toHaveLength(2);
+    h.failSends({ reason: "catenary send failed: HTTP 503", status: 503 });
+    await expect(h.post()).rejects.toThrow();
+    expect(h.attempts).toHaveLength(1);
+    h.later(5 * 60_000);
+    h.failSends({ reason: "catenary send failed: HTTP 400", status: 400 });
+    await expect(h.post()).rejects.toThrow("400");
+    // The first event was tried again and refused, and the second was still tried in the same tick.
+    expect(h.attempts).toHaveLength(3);
+  });
+
+  test("a recovery never overtakes the down post of its own incident", async () => {
+    const h = harness();
+    for (const v of [GONE, GONE, GONE]) await h.sample(v);
+    h.failSends({ reason: "catenary send failed: HTTP 400", status: 400 });
+    await expect(h.post()).rejects.toThrow();
+    for (const v of [UP, UP]) await h.sample(v);
+    expect(h.events.map((e) => e.kind)).toContain("resolved");
+    // The down post fails again and the recovery behind it is not even tried.
+    await expect(h.post()).rejects.toThrow();
+    expect(h.attempts).toHaveLength(2);
+    h.failSends(null);
+    // Still inside the gap after the second failure: nothing goes, in either order.
+    h.later(backoffMs(2) - 1);
+    expect(await h.post()).toEqual({ status: "ok", samplesWritten: 0 });
+    expect(h.delivered.size).toBe(0);
+    h.later(backoffMs(2));
+    expect(await h.post()).toMatchObject({ note: "2 posted" });
+    expect([...h.delivered.values()].map((t) => t.split(":")[0])).toEqual(["DOWN", "RECOVERED"]);
+  });
+
+  test("a hung Catenary does not delay evaluation", async () => {
+    const mem = memoryStore();
+    let release: () => void = () => {};
+    const hung: CatenaryClient = {
+      openDirect: () => new Promise(() => {}),
+      send: () => new Promise((resolve) => (release = () => resolve({ ok: true, value: null }))),
+    };
+    const post = createPostTask({ env: FULL_ENV, store: mem.store, client: hung });
+    const evaluate = createEvaluateTask({ store: mem.store, watched: [WEB] });
+    clock.now = () => at(2);
+    mem.history.unshift(...series(GONE, GONE, GONE));
+    // An event is owed, so the poster has something to hang on.
+    await mem.store.open({ subject: "x", signal: "probe", since: at(0), message: "m" });
+    const stuck = post.run(new AbortController().signal);
+    const started = Date.now();
+    await evaluate.run(new AbortController().signal);
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(mem.incidents.map((i) => i.subject)).toEqual(["x", "lyceum"]);
+    release();
+    void stuck;
   });
 
   test("unconfigured is unavailable with the reason, and the incident is still recorded", async () => {
@@ -393,6 +522,7 @@ describe("the Catenary client", () => {
     expect(await refused.c.send(CONV, "cid", "x", signal())).toEqual({
       ok: false,
       reason: "catenary send failed: HTTP 401",
+      status: 401,
     });
     const redirected = client(() => new Response(null, { status: 302 }));
     expect(await redirected.c.send(CONV, "cid", "x", signal())).toMatchObject({ ok: false });

@@ -3,7 +3,7 @@
 // clock, never a caller's, and opening or resolving writes the incident and its event together.
 
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNull, notExists, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, max, notExists, sql } from "drizzle-orm";
 
 import { incidentEvents, incidents, samples, type IncidentState } from "../schema.js";
 import { clock, type Db } from "../store/types.js";
@@ -28,7 +28,16 @@ export interface OwedPost {
   ts: Date;
   clientId: string;
   text: string;
+  /** Failed attempts so far, and when the last one was. */
+  failures: number;
+  lastFailedAt: Date | null;
 }
+
+/**
+ * The `post_failed` detail that ends the retries of an event (SATL-184): once recorded, the event
+ * is no longer owed. It is the one failure detail that is not an attempt's own reason.
+ */
+export const GAVE_UP = "gave up: not delivered within the retry window";
 
 export interface AlertStore {
   newestSamples(subject: string, metric: string, limit: number): Promise<JudgedSample[]>;
@@ -47,7 +56,7 @@ export interface AlertStore {
   }): Promise<boolean>;
   /** Resolves the incident and writes its `resolved` event. False when it was not open. */
   resolve(incidentId: string, message: string): Promise<boolean>;
-  /** `detected` and `resolved` events without a `post_ok`, oldest first. */
+  /** `detected` and `resolved` events with neither a `post_ok` nor a give-up, oldest first. */
   owedPosts(): Promise<OwedPost[]>;
   recordPostOk(post: OwedPost): Promise<void>;
   recordPostFailed(post: OwedPost, reason: string): Promise<void>;
@@ -133,21 +142,50 @@ export function dbAlertStore(db: Db): AlertStore {
     },
 
     async owedPosts() {
-      const sent = db
-        .select({ one: sql`1` })
-        .from(sql`${incidentEvents} AS sent`)
-        .where(sql`sent.client_id = ${incidentEvents.clientId} AND sent.kind = 'post_ok'`);
+      // Same client_id as the event: `post_ok` and `post_failed` rows are about it.
+      const about = (kind: string, extra = sql``) =>
+        db
+          .select({ one: sql`1` })
+          .from(sql`${incidentEvents} AS p`)
+          .where(sql`p.client_id = ${incidentEvents.clientId} AND p.kind = ${kind} ${extra}`);
       const rows = await db
         .select()
         .from(incidentEvents)
-        .where(and(inArray(incidentEvents.kind, ["detected", "resolved"]), notExists(sent)))
+        .where(
+          and(
+            inArray(incidentEvents.kind, ["detected", "resolved"]),
+            notExists(about("post_ok")),
+            notExists(about("post_failed", sql`AND p.detail = ${GAVE_UP}`)),
+          ),
+        )
         .orderBy(asc(incidentEvents.ts), asc(incidentEvents.id));
+      if (rows.length === 0) return [];
+      const failed = await db
+        .select({
+          clientId: incidentEvents.clientId,
+          n: count(),
+          last: max(incidentEvents.ts),
+        })
+        .from(incidentEvents)
+        .where(
+          and(
+            eq(incidentEvents.kind, "post_failed"),
+            inArray(
+              incidentEvents.clientId,
+              rows.map((r) => r.clientId),
+            ),
+          ),
+        )
+        .groupBy(incidentEvents.clientId);
+      const stats = new Map(failed.map((f) => [f.clientId, f]));
       return rows.map((r) => ({
         incidentId: r.incidentId,
         kind: r.kind as PostableKind,
         ts: r.ts,
         clientId: r.clientId,
         text: r.detail,
+        failures: Number(stats.get(r.clientId)?.n ?? 0),
+        lastFailedAt: stats.get(r.clientId)?.last ?? null,
       }));
     },
 
