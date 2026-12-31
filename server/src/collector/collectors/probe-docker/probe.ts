@@ -1,11 +1,23 @@
-import { PROBE_METRIC, PROBE_STATE_CODES, type ServiceHealthState } from "@satlink/shared";
+import {
+  FEATURE_STATE_CODES,
+  PROBE_METRIC,
+  featureMetric,
+  PROBE_STATE_CODES,
+  type ServiceHealthState,
+} from "@satlink/shared";
+
+import features from "../../../alerts/features.json";
 
 import type { SampleInput } from "../../../store/samples.js";
 import { MAX_ABS_VALUE, clock } from "../../../store/types.js";
 import type { CollectContext, CollectResult, Collector } from "../../types.js";
+import { featureLabels, readFeature, type FeatureEntry, type FeatureReading } from "./feature.js";
 import { readCapped } from "./read-capped.js";
 import { parseTargetOverride, type ProbeTarget } from "./targets.js";
 import defaultTargets from "./targets.json";
+import { isStorable } from "./storable.js";
+
+const featureList: readonly FeatureEntry[] = features;
 
 const PER_PROBE_TIMEOUT_MS = 3_000;
 // A health body is a few dozen bytes; anything past this is not the contract.
@@ -28,6 +40,11 @@ export interface Verdict {
   sha?: string;
   /** The optional contract fields that were well formed; absent when none was. */
   selfReport?: SelfReport;
+  /**
+   * What a healthy contract body says about the target's watched feature; absent when it does
+   * not say, or the target is not healthy. Never part of the verdict.
+   */
+  feature?: FeatureReading;
 }
 
 /** `started_at` and `migrations` of PRINCIPLES section 4, each present only if readable. */
@@ -47,12 +64,6 @@ function parseStartedAt(raw: unknown): number | undefined {
   if (Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 19) !== wallClock) return undefined;
   // At or before the epoch is a runtime's unset time (Go's year 1), not a start.
   return ms > 0 ? ms / 1000 : undefined;
-}
-
-// A jsonb label refuses U+0000 and unpaired surrogates (a paired one is a single code point to the
-// `u` flag), and that one string takes the whole insert, every target's samples, down with it.
-function isStorable(text: string): boolean {
-  return !/[\0\p{Cs}]/u.test(text);
 }
 
 function isMigrationId(raw: unknown): raw is string {
@@ -97,6 +108,7 @@ export function classifyResponse(
   status: number,
   contentType: string | null,
   body: string,
+  watched?: FeatureEntry,
 ): Verdict {
   if (status >= 300 && status < 400) return { state: "unreachable", cause: "redirect" };
   if (!/^application\/(?:[\w.+-]+\+)?json\b/i.test(contentType ?? "")) {
@@ -126,7 +138,10 @@ export function classifyResponse(
     ...(sha === null || !isStorable(sha) ? {} : { sha }),
     ...(selfReport ? { selfReport } : {}),
   };
-  if (status === 200 && s === "ok") return { state: "healthy", ...identity };
+  if (status === 200 && s === "ok") {
+    const feature = watched && readFeature(doc as Record<string, unknown>, watched);
+    return { state: "healthy", ...identity, ...(feature ? { feature } : {}) };
+  }
   // Identity on the failure path is the part most worth reading (PRINCIPLES section 4), so any
   // error status carrying the contract body is unhealthy and keeps it.
   if (status === 200) return { state: "unhealthy", cause: "status-200", ...identity };
@@ -140,6 +155,7 @@ export async function probeOne(
   url: string,
   signal: AbortSignal,
   fetchImpl: Fetch,
+  watched?: FeatureEntry,
 ): Promise<{ verdict: Verdict; latencyMs?: number }> {
   const started = performance.now();
   try {
@@ -150,7 +166,7 @@ export async function probeOne(
     if (body === null)
       return { verdict: { state: "unreachable", cause: "body-too-large" }, latencyMs };
     return {
-      verdict: classifyResponse(res.status, res.headers.get("content-type"), body),
+      verdict: classifyResponse(res.status, res.headers.get("content-type"), body, watched),
       latencyMs,
     };
   } catch {
@@ -194,12 +210,16 @@ export function createProbeCollector(
                 },
               ];
             }
+            // An entry whose service is not in the active list (a PROBE_TARGETS override) is
+            // simply not read.
+            const watchedFeature = featureList.find((f) => f.service === t.name);
             const { verdict, latencyMs } = await probeOne(
               t.url,
               AbortSignal.any([ctx.signal, AbortSignal.timeout(probeTimeoutMs)]),
               fetchImpl,
+              watchedFeature,
             );
-            const { state, cause, selfReport, ...identity } = verdict;
+            const { state, cause, selfReport, feature, ...identity } = verdict;
             const out: SampleInput[] = [
               {
                 subject: t.name,
@@ -228,6 +248,15 @@ export function createProbeCollector(
                 ts,
                 value: applied,
                 ...(latest === undefined ? {} : { labels: { latest } }),
+              });
+            }
+            if (feature && watchedFeature) {
+              out.push({
+                subject: t.name,
+                metric: featureMetric(watchedFeature.feature),
+                ts,
+                value: FEATURE_STATE_CODES[feature.state],
+                labels: featureLabels(watchedFeature, feature),
               });
             }
             return out;

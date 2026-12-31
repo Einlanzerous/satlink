@@ -45,6 +45,14 @@ export const PROBE_METRIC = {
   migrationsApplied: "probe_migrations_applied",
 } as const;
 
+// A watched optional feature of a service that is up (SATL-193): its own reading beside
+// `probe_state`, never folded into it. `ok` means the service said `warn: false`; a service that
+// does not say writes nothing, so unknown is never `ok`. Codes start at 1 as everywhere.
+export const FEATURE_STATE_CODES = { ok: 1, warn: 2 } as const;
+export type FeatureState = keyof typeof FEATURE_STATE_CODES;
+export const FEATURE_METRIC_PREFIX = "probe_feature_";
+export const featureMetric = (feature: string): string => `${FEATURE_METRIC_PREFIX}${feature}`;
+
 export const DOCKER_METRIC = {
   startedAtS: "container_started_at_s",
   restartCount: "container_restart_count",
