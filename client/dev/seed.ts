@@ -777,7 +777,7 @@ const COLUMNS: PracticesColumn[] = [
   [
     "wiki",
     "Wiki",
-    "docs/architecture.json",
+    "docs/architecture.archify.json",
     "Commit a valid architecture map so the repo has a page on the wiki.",
   ],
   [
@@ -830,11 +830,27 @@ const LETTER = {
   u: "unreadable",
   "-": "not_defined",
 } as const;
+// Evidence fits its column (docs/design.md "Practice definitions"): a stale PR cell is not a stale
+// Base image cell. Absent columns fall back to the state's generic text.
 const EVIDENCE: Record<string, string> = {
   present: "found and valid",
-  stale: "reusable workflow pinned to an old ref",
+  stale: "needs attention",
   missing: "no file at the expected path",
   unreadable: "the read was rate limited",
+};
+const EVIDENCE_BY_COLUMN: Record<string, Partial<Record<string, string>>> = {
+  pr: { stale: "the workflow does not call the reusable reviewer" },
+  runner: {
+    stale: "a runner is registered but all are offline",
+    missing: "no runner is registered",
+  },
+  wiki: { stale: "the architecture map would be refused by archify" },
+  portfolio: {
+    stale: "listed in the portfolio as pending",
+    missing: "not listed in the portfolio",
+  },
+  semver: { stale: "one release-please file is missing" },
+  base_image: { stale: "a floating base image tag" },
 };
 
 // Which synthetic services each synthetic repo runs, for the Service page's practices card. The
@@ -872,7 +888,14 @@ export function syntheticPractices(
       COLUMNS.map((c, i) => {
         const undecided = scenario === "undecided" && c.id === "base_image";
         const state = undecided ? "not_defined" : LETTER[pattern[i] as keyof typeof LETTER];
-        return [c.id, { state, evidence: EVIDENCE[state] ?? "", observedAt: scannedAt }];
+        return [
+          c.id,
+          {
+            state,
+            evidence: EVIDENCE_BY_COLUMN[c.id]?.[state] ?? EVIDENCE[state] ?? "",
+            observedAt: scannedAt,
+          },
+        ];
       }),
     ),
   }));
