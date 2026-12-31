@@ -283,6 +283,24 @@ export function endingText(ending: NonNullable<AlertWarning["ending"]>): string 
   }
 }
 
+/**
+ * The chip of a resolved warning. Only a confirmed fix is green: a retired watch is neutral, since
+ * nothing observed the feature fine. Taken from `ending` alone, never from the message text.
+ */
+export function endingMark(ending: NonNullable<AlertWarning["ending"]>): {
+  tone: Tone;
+  label: string;
+} {
+  switch (ending) {
+    case "fixed":
+      return { tone: "ok", label: "Resolved" };
+    case "retired":
+      return { tone: "neutral", label: "Closed" };
+    default:
+      return assertNever(ending);
+  }
+}
+
 /** One listed feature's last word. Never drawn as fine unless it said so, recently. */
 export function watchedMark(w: WatchedFeature, now: number): WarningMark {
   const last = w.last;

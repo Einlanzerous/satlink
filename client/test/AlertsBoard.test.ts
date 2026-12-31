@@ -3,7 +3,7 @@ import type { AlertsResponse } from "@satlink/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ALERTS_SCENARIOS, syntheticAlerts } from "../dev/seed-alerts";
 import { isAlerts } from "../src/api/alerts-shape";
-import { postMark, signalText } from "../src/lib/alerts";
+import { endingMark, postMark, signalText } from "../src/lib/alerts";
 import AlertsBoard from "../src/views/AlertsBoard.vue";
 
 const NOW = new Date("2026-12-12T12:00:00.000Z");
@@ -182,6 +182,19 @@ describe("warnings (SATL-201)", () => {
     expect(retired).toContain("Closed");
     expect(retired).toContain("nothing confirmed a fix");
     expect(retired).not.toContain("Cleared");
+  });
+
+  test("a retired watch wears a neutral Closed chip, only a fix is a green Resolved", async () => {
+    const w = await board(syntheticAlerts("warning", NOW));
+    const chip = (key: string) => warning(w, key).get(".top .chip");
+    expect(chip("svc-golf/drydock").text()).toBe("Resolved");
+    expect(chip("svc-golf/drydock").classes()).toContain("ok");
+    expect(chip("svc-hotel/drydock").text()).toBe("Closed");
+    expect(chip("svc-hotel/drydock").classes()).toContain("neutral");
+    expect(chip("svc-hotel/drydock").classes()).not.toContain("ok");
+    expect(chip("svc-hotel/drydock").classes()).toContain("status");
+    expect(endingMark("retired")).toEqual({ tone: "neutral", label: "Closed" });
+    expect(endingMark("fixed")).toEqual({ tone: "ok", label: "Resolved" });
   });
 
   test("a warning with no recent sample says so, is not fine and is not dropped", async () => {
