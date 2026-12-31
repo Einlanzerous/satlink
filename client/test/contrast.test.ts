@@ -34,6 +34,7 @@ const PAIRS: Array<[string, string]> = [
   ["text-faint", "surface"],
   ["text-faint", "bg"],
   ["chip-ok-fg", "chip-ok-bg"],
+  ["chip-info-fg", "chip-info-bg"],
   ["chip-warn-fg", "chip-warn-bg"],
   ["chip-bad-fg", "chip-bad-bg"],
   ["chip-neutral-fg", "chip-neutral-bg"],

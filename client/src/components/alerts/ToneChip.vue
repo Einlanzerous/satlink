@@ -49,6 +49,11 @@ defineProps<{
   color: var(--chip-ok-fg);
 }
 
+.info {
+  background: var(--chip-info-bg);
+  color: var(--chip-info-fg);
+}
+
 .warn {
   background: var(--chip-warn-bg);
   color: var(--chip-warn-fg);

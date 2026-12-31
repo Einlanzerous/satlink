@@ -39,6 +39,8 @@
   --chip-warn-fg: #6b3d00;
   --chip-bad-bg: #ffdde0;
   --chip-bad-fg: #c2101f;
+  --chip-info-bg: #d6ecff;
+  --chip-info-fg: #0b5394;
   --chip-neutral-bg: #eaeef5;
   --chip-neutral-fg: #5f6575;
 
@@ -92,6 +94,8 @@
     --chip-warn-fg: #ffd36b;
     --chip-bad-bg: #4a1b22;
     --chip-bad-fg: #ff9aa5;
+    --chip-info-bg: #10304a;
+    --chip-info-fg: #8ccbff;
     --chip-neutral-bg: #1f2635;
     --chip-neutral-fg: #a4acbe;
 
@@ -139,6 +143,8 @@
   --chip-warn-fg: #ffd36b;
   --chip-bad-bg: #4a1b22;
   --chip-bad-fg: #ff9aa5;
+  --chip-info-bg: #10304a;
+  --chip-info-fg: #8ccbff;
   --chip-neutral-bg: #1f2635;
   --chip-neutral-fg: #a4acbe;
 

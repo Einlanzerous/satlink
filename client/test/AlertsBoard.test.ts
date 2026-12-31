@@ -70,6 +70,8 @@ describe("Alerts board", () => {
     ]);
     expect(incident(w, "svc-bravo").attributes("data-state")).toBe("open");
     expect(incident(w, "svc-bravo").text()).toContain("Posted");
+    // A sent message is not a health verdict, so it never wears the green of one.
+    expect(incident(w, "svc-bravo").get(".event .chip").classes()).toContain("info");
     // A recovery still being retried, never drawn as delivered.
     const delta = incident(w, "svc-delta");
     expect(delta.get("[data-kind='resolved']").text()).toContain("Not delivered");
@@ -234,7 +236,7 @@ describe("the words", () => {
 
   test("each post state has its own mark", () => {
     const at = NOW.toISOString();
-    expect(postMark({ kind: "posted", at }).tone).toBe("ok");
+    expect(postMark({ kind: "posted", at }).tone).toBe("info");
     expect(postMark({ kind: "owed", failures: 0, lastFailedAt: null }).detail).toBe(
       "Not sent yet.",
     );

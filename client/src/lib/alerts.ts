@@ -17,7 +17,7 @@ import { assertNever, describeReading, staleAsOf } from "./reading";
 // The words and tones of the Alerts board, in one place so each union is interpreted once and a new
 // kind stops compiling here (invariant 16).
 
-export type Tone = "ok" | "warn" | "bad" | "neutral";
+export type Tone = "ok" | "info" | "warn" | "bad" | "neutral";
 
 /** The reading a signal names. Anything else is said in words, never guessed at. */
 const KNOWN_SIGNALS = {
@@ -48,7 +48,8 @@ export interface PostMark {
 export function postMark(post: PostState): PostMark {
   switch (post.kind) {
     case "posted":
-      return { tone: "ok", label: "Posted", detail: formatTime(post.at) };
+      // Not green: that a message went out says nothing about the service's health.
+      return { tone: "info", label: "Posted", detail: formatTime(post.at) };
     case "owed": {
       const tries =
         post.failures === 0
