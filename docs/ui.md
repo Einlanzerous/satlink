@@ -156,6 +156,8 @@ Overview's Open alerts tile reads the same evaluator reading and links here.
 - `RulesCard.vue` lists only when each rule applies; "View details" opens a native modal `<dialog>` with where it
   goes and how it behaves. Departure from the design, by the owner's ruling (SATL-201): the design gives the
   rules the wide column, but they are checked now and then while incidents and warnings are watched.
+- Chips of a kind are one width (`ToneChip`'s `column`), so the text beside them lines up. An unresolved incident
+  reads "Triggered", not "Open" (owner's ruling, SATL-201); the API's state is still `open`.
 - States: configured, not configured (Catenary card says so, incidents still listed, nothing claimed sent), empty
   (no incident, with the evaluator's measured 0), detection stopped (no count; the list is warned as possibly out of
   date) and failed (the shared "No alerts to show" card).

@@ -60,6 +60,23 @@ test("the rules' details open in a dialog, and the incidents lead the page", asy
   await expect(dialog).toBeHidden();
 });
 
+test("chips of a kind are one size, so the text beside them lines up", async ({ page }) => {
+  for (const state of ["warning", "warning_stale", "warning_no_reading"] as const) {
+    await open(page, state);
+    for (const chips of [".chip.severity:visible", ".chip.status:visible"]) {
+      const widths = await page
+        .locator(chips)
+        .evaluateAll((all) => all.map((c) => c.getBoundingClientRect().width));
+      expect(widths.length).toBeGreaterThan(1);
+      expect(new Set(widths).size).toBe(1);
+    }
+    const lefts = await page
+      .locator(".subject")
+      .evaluateAll((all) => all.map((s) => s.getBoundingClientRect().left));
+    expect(new Set(lefts).size).toBe(1);
+  }
+});
+
 test("not configured, empty and detection stopped each say so in words", async ({ page }) => {
   await open(page, "not_configured");
   await expect(page.locator("[data-channel='catenary']")).toContainText("Not configured");

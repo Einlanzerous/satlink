@@ -58,7 +58,7 @@ describe("Alerts board", () => {
     expect(w.get("[data-rule]").text()).not.toContain("Catenary");
     expect(w.findAll("[data-rule-detail]")).toHaveLength(2);
     expect(w.get("[data-rule-detail]").text()).toContain("Catenary, as a direct message");
-    expect(w.get("[data-detection]").text()).toContain("1 open");
+    expect(w.get("[data-detection]").text()).toContain("1 triggered");
   });
 
   test("an open incident leads, and each message says what became of it", async () => {
@@ -94,7 +94,7 @@ describe("Alerts board", () => {
   test("empty: no incident says so, and the evaluator's 0 is a measurement", async () => {
     const w = await board(syntheticAlerts("empty", NOW));
     expect(w.get("[data-empty]").text()).toContain("No incident has been recorded");
-    expect(w.get("[data-detection]").text()).toContain("0 open");
+    expect(w.get("[data-detection]").text()).toContain("0 triggered");
     // A channel that never posted says so instead of showing a date.
     expect(channel(w, "catenary")).toContain("no post has got through yet");
   });
@@ -162,7 +162,7 @@ describe("warnings (SATL-201)", () => {
       "svc-hotel/drydock",
     ]);
     // The open-alerts figure is the outages' only.
-    expect(w.get("[data-detection]").text()).toContain("1 open");
+    expect(w.get("[data-detection]").text()).toContain("1 triggered");
     const open = warning(w, "svc-foxtrot/drydock");
     expect(open.attributes("data-state")).toBe("open");
     expect(open.text()).toContain("Warning");

@@ -30,6 +30,7 @@ function onDialogClick(event: MouseEvent) {
       <li v-for="(r, i) in rules" :key="i" class="when" data-rule>
         <ToneChip
           class="sev"
+          column="severity"
           :tone="SEVERITY_CHIP[r.severity].tone"
           :label="SEVERITY_CHIP[r.severity].label"
         />
@@ -53,6 +54,7 @@ function onDialogClick(event: MouseEvent) {
           <div class="when">
             <ToneChip
               class="sev"
+              column="severity"
               :tone="SEVERITY_CHIP[r.severity].tone"
               :label="SEVERITY_CHIP[r.severity].label"
             />

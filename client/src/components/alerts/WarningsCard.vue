@@ -36,7 +36,7 @@ const mark = (m: WarningMark) => ({ tone: m.tone, label: m.label, unknown: m.unk
     <ul class="watched" aria-label="Watched features">
       <li v-for="w in warnings.watched" :key="`${w.service}/${w.feature}`" data-watched>
         <span class="name">{{ w.service }} · {{ w.feature }}</span>
-        <ToneChip v-bind="mark(watchedMark(w, now))" />
+        <ToneChip column="status" v-bind="mark(watchedMark(w, now))" />
         <span class="detail">{{ watchedMark(w, now).detail }}</span>
       </li>
     </ul>
@@ -56,9 +56,10 @@ const mark = (m: WarningMark) => ({ tone: m.tone, label: m.label, unknown: m.unk
         <div class="top">
           <ToneChip
             v-if="w.state === 'open' && w.reading !== null"
+            column="status"
             v-bind="mark(warningMark(w.reading, now))"
           />
-          <ToneChip v-else tone="ok" label="Resolved" />
+          <ToneChip v-else column="status" tone="ok" label="Resolved" />
           <strong class="subject">{{ w.service }} · {{ w.feature }}</strong>
           <span class="when">
             {{ formatTime(w.openedAt) }}
@@ -90,6 +91,7 @@ const mark = (m: WarningMark) => ({ tone: m.tone, label: m.label, unknown: m.unk
               }}</span>
               <span class="at">{{ formatTime(e.at) }}</span>
               <ToneChip
+                column="status"
                 :tone="postMark(e.post).tone"
                 :label="postMark(e.post).label"
                 :unknown="e.post.kind === 'owed'"
@@ -225,10 +227,13 @@ p {
 }
 
 .what {
+  min-width: 68px;
   font-weight: 700;
 }
 
+/* As wide as a dated time ("28 Dec 22:33"), so the chips line up under each other. */
 .at {
+  min-width: 12ch;
   font-family: var(--font-mono);
   color: var(--text-muted);
 }

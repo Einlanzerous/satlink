@@ -3,11 +3,18 @@ import type { Tone } from "../../lib/alerts";
 
 // A chip whose words carry the meaning: the tone is never the only signal. `unknown` draws the
 // dashed edge the other boards use for "nothing was observed", so it is never read as a verdict.
-defineProps<{ tone: Tone; label: string; unknown?: boolean }>();
+// `column` gives every chip of a list one width, so what follows them lines up: "severity" for the
+// ERR/WARN tags, "status" for the words of an incident, a warning or a post.
+defineProps<{
+  tone: Tone;
+  label: string;
+  unknown?: boolean;
+  column?: "severity" | "status";
+}>();
 </script>
 
 <template>
-  <span class="chip" :class="[tone, { unknown }]">{{ label }}</span>
+  <span class="chip" :class="[tone, column, { unknown }]">{{ label }}</span>
 </template>
 
 <style scoped>
@@ -20,6 +27,21 @@ defineProps<{ tone: Tone; label: string; unknown?: boolean }>();
   padding: 3px 8px;
   border-radius: var(--radius-chip);
   white-space: nowrap;
+}
+
+/* A minimum, so a longer word than today's grows its chip instead of being cut. */
+.severity,
+.status {
+  box-sizing: border-box;
+  text-align: center;
+}
+
+.severity {
+  min-width: 52px;
+}
+
+.status {
+  min-width: 128px;
 }
 
 .ok {
