@@ -146,7 +146,7 @@ export interface ServiceEnvBlock {
 export const DEPLOY_MARKER_BASIS = "reported_claim";
 
 export interface DeployMarkers {
-  /** Each marker is the caller-supplied `deployed_at` of a succeeded report, as the ledger stored it. */
+  /** Each marker is the stored `deployed_at` of a succeeded report: the reporter's time when sent, the ingest time when omitted. */
   markers: Array<{ reportedAt: string; basis: typeof DEPLOY_MARKER_BASIS }>;
   windowHours: number;
 }

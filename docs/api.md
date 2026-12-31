@@ -472,10 +472,11 @@ most one entry per registered service and env (oldest out), a failed build is ne
   `uptime` is `unavailable` / `unrecognised_value`, not 0 s. A recreate resets Docker's counter, so `0` after a new
   container says nothing of earlier ones; the board must say "since recreate".
 - `deploys`: markers for the 24 h, `{reportedAt, basis: "reported_claim"}`, from the ledger's
-  `delivery_last_reported_deploy_ts` (the caller-supplied `deployed_at` of a succeeded report, never an
-  observation; one value per service, not per environment). Only while the ledger collector is
-  available (otherwise its `collector_*` reading), and `no_samples` while the ledger has none for the
-  service in 24 h; a time in the future is not a marker.
+  `delivery_last_reported_deploy_ts` (the stored `deployed_at` of a succeeded report: the reporter's
+  time when it sent one, the ingest time when it omitted it; never an observation; one value per
+  service, not per environment). Only while the ledger collector is available (otherwise its
+  `collector_*` reading), and `no_samples` while the ledger has none for the service in 24 h; a time
+  in the future is not a marker.
 - `comparison`: prod beside dev (`health`, `version`, `sha` as each service reported them,
   `imageRevision` the Docker image's OCI label per side, and `lastReportedDeploy`, one claim for the
   service because the ledger does not split it by environment, `scope: "service"`). It is

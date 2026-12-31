@@ -69,7 +69,7 @@ export function cellState(cell: Cell, nowMs: number): DeliveryState {
   const claim = cell.claimed;
   if (claim?.status === "failed" || claim?.status === "rolled_back") return claim.status;
   if (claim?.status === "running") {
-    // Measured from created_at (ingest time), as Switchyard does: deployed_at is caller-supplied.
+    // Measured from created_at (ingest time), as Switchyard does: deployed_at is the reporter's time when sent, so it is not an ingest clock.
     return nowMs - Date.parse(claim.created_at) >= STOPPED_REPORTING_AFTER_MS
       ? "stopped_reporting"
       : "in_flight";
@@ -119,7 +119,7 @@ export function matrixToSamples(matrix: DeliveryMatrix, ts: Date): CollectResult
       });
     }
 
-    // A CLAIM, hence the name: a report's caller-supplied `deployed_at`, corroborated or not.
+    // A CLAIM, hence the name: a report's stored `deployed_at` (the reporter's time when sent, the ingest time when omitted), corroborated or not.
     // An observation's time is when a poll first saw the change, never a deploy time. The matrix
     // carries only each pair's newest deploy, so while that is running or failed an older success
     // is invisible and the series gaps (the limit of not reading /v1/delivery/history).
