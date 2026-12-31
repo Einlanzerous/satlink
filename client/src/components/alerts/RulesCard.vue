@@ -13,8 +13,17 @@ const dialog = ref<HTMLDialogElement | null>(null);
 const titleId = useId();
 
 // The dialog has no padding of its own, so a click whose target is the dialog is on the backdrop.
+// A drag that starts on the text and is released over the backdrop also clicks the dialog, so the
+// press has to have started there too.
+let pressedOnBackdrop = false;
+
+function onDialogPointerDown(event: PointerEvent) {
+  pressedOnBackdrop = event.target === dialog.value;
+}
+
 function onDialogClick(event: MouseEvent) {
-  if (event.target === dialog.value) dialog.value?.close();
+  if (event.target === dialog.value && pressedOnBackdrop) dialog.value?.close();
+  pressedOnBackdrop = false;
 }
 </script>
 
@@ -38,7 +47,13 @@ function onDialogClick(event: MouseEvent) {
       </li>
     </ul>
 
-    <dialog ref="dialog" class="dialog" :aria-labelledby="titleId" @click="onDialogClick">
+    <dialog
+      ref="dialog"
+      class="dialog"
+      :aria-labelledby="titleId"
+      @pointerdown="onDialogPointerDown"
+      @click="onDialogClick"
+    >
       <div class="body">
         <div class="top bar">
           <div>
@@ -47,6 +62,8 @@ function onDialogClick(event: MouseEvent) {
           </div>
           <button type="button" class="button" @click="dialog?.close()">Close</button>
         </div>
+        <!-- Sighted column headings on a wide window. Each cell carries its own label (hidden here,
+             shown when the rows stack), so a screen reader and a narrow window both have them. -->
         <div class="row head" aria-hidden="true">
           <span>When</span><span>Goes to</span><span>Behaviour</span>
         </div>
@@ -58,10 +75,10 @@ function onDialogClick(event: MouseEvent) {
               :tone="SEVERITY_CHIP[r.severity].tone"
               :label="SEVERITY_CHIP[r.severity].label"
             />
-            <span>{{ r.when }}</span>
+            <span><span class="label">When: </span>{{ r.when }}</span>
           </div>
-          <div class="to">{{ r.goesTo }}</div>
-          <div class="how">{{ r.how }}</div>
+          <div class="to"><span class="label">Goes to: </span>{{ r.goesTo }}</div>
+          <div class="how"><span class="label">Behaviour: </span>{{ r.how }}</div>
         </div>
       </div>
     </dialog>
@@ -175,6 +192,16 @@ h2 {
   text-transform: uppercase;
 }
 
+/* Read aloud always; drawn only where the column headings are gone. */
+.label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .to {
   font-weight: 500;
 }
@@ -191,6 +218,19 @@ h2 {
 
   .row.head {
     display: none;
+  }
+
+  .label {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
   }
 }
 </style>

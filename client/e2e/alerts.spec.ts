@@ -135,6 +135,47 @@ test("the Overview's open-alerts tile links to the board", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: "Alerts and routing" })).toBeVisible();
 });
 
+test("a drag from inside the rules dialog onto the backdrop does not close it", async ({
+  page,
+}) => {
+  await open(page, "warning");
+  await page.getByRole("button", { name: "View details" }).click();
+  const dialog = page.getByRole("dialog", { name: "Routing rules" });
+  const text = (await dialog.locator("[data-rule-detail] .to").first().boundingBox())!;
+  await page.mouse.move(text.x + 10, text.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(5, 5);
+  await page.mouse.up();
+  await expect(dialog).toBeVisible();
+  await page.mouse.click(5, 5);
+  await expect(dialog).toBeHidden();
+});
+
+// The cells name themselves: drawn when the rows stack, read aloud at every width.
+for (const [width, drawn] of [
+  [1280, false],
+  [390, true],
+] as const) {
+  test(`the rules dialog's cells are labelled at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, "warning");
+    await page.getByRole("button", { name: "View details" }).click();
+    const row = page.getByRole("dialog", { name: "Routing rules" }).locator("[data-rule-detail]");
+    const labels = row.first().locator(".label");
+    await expect(labels).toHaveText(["When: ", "Goes to: ", "Behaviour: "]);
+    const widths = await labels.evaluateAll((els) =>
+      els.map((e) => e.getBoundingClientRect().width),
+    );
+    for (const w of widths) {
+      if (drawn) expect(w).toBeGreaterThan(20);
+      else expect(w).toBeLessThanOrEqual(1);
+    }
+    const snap = await row.first().ariaSnapshot();
+    expect(snap).toContain("Goes to:");
+    expect(snap).toContain("Behaviour:");
+  });
+}
+
 for (const width of [1440, 1088, 390]) {
   test(`no sideways page scroll at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });

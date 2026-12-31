@@ -58,6 +58,9 @@ describe("Alerts board", () => {
     expect(w.get("[data-rule]").text()).not.toContain("Catenary");
     expect(w.findAll("[data-rule-detail]")).toHaveLength(2);
     expect(w.get("[data-rule-detail]").text()).toContain("Catenary, as a direct message");
+    // Each cell names itself, so it is read right with the column headings hidden or drawn away.
+    const labels = w.get("[data-rule-detail]").findAll(".label");
+    expect(labels.map((l) => l.text())).toEqual(["When:", "Goes to:", "Behaviour:"]);
     expect(w.get("[data-detection]").text()).toContain("1 triggered");
   });
 
@@ -244,5 +247,28 @@ describe("the words", () => {
       "1 try failed",
     );
     expect(postMark({ kind: "gave_up", at }).tone).toBe("bad");
+  });
+});
+
+describe("the rules dialog's backdrop", () => {
+  async function opened() {
+    const w = await board(syntheticAlerts("configured", NOW));
+    const close = vi.fn();
+    (w.get("dialog").element as HTMLDialogElement).close = close;
+    return { w, close };
+  }
+
+  test("a press and a release on the backdrop close it", async () => {
+    const { w, close } = await opened();
+    await w.get("dialog").trigger("pointerdown");
+    await w.get("dialog").trigger("click");
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  test("a drag that starts inside the dialog and ends on the backdrop leaves it open", async () => {
+    const { w, close } = await opened();
+    await w.get("[data-rule-detail]").trigger("pointerdown");
+    await w.get("dialog").trigger("click");
+    expect(close).not.toHaveBeenCalled();
   });
 });
