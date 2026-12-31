@@ -1000,6 +1000,19 @@ services:
       expect(
         await probe(`{"status":"ok","version":"1.4.0","sha":"${SHA}","note":"\\xff"}`),
       ).toEqual({ state: "healthy", version: "1.4.0", sha: SHA });
+      // A byte order mark is not JSON (RFC 8259) and strict decoding must not quietly strip it.
+      const bom = async () =>
+        new Response(
+          Buffer.concat([
+            Buffer.from([0xef, 0xbb, 0xbf]),
+            Buffer.from(`{"status":"ok","version":"1.4.0","sha":"${SHA}"}`),
+          ]),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      expect((await probeOne(url, AbortSignal.timeout(1000), bom)).verdict).toEqual({
+        state: "unreachable",
+        cause: "not-json",
+      });
       // A U+FFFD the service really sent (valid UTF-8) is as sent, so it is kept.
       expect(
         classifyResponse(200, JSON_CT, '{"status":"ok","version":"1\u{FFFD}","sha":null}'),

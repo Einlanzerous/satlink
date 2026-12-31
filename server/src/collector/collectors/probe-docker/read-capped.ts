@@ -27,12 +27,12 @@ export async function readCapped(res: Response, maxBytes: number): Promise<strin
   return bytes === null ? null : bytes.toString("utf8");
 }
 
-const STRICT = new TextDecoder("utf-8", { fatal: true });
+// `ignoreBOM` keeps a byte order mark in the text, as `Buffer.toString` does; the default strips it.
+const STRICT = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /**
- * Decode a body without repairing it: `text` is the strict decoding, or null when the bytes are
- * not UTF-8, in which case `lossy` is the replacement-character decoding, good enough to parse
- * but never to store a string from.
+ * Decode a body and say whether that repaired it. `lossy` means the bytes are not UTF-8 and `text`
+ * has U+FFFD in their place: good enough to parse, but a string holding U+FFFD must not be stored.
  */
 export function decodeBody(bytes: Uint8Array): { text: string; lossy: boolean } {
   try {
