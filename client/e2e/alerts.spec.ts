@@ -3,7 +3,15 @@ import { expect, test, type Page } from "@playwright/test";
 // The Alerts board (SATL-185) from the built bundle in Playwright's bundled Firefox, a primary
 // browser check and not a proof of the Firefox 160 floor. Synthetic data only: the mock picks the
 // state per browser context by cookie (dev/mock-api.ts).
-type State = "configured" | "not_configured" | "empty" | "detection_stopped" | "unknown_signal";
+type State =
+  | "configured"
+  | "not_configured"
+  | "empty"
+  | "detection_stopped"
+  | "unknown_signal"
+  | "warning"
+  | "warning_stale"
+  | "warning_no_reading";
 
 async function open(page: Page, state: State, path = "/alerts") {
   await page
@@ -22,7 +30,7 @@ test("configured: the channels, the rule and the incidents render", async ({ pag
   await open(page, "configured");
   await expect(page.locator("[data-channel]")).toHaveCount(4);
   await expect(page.getByText("Catenary direct message")).toBeVisible();
-  await expect(page.locator("[data-rule]")).toHaveCount(1);
+  await expect(page.locator("[data-rule]")).toHaveCount(2);
   await expect(page.locator(".incident")).toHaveCount(3);
   await expect(page.locator(".incident").first()).toHaveAttribute("data-state", "open");
   expect(errors).toEqual([]);
@@ -41,6 +49,25 @@ test("not configured, empty and detection stopped each say so in words", async (
 test("a signal this build does not know is said, not a crash", async ({ page }) => {
   await open(page, "unknown_signal");
   await expect(page.getByText("a signal this build does not know")).toBeVisible();
+});
+
+test("warning: an open warning is drawn in its own group, apart from the outages", async ({
+  page,
+}) => {
+  await open(page, "warning");
+  await expect(page.locator(".incident")).toHaveCount(3);
+  await expect(page.locator(".warning")).toHaveCount(3);
+  const open_ = page.locator("[data-warning='svc-foxtrot/drydock']");
+  await expect(open_).toHaveAttribute("data-state", "open");
+  await expect(open_.locator("[data-problems]")).toContainText("DRYDOCK_BASE_URL is unreachable");
+  await expect(page.locator("[data-warning='svc-hotel/drydock'] [data-ending]")).toContainText(
+    "nothing confirmed a fix",
+  );
+  await open(page, "warning_stale");
+  await expect(page.locator("[data-reading]")).toContainText("Satlink has heard nothing since");
+  await open(page, "warning_no_reading");
+  await expect(page.locator("[data-reading]")).toContainText("No reading");
+  await expect(page.locator("[data-watched]")).toContainText("Never reported");
 });
 
 test("failed: a down API draws no incident and says the page is not reachable", async ({
@@ -70,7 +97,7 @@ test("the Overview's open-alerts tile links to the board", async ({ page }) => {
 for (const width of [1440, 1088, 390]) {
   test(`no sideways page scroll at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    await open(page, "configured");
+    await open(page, "warning");
     expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
   });
 }

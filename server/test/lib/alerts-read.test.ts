@@ -7,6 +7,8 @@ import {
   type AlertsInput,
 } from "../../src/alerts/read";
 import type { EventLog, Incident } from "../../src/alerts/store";
+import { FEATURE_STATE_CODES } from "@satlink/shared";
+import type { FeatureEntry } from "../../src/alerts/features";
 import { collectorStatus } from "../support";
 
 const NOW = new Date("2026-12-12T12:00:00.000Z");
@@ -39,6 +41,7 @@ const input = (over: Partial<AlertsInput> = {}): AlertsInput => ({
   lastPostOk: null,
   owed: 0,
   open: 0,
+  warnings: { incidents: [], watched: [] },
   ...over,
 });
 
@@ -179,11 +182,129 @@ describe("incidents and their posts", () => {
 });
 
 describe("the rules in force", () => {
-  test("only the down and recovery rule, with the evaluator's own numbers", () => {
+  test("the down and recovery rule, with the evaluator's own numbers, then the warning rule", () => {
     const rules = rulesInForce();
-    expect(rules).toHaveLength(1);
+    expect(rules.map((r) => r.severity)).toEqual(["err", "warn"]);
+    expect(rules[1]!.when).toContain("3 checks in a row");
     expect(rules[0]!.when).toContain("3 checks in a row");
     expect(rules[0]!.how).toContain("2 good checks");
     expect(rules[0]!.how).toContain("24 hours");
+  });
+});
+
+describe("warnings (SATL-201)", () => {
+  const ENTRY: FeatureEntry = {
+    service: "switchyard",
+    feature: "drydock",
+    settingPrefix: "DRYDOCK_",
+  };
+  const warning = (over: Partial<Incident> = {}) =>
+    incident({ id: "w-1", subject: "switchyard/drydock", signal: "feature:drydock", ...over });
+  const sample = (min: number, value: number, labels: Record<string, unknown> | null = null) => ({
+    ts: at(min),
+    value,
+    labels,
+  });
+  const PROBLEMS = {
+    feature: "drydock",
+    more: 2,
+    problems: [{ setting: "DRYDOCK_BASE_URL", problem: "unreachable" }],
+  };
+  const withWarning = (
+    inc: Incident,
+    newest: ReturnType<typeof sample> | null,
+    log: EventLog = [],
+  ) =>
+    buildAlerts(
+      input({ warnings: { incidents: [inc], watched: [{ entry: ENTRY, newest }] }, log }),
+    );
+
+  test("an open warning is listed with its problems, since and asOf, apart from the outages", () => {
+    const r = withWarning(warning(), sample(1, FEATURE_STATE_CODES.warn, PROBLEMS));
+    expect(r.incidents).toEqual([]);
+    expect(r.warnings.incidents).toHaveLength(1);
+    expect(r.warnings.incidents[0]).toMatchObject({
+      service: "switchyard",
+      feature: "drydock",
+      state: "open",
+      ending: null,
+      openedAt: at(30).toISOString(),
+      reading: {
+        kind: "reading",
+        asOf: at(1).toISOString(),
+        stale: false,
+        state: "warn",
+        problems: [{ setting: "DRYDOCK_BASE_URL", problem: "unreachable" }],
+        more: 2,
+      },
+    });
+  });
+
+  test("an old sample is shown stale with its own asOf, never dropped and never fine", () => {
+    const r = withWarning(warning(), sample(40, FEATURE_STATE_CODES.warn, PROBLEMS));
+    expect(r.warnings.incidents).toHaveLength(1);
+    expect(r.warnings.incidents[0]!.reading).toMatchObject({
+      kind: "reading",
+      stale: true,
+      asOf: at(40).toISOString(),
+    });
+    expect(r.warnings.watched[0]!.last).toMatchObject({ kind: "reported", stale: true });
+  });
+
+  test("an open warning whose samples have aged out says no reading and keeps its detected text", () => {
+    const text =
+      "WARNING: switchyard is up, but its drydock feature reports a problem: DRYDOCK_BASE_URL unreachable.";
+    const r = withWarning(warning(), null, [event({ incidentId: "w-1", text })]);
+    expect(r.warnings.incidents[0]!.reading).toEqual({ kind: "no_reading" });
+    expect(r.warnings.incidents[0]!.events[0]!.text).toBe(text);
+  });
+
+  test("a sample code this build does not know is no reading, not a guess", () => {
+    const r = withWarning(warning(), sample(1, 9));
+    expect(r.warnings.incidents[0]!.reading).toEqual({ kind: "no_reading" });
+    expect(r.warnings.watched[0]!.last).toEqual({ kind: "never_reported" });
+  });
+
+  test("a listed feature that never reported is said, not drawn as fine", () => {
+    const r = buildAlerts(
+      input({ warnings: { incidents: [], watched: [{ entry: ENTRY, newest: null }] } }),
+    );
+    expect(r.warnings.incidents).toEqual([]);
+    expect(r.warnings.watched).toEqual([
+      { service: "switchyard", feature: "drydock", last: { kind: "never_reported" } },
+    ]);
+  });
+
+  test("a hostile stored label reaches the response only through the filter", () => {
+    const labels = {
+      problems: [{ setting: "DRYDOCK_READ_TOKEN=canary-secret-value", problem: "malformed" }, "x"],
+      more: 0,
+    };
+    const r = withWarning(warning(), sample(1, FEATURE_STATE_CODES.warn, labels));
+    expect(JSON.stringify(r)).not.toContain("canary");
+    expect(r.warnings.incidents[0]!.reading).toMatchObject({ problems: [], more: 2 });
+  });
+
+  test("a retired watch is told from a fix by the store's flag, not by the text", () => {
+    const resolved = warning({ state: "resolved", resolvedAt: at(5) });
+    const text = "CLEARED: looks like a fix";
+    const fixed = withWarning(resolved, null, [
+      event({ incidentId: "w-1", kind: "resolved", text }),
+    ]);
+    expect(fixed.warnings.incidents[0]).toMatchObject({ ending: "fixed", reading: null });
+    const retired = withWarning(resolved, null, [
+      event({ incidentId: "w-1", kind: "resolved", text, retired: true }),
+    ]);
+    expect(retired.warnings.incidents[0]!.ending).toBe("retired");
+  });
+
+  test("the outage count never includes a warning", () => {
+    const r = buildAlerts(
+      input({
+        open: 0,
+        warnings: { incidents: [warning()], watched: [{ entry: ENTRY, newest: null }] },
+      }),
+    );
+    expect(r.evaluator).toMatchObject({ kind: "value", value: { open: 0 } });
   });
 });

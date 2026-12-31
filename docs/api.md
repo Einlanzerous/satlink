@@ -177,12 +177,21 @@ or a read past 8 s is `503 {"error":"alerts unavailable"}`; built once per 10 s,
   direct conversation, and nothing that identifies it (URL, token, handle, conversation id) is ever in the response.
 - `rules`: only the rules in force (today one, `err`), worded from the evaluator's own constants. A list, so a second
   group is another entry.
-- `incidents`: outages only (warnings are listed apart, SATL-201), at most 30, open first and then the most recent, each `{id, subject, signal, state: open|resolved,
+- `incidents`: outages only (warnings are in `warnings`), at most 30, open first and then the most recent, each `{id, subject, signal, state: open|resolved,
 openedAt, resolvedAt, events}`. `signal` is the stored reading name as a string (`probe`, `reach`, `container`,
   `state`, `migrated`): the client names a value it does not know in words. `events` are the `detected` and `resolved`
   events, oldest first, each with `text` (the message) and `post`: `posted {at}`, `owed {failures, lastFailedAt}` (not
   delivered yet, retrying or unconfigured) or `gave_up {at}` (the 24 hour window ended). Dedup keys are not exposed.
   `moreIncidents` is true when older ones exist.
+- `warnings` (SATL-201): `{incidents, more, watched}`, for a service that is up with an optional feature reporting a
+  problem. Never counted in `evaluator.open`. `incidents` (at most 10, open first) are `{id, service, feature, state,
+openedAt, resolvedAt, ending, reading, events}`: `ending` is `fixed` or `retired` once resolved (a retired watch,
+  removed from `alerts/features.json`, is not a fix; the store flags it, nothing parses the message) and null while open;
+  `reading` is null once resolved and, while open, `{kind: "reading", asOf, stale, state, problems, more}` from the
+  newest stored feature sample (`stale` past 5 minutes; problems are setting names and four fixed words, re-filtered
+  on the way out) or `{kind: "no_reading"}` when no sample is stored (the problems are then only in the `detected`
+  event's `text`). `watched` is one entry per listed feature with `last`: `reported {asOf, stale, state}` or
+  `never_reported`, so a watch that never reports is visible.
 
 ## `GET /api/overview?env=prod|dev|both` (SATL-28)
 

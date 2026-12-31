@@ -370,6 +370,97 @@ describe("warnings are not outages in the reads", () => {
     });
   });
 
+  test("GET /api/alerts lists an open warning with its problems, since and asOf, and fails if it is absent", async () => {
+    for (const m of [0, 1, 2]) await minute(m, WARN_BODY, { post: false });
+    clock.now = () => at(3);
+    const { warnings, incidents } = await get<AlertsResponse>("/api/alerts");
+    expect(incidents).toEqual([]);
+    expect(warnings.incidents).toHaveLength(1);
+    const [w] = warnings.incidents;
+    expect(w).toMatchObject({
+      service: "switchyard",
+      feature: "drydock",
+      state: "open",
+      ending: null,
+      reading: {
+        kind: "reading",
+        stale: false,
+        state: "warn",
+        asOf: at(2).toISOString(),
+        problems: [PROBLEM],
+        more: 0,
+      },
+    });
+    expect(w!.openedAt).toBe(at(0).toISOString());
+    expect(w!.events[0]!.text).toStartWith("WARNING: switchyard is up");
+    expect(warnings.watched).toEqual([
+      {
+        service: "switchyard",
+        feature: "drydock",
+        last: { kind: "reported", asOf: at(2).toISOString(), stale: false, state: "warn" },
+      },
+    ]);
+  });
+
+  test("with no feature sample for longer than the stale limit the warning is shown stale, not dropped and not fine", async () => {
+    for (const m of [0, 1, 2]) await minute(m, WARN_BODY, { post: false });
+    clock.now = () => at(2 + 61);
+    const { warnings } = await get<AlertsResponse>("/api/alerts");
+    expect(warnings.incidents).toHaveLength(1);
+    expect(warnings.incidents[0]!.reading).toMatchObject({
+      kind: "reading",
+      stale: true,
+      state: "warn",
+      asOf: at(2).toISOString(),
+    });
+    expect(warnings.watched[0]!.last).toMatchObject({ kind: "reported", stale: true });
+  });
+
+  test("an open warning whose samples have aged out says no reading and keeps its detected text", async () => {
+    for (const m of [0, 1, 2]) await minute(m, WARN_BODY, { post: false });
+    await db.execute(sql`DELETE FROM samples WHERE metric = ${featureMetric("drydock")}`);
+    clock.now = () => NOW;
+    const { warnings } = await get<AlertsResponse>("/api/alerts");
+    expect(warnings.incidents).toHaveLength(1);
+    expect(warnings.incidents[0]!.reading).toEqual({ kind: "no_reading" });
+    expect(warnings.incidents[0]!.events[0]!.text).toContain("DRYDOCK_BASE_URL unreachable");
+    expect(warnings.watched[0]!.last).toEqual({ kind: "never_reported" });
+  });
+
+  test("a listed feature that never reported is listed as never reported", async () => {
+    await minute(0, body());
+    clock.now = () => at(1);
+    const { warnings } = await get<AlertsResponse>("/api/alerts");
+    expect(warnings.incidents).toEqual([]);
+    expect(warnings.watched).toEqual([
+      { service: "switchyard", feature: "drydock", last: { kind: "never_reported" } },
+    ]);
+  });
+
+  test("a resolved warning says whether it was fixed or retired", async () => {
+    for (const m of [0, 1, 2]) await minute(m, WARN_BODY, { post: false });
+    for (const m of [3, 4]) await minute(m, FINE_BODY, { post: false });
+    clock.now = () => at(5);
+    expect((await get<AlertsResponse>("/api/alerts")).warnings.incidents[0]).toMatchObject({
+      state: "resolved",
+      ending: "fixed",
+      reading: null,
+    });
+    await wipe();
+    for (const m of [0, 1, 2]) await minute(m, WARN_BODY, { post: false });
+    await minute(3, FINE_BODY, { post: false, features: [] });
+    clock.now = () => at(5);
+    expect((await get<AlertsResponse>("/api/alerts")).warnings.incidents[0]).toMatchObject({
+      state: "resolved",
+      ending: "retired",
+    });
+  });
+
+  test("the warnings group is behind the Access gate", async () => {
+    const res = await appFor().request("/api/alerts");
+    expect(res.status).toBe(403);
+  });
+
   test("the Overview is identical with and without a warn sample, and /healthz stays 200 with a failing post", async () => {
     const strip = (o: OverviewResponse) => ({ ...o, generatedAt: null });
     for (const m of [0, 1, 2]) await minute(m, FINE_BODY, { post: false });

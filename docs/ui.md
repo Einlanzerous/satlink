@@ -161,7 +161,19 @@ Overview's Open alerts tile reads the same evaluator reading and links here.
   force are listed; the Catenary thread panel is Satlink's own incident list in Satlink's theme (not a copy of the
   conversation, no Acknowledge or Open incident buttons, no "Open in Catenary" link); the channel is the bot's direct
   message, not `#ops`; the page heading is the menu entry's board title.
-- Mock: `GET /__alerts/<configured|not_configured|empty|detection_stopped|unknown_signal>` or a `satlink-alerts` cookie
+- **Warnings group** (SATL-201, `components/alerts/WarningsCard.vue`, under the incidents card): a service that is up
+  with an optional feature reporting a problem (SATL-193) is listed apart from the outages and is not in the
+  detection count. Each listed feature (`warnings.watched`) shows its last reading, or "Never reported" (nothing is
+  stored, which is not "fine"). An open warning shows its problems (setting names and four fixed words), its
+  `asOf`, and the `detected` message; a reading older than 5 minutes is "Not confirmed" in words with its time, and
+  no stored reading at all says "No reading" and shows only what the `detected` event recorded. A resolved warning
+  says how it ended from `ending`: "Cleared" (fixed) or "Closed ... nothing confirmed a fix" (the watch was
+  removed); the client never reads the message to tell them apart. Interpreted in `lib/alerts.ts`
+  (`warningMark`, `watchedMark`, `endingText`), exhaustive over the reading kinds (invariant 16).
+- Departures from the design for the warnings group: the design has a WARN severity chip and a WARN rule row
+  (used) but no warnings section, no "never reported" row and no stale or no-reading state; those are new and
+  follow the page's own cards and chips. The WARN rule is the second row of the rules card.
+- Mock: `GET /__alerts/<configured|not_configured|empty|detection_stopped|unknown_signal|warning|warning_stale|warning_no_reading>` or a `satlink-alerts` cookie
   (`client/dev/seed-alerts.ts`, invented names).
 
 ## Run it against the mock (synthetic data)

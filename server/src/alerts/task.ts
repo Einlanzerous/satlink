@@ -27,6 +27,7 @@ import {
   featureSubject,
   judgeFeature,
   warningMessage,
+  warningParts,
   type FeatureEntry,
 } from "./features.js";
 import { GAVE_UP, type AlertStore, type Incident, type OwedPost } from "./store.js";
@@ -124,9 +125,7 @@ async function evaluateFeatures(
     if (!incident.signal.startsWith(FEATURE_SIGNAL_PREFIX) || listed.has(incident.subject))
       continue;
     abort.throwIfAborted();
-    const slash = incident.subject.indexOf("/");
-    const service = slash < 0 ? incident.subject : incident.subject.slice(0, slash);
-    const feature = incident.signal.slice(FEATURE_SIGNAL_PREFIX.length);
+    const { service, feature } = warningParts(incident.subject, incident.signal);
     if (await store.resolve(incident.id, closedMessage(service, feature))) changed += 1;
   }
   for (const e of features) {

@@ -51,8 +51,9 @@ describe("Alerts board", () => {
       expect(channel(w, id)).toContain("Not wired");
       expect(channel(w, id)).toMatch(/wired by SATL-\d+/);
     }
-    expect(w.findAll("[data-rule]")).toHaveLength(1);
+    expect(w.findAll("[data-rule]")).toHaveLength(2);
     expect(w.get("[data-rule]").text()).toContain("3 checks in a row");
+    expect(w.findAll("[data-rule]")[1]!.text()).toContain("WARN");
     expect(w.get("[data-detection]").text()).toContain("1 open");
   });
 
@@ -141,6 +142,76 @@ describe("Alerts board", () => {
     );
     const w = await board({ ...bad, incidents: [{ id: "x" }] });
     expect(w.find(".incident").exists()).toBe(false);
+  });
+});
+
+describe("warnings (SATL-201)", () => {
+  const warning = (w: Awaited<ReturnType<typeof board>>, name: string) =>
+    w.get(`[data-warning='${name}']`);
+
+  test("an open warning is its own group: outages are unchanged and the warning is not an incident", async () => {
+    const w = await board(syntheticAlerts("warning", NOW));
+    expect(w.findAll(".incident")).toHaveLength(3);
+    expect(w.findAll(".warning").map((x) => x.attributes("data-warning"))).toEqual([
+      "svc-foxtrot/drydock",
+      "svc-golf/drydock",
+      "svc-hotel/drydock",
+    ]);
+    // The open-alerts figure is the outages' only.
+    expect(w.get("[data-detection]").text()).toContain("1 open");
+    const open = warning(w, "svc-foxtrot/drydock");
+    expect(open.attributes("data-state")).toBe("open");
+    expect(open.text()).toContain("Warning");
+    expect(open.get("[data-problems]").text()).toContain("DRYDOCK_BASE_URL is unreachable");
+    expect(open.get("[data-problems]").text()).toContain("DRYDOCK_READ_TOKEN token was refused");
+    expect(open.get("[data-problems]").text()).toContain("1 more not named");
+    expect(open.get("[data-reading]").text()).toContain("As of");
+    expect(open.get("[data-kind='detected']").text()).toContain("WARNING: svc-foxtrot is up");
+  });
+
+  test("a retired watch is not worded as a fix", async () => {
+    const w = await board(syntheticAlerts("warning", NOW));
+    expect(warning(w, "svc-golf/drydock").get("[data-ending]").text()).toContain("Cleared");
+    const retired = warning(w, "svc-hotel/drydock").get("[data-ending]").text();
+    expect(retired).toContain("Closed");
+    expect(retired).toContain("nothing confirmed a fix");
+    expect(retired).not.toContain("Cleared");
+  });
+
+  test("a warning with no recent sample says so, is not fine and is not dropped", async () => {
+    const w = await board(syntheticAlerts("warning_stale", NOW));
+    const open = warning(w, "svc-foxtrot/drydock");
+    expect(open.text()).toContain("Not confirmed");
+    expect(open.get("[data-reading]").text()).toContain("Satlink has heard nothing since");
+    expect(open.text()).not.toContain("Reporting fine");
+  });
+
+  test("a warning whose samples have aged out says no reading and keeps the detected problems", async () => {
+    const w = await board(syntheticAlerts("warning_no_reading", NOW));
+    const open = warning(w, "svc-foxtrot/drydock");
+    expect(open.get("[data-reading]").text()).toContain("No reading");
+    expect(open.find("[data-problems]").exists()).toBe(false);
+    expect(open.get("[data-kind='detected']").text()).toContain("DRYDOCK_BASE_URL unreachable");
+    expect(w.get("[data-watched]").text()).toContain("Never reported");
+  });
+
+  test("a listed feature with no warning shows its last reading; none open says so", async () => {
+    const w = await board(syntheticAlerts("configured", NOW));
+    expect(w.get("[data-watched]").text()).toContain("Fine");
+    expect(w.get("[data-warnings-empty]").text()).toContain("No warning is open or recorded");
+  });
+
+  test("a body whose warning contradicts itself is refused", () => {
+    const ok = syntheticAlerts("warning", NOW);
+    const [open, fixed] = ok.warnings.incidents;
+    expect(isAlerts(ok)).toBe(true);
+    expect(
+      isAlerts({ ...ok, warnings: { ...ok.warnings, incidents: [{ ...open!, reading: null }] } }),
+    ).toBe(false);
+    expect(
+      isAlerts({ ...ok, warnings: { ...ok.warnings, incidents: [{ ...fixed!, ending: null }] } }),
+    ).toBe(false);
+    expect(isAlerts({ ...ok, warnings: undefined })).toBe(false);
   });
 });
 

@@ -3,7 +3,11 @@ import type {
   AlertIncident,
   AlertRule,
   AlertsResponse,
+  AlertWarning,
+  WarningReading,
+  WatchedFeature,
   CatenaryChannel,
+  FeatureProblem,
   NotWired,
   PostState,
 } from "@satlink/shared";
@@ -200,4 +204,114 @@ export function channelCards(channels: AlertsResponse["channels"]): ChannelCard[
 /** The rule's severity chip. A Record over the union, so a second group is a compile error until worded. */
 export const SEVERITY_CHIP: Record<AlertRule["severity"], { label: string; tone: Tone }> = {
   err: { label: "ERR", tone: "bad" },
+  warn: { label: "WARN", tone: "warn" },
 };
+
+const PROBLEM_WORDS: Record<FeatureProblem["problem"], string> = {
+  missing: "is missing",
+  malformed: "is malformed",
+  unreachable: "is unreachable",
+  token_refused: "token was refused",
+};
+
+/** The problems of a reading in words: setting names and the four fixed words, nothing else. */
+export function problemWords(r: Extract<WarningReading, { kind: "reading" }>): string {
+  if (r.state === "ok") return "It now reports no problem.";
+  const named = r.problems.map((p) => `${p.setting} ${PROBLEM_WORDS[p.problem]}`);
+  if (named.length === 0) return "It reports a problem it did not name.";
+  return `${named.join("; ")}${r.more > 0 ? `; and ${r.more} more not named` : ""}.`;
+}
+
+export interface WarningMark {
+  tone: Tone;
+  label: string;
+  /** Said in words under the chip. */
+  detail: string;
+  /** Dashed edge: nothing confirms the state now, so the chip is not a verdict. */
+  unknown: boolean;
+}
+
+/**
+ * What an open warning's newest reading allows saying. A stale reading and no reading are each said
+ * as such: neither is drawn as fine, and neither is dropped. Exhaustive over the reading kinds.
+ */
+export function warningMark(reading: WarningReading, now: number): WarningMark {
+  switch (reading.kind) {
+    case "reading": {
+      const ago = formatDuration(Math.max(0, (now - Date.parse(reading.asOf)) / 1000));
+      if (reading.stale) {
+        return {
+          tone: "warn",
+          label: "Not confirmed",
+          detail: `The last reading was ${ago} ago, at ${formatTime(reading.asOf)}. ${reading.state === "warn" ? "It reported a problem then." : "It reported no problem then."} Satlink has heard nothing since, so the warning stays open.`,
+          unknown: true,
+        };
+      }
+      return {
+        tone: reading.state === "warn" ? "warn" : "ok",
+        label: reading.state === "warn" ? "Warning" : "Reporting fine",
+        detail:
+          reading.state === "warn"
+            ? `As of ${formatTime(reading.asOf)}.`
+            : `As of ${formatTime(reading.asOf)}. It clears after 2 good readings in a row.`,
+        unknown: false,
+      };
+    }
+    case "no_reading":
+      return {
+        tone: "warn",
+        label: "No reading",
+        detail:
+          "No reading of this feature is stored now, so the problems below are from when the warning opened.",
+        unknown: true,
+      };
+    default:
+      return assertNever(reading);
+  }
+}
+
+/** How a resolved warning ended: a retired watch is never worded as a fix. */
+export function endingText(ending: NonNullable<AlertWarning["ending"]>): string {
+  switch (ending) {
+    case "fixed":
+      return "Cleared: the service reported the feature fine again.";
+    case "retired":
+      return "Closed: the watch was removed, so nothing confirmed a fix.";
+    default:
+      return assertNever(ending);
+  }
+}
+
+/** One listed feature's last word. Never drawn as fine unless it said so, recently. */
+export function watchedMark(w: WatchedFeature, now: number): WarningMark {
+  const last = w.last;
+  switch (last.kind) {
+    case "never_reported":
+      return {
+        tone: "neutral",
+        label: "Never reported",
+        detail: "No reading of this feature is stored. Satlink cannot tell whether it is fine.",
+        unknown: true,
+      };
+    case "reported": {
+      const ago = formatDuration(Math.max(0, (now - Date.parse(last.asOf)) / 1000));
+      const said = last.state === "warn" ? "reported a problem" : "reported no problem";
+      if (last.stale) {
+        return {
+          tone: "warn",
+          label: "Not confirmed",
+          detail: `Last ${said} ${ago} ago, at ${formatTime(last.asOf)}.`,
+          unknown: true,
+        };
+      }
+      return {
+        tone: last.state === "warn" ? "warn" : "ok",
+        label: last.state === "warn" ? "Warning" : "Fine",
+        detail: `Last ${said} at ${formatTime(last.asOf)}.`,
+        unknown: false,
+      };
+    }
+    default:
+      return assertNever(last);
+  }
+}
