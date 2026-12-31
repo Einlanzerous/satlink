@@ -175,8 +175,9 @@ Overview's Open alerts tile reads the same evaluator reading and links here.
   `asOf`, and the `detected` message; a reading older than 5 minutes is "Not confirmed" in words with its time, and
   no stored reading at all says "No reading" and shows only what the `detected` event recorded. A resolved warning
   says how it ended from `ending`: "Cleared" (fixed) or "Closed ... nothing confirmed a fix" (the watch was
-  removed); the client never reads the message to tell them apart. Interpreted in `lib/alerts.ts`
-  (`warningMark`, `watchedMark`, `endingText`), exhaustive over the reading kinds (invariant 16).
+  removed); the client never reads the message to tell them apart. Its chip follows the same field
+  (`endingMark`): a fix is the green "Resolved", a retired watch the neutral "Closed", never green. Interpreted in `lib/alerts.ts`
+  (`warningMark`, `watchedMark`, `endingText`, `endingMark`), exhaustive over the reading kinds (invariant 16).
 - Departures from the design for the warnings group: the design has a WARN severity chip and a WARN rule row
   (used) but no warnings section, no "never reported" row and no stale or no-reading state; those are new and
   follow the page's own cards and chips. The WARN rule is the second rule of the rules card.

@@ -104,6 +104,14 @@ test("warning: an open warning is drawn in its own group, apart from the outages
   await expect(page.locator("[data-warning='svc-hotel/drydock'] [data-ending]")).toContainText(
     "nothing confirmed a fix",
   );
+  // A retired watch is "Closed" and neutral, a fix is the green "Resolved", at one width.
+  const closed = page.locator("[data-warning='svc-hotel/drydock'] .top .chip");
+  const fixed = page.locator("[data-warning='svc-golf/drydock'] .top .chip");
+  await expect(closed).toHaveText("Closed");
+  await expect(closed).toHaveClass(/neutral/);
+  await expect(fixed).toHaveText("Resolved");
+  await expect(fixed).toHaveClass(/ok/);
+  expect((await closed.boundingBox())!.width).toBe((await fixed.boundingBox())!.width);
   await open(page, "warning_stale");
   await expect(page.locator("[data-reading]")).toContainText("Satlink has heard nothing since");
   await open(page, "warning_no_reading");

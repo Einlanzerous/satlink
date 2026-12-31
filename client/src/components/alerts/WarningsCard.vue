@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { AlertsResponse } from "@satlink/shared";
 import {
+  endingMark,
   endingText,
   postMark,
   problemWords,
@@ -59,7 +60,7 @@ const mark = (m: WarningMark) => ({ tone: m.tone, label: m.label, unknown: m.unk
             column="status"
             v-bind="mark(warningMark(w.reading, now))"
           />
-          <ToneChip v-else column="status" tone="ok" label="Resolved" />
+          <ToneChip v-else-if="w.ending !== null" column="status" v-bind="endingMark(w.ending)" />
           <strong class="subject">{{ w.service }} · {{ w.feature }}</strong>
           <span class="when">
             {{ formatTime(w.openedAt) }}
