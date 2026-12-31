@@ -47,8 +47,8 @@ State precedence per pair: a claim that failed or rolled back, a `running` claim
 `stopped_reporting` once 90 minutes old from ingest, as in Switchyard), `claimed_not_confirmed`,
 then the probe state (`observed`, `unreachable`, `no_version`, `never_observed`, `not_probed`).
 
-`delivery_last_reported_deploy_ts` is a claim: a report's caller-supplied `deployed_at`, whether or not
-an observation corroborated it. The matrix's `claimed` is only the newest deploy of each pair, so
+`delivery_last_reported_deploy_ts` is a claim: a report's stored `deployed_at` (the reporter's time when it sent
+one, the ingest time when it omitted it), whether or not an observation corroborated it. The matrix's `claimed` is only the newest deploy of each pair, so
 while that newest deploy is running or failed there is no sample, and the series gaps even when an
 older success exists. That is the accepted limit of not reading `/v1/delivery/history`.
 
