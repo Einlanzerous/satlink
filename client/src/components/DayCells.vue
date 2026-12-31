@@ -70,13 +70,14 @@ const summary = computed(() => {
   background: var(--state-warn);
 }
 
-/* Not green, not red: a dashed outline, and a gap is the same outline, empty. */
+/* Not green, not red, and not each other: an unprobed hour is a solid muted block (a run reads
+   as one grey stretch), a gap is a hollow solid-outlined cell. Fill against outline is the shape
+   signal, so colour is never the only one. Both use --text-faint, which holds contrast on both themes. */
 .cell[data-state="unprobed"] {
-  border: 1px dashed var(--text-faint);
-  background: var(--chip-neutral-bg);
+  background: color-mix(in srgb, var(--text-faint) 55%, transparent);
 }
 
 .cell[data-state="no data"] {
-  border: 1px dashed var(--border-strong);
+  border: 1px solid var(--text-faint);
 }
 </style>

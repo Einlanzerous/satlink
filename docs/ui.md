@@ -327,7 +327,8 @@ a bigger version of the Overview's card.
 - The dev chip reads "dev <version>" and is drawn only when dev is ahead. A ledger gap or a stale "in sync" is
   drawn with the word "dev" beside it.
 - The 24 h bars differ in height as well as colour: a healthy hour is full, unreachable shorter, unhealthy
-  shortest. Unprobed and gap hours stay dashed.
+  shortest. An unprobed hour is a solid muted block and a gap (no data) a hollow cell with a solid
+  `--text-faint` outline (SATL-146; the design draws only ok and warn cells, so both are departures). Neither is ever green.
 - The legend for the bars and the dev chip sits behind an "i" beside the card's title (`components/InfoTip.vue`,
   SATL-151; a departure from the design, which prints it in the header, on the owner's instruction). A hovering
   mouse, keyboard focus or a tap shows it; Escape, a second activation, leaving it or a press elsewhere hides it.

@@ -112,7 +112,7 @@ describe("the services legend", () => {
     expect(note.findAll("li").map((li) => li.text())).toEqual([
       "Bars: last 24 h, one cell per hour.",
       "Shorter: a failed probe (shortest: unhealthy).",
-      "Dashed: an hour with no probe, never a good one.",
+      "Grey block: unprobed. Hollow: no data. Never a good hour.",
       "Blue chip: dev is ahead.",
     ]);
     expect((note.element as HTMLElement).style.display).toBe("none");

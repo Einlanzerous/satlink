@@ -162,7 +162,7 @@ test("the services legend works from the keyboard", async ({ page }) => {
   await page.goto("/");
   const button = page.getByRole("button", { name: "Services legend" });
   const note = page.getByRole("tooltip");
-  await expect(button).toHaveAccessibleDescription(/Dashed: an hour with no probe/);
+  await expect(button).toHaveAccessibleDescription(/Grey block: unprobed. Hollow: no data/);
   await button.waitFor();
   // Reached by Tab, so the focus ring is the keyboard's.
   for (let i = 0; i < 40; i++) {
