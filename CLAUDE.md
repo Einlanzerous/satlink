@@ -52,7 +52,8 @@ Numbers are cited from code, docs and `REVIEW.md`; do not renumber.
 6. **/healthz is the PRINCIPLES §4 contract**, unauthenticated for exactly
    `GET /healthz`: `{status, version, sha}` plus a `collectors` summary, same
    shape on 200 and 503. `lib/build-identity.ts` reports `dev` for anything that
-   is not bare semver, never a repaired guess. The Dockerfile ARGs have no default
+   is not bare semver, never a repaired guess, and `sha` is the full commit it was given or null,
+   with a release or without. The Dockerfile ARGs have no default
    (an unpassed ARG is a blank linked over any default); pass `VERSION` only on a
    release build.
 7. **Every database probe has a deadline** (`withTimeout`): postgres-js queues a

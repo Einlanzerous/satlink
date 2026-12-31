@@ -57,11 +57,11 @@ COPY server/drizzle ./server/drizzle
 # server/src/index.ts resolves ../../client/dist from itself, i.e. /app/client/dist.
 COPY --from=client /app/client/dist ./client/dist
 
-# Build identity (PRINCIPLES.md section 4). The release workflow passes both; a
-# plain `docker build` passes neither. A declared-but-unpassed ARG expands to the
+# Build identity (PRINCIPLES.md section 4). A release build passes both, a merge build
+# only GIT_SHA, and a plain `docker build` neither. A declared-but-unpassed ARG expands to the
 # EMPTY STRING and is linked in over any default, so there is deliberately no
 # default here: the fallback lives in server/src/lib/build-identity.ts, which maps
-# blank (and `latest`, and a `v` prefix) to version "dev" and sha null. Pass VERSION
+# a blank VERSION (or `latest`, or a `v` prefix) to "dev" and a blank GIT_SHA to null. Pass VERSION
 # only on a release build, and never default it to a release version: an image built
 # outside the release workflow must not be able to claim it is a release.
 #
