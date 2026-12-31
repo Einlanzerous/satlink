@@ -12,7 +12,7 @@ import type { SampleInput } from "../../../store/samples.js";
 import { MAX_ABS_VALUE, clock } from "../../../store/types.js";
 import type { CollectContext, CollectResult, Collector } from "../../types.js";
 import { featureLabels, readFeature, type FeatureEntry, type FeatureReading } from "./feature.js";
-import { readCapped } from "./read-capped.js";
+import { decodeBody, readCappedBytes } from "./read-capped.js";
 import { parseTargetOverride, type ProbeTarget } from "./targets.js";
 import defaultTargets from "./targets.json";
 import { isStorable } from "./storable.js";
@@ -66,17 +66,20 @@ function parseStartedAt(raw: unknown): number | undefined {
   return ms > 0 ? ms / 1000 : undefined;
 }
 
-function isMigrationId(raw: unknown): raw is string {
+function isMigrationId(raw: unknown, usable: (text: string) => boolean): raw is string {
   return (
     typeof raw === "string" &&
     raw.length > 0 &&
     raw.length <= MAX_MIGRATION_ID_LENGTH &&
-    isStorable(raw) &&
+    usable(raw) &&
     !/\p{Cc}/u.test(raw)
   );
 }
 
-function parseMigrations(raw: unknown): SelfReport["migrations"] {
+function parseMigrations(
+  raw: unknown,
+  usable: (text: string) => boolean,
+): SelfReport["migrations"] {
   if (typeof raw !== "object" || raw === null) return undefined;
   const { applied, latest } = raw as Record<string, unknown>;
   // `insertSamples` rejects a whole batch on one out-of-range value, so it is filtered here.
@@ -84,13 +87,16 @@ function parseMigrations(raw: unknown): SelfReport["migrations"] {
   if (applied < 0 || applied > MAX_ABS_VALUE) return undefined;
   // `latest` only labels the count: an unusable one (or the `null` of zero applied) drops the
   // label, not a count that was read.
-  return { applied, ...(isMigrationId(latest) ? { latest } : {}) };
+  return { applied, ...(isMigrationId(latest, usable) ? { latest } : {}) };
 }
 
 // Optional fields never decide the verdict: a bad one is left out and nothing else changes.
-function readSelfReport(doc: Record<string, unknown>): SelfReport | undefined {
+function readSelfReport(
+  doc: Record<string, unknown>,
+  usable: (text: string) => boolean,
+): SelfReport | undefined {
   const startedAtS = parseStartedAt(doc.started_at);
-  const migrations = parseMigrations(doc.migrations);
+  const migrations = parseMigrations(doc.migrations, usable);
   if (startedAtS === undefined && migrations === undefined) return undefined;
   return {
     ...(startedAtS === undefined ? {} : { startedAtS }),
@@ -103,12 +109,17 @@ function readSelfReport(doc: Record<string, unknown>): SelfReport | undefined {
  * carrying `status`, `version` and `sha` counts; markup, a redirect or JSON without the
  * contract fields means the endpoint is not the contract (an SPA catch-all answers 200
  * with HTML), so it reads as `unreachable`, never as up.
+ *
+ * `lossy` says the body was not valid UTF-8 and `body` has U+FFFD where bytes were invalid. The
+ * verdict is unchanged (one bad byte is not an outage), but a string that holds U+FFFD may be a
+ * repair of what was sent, so it is left out; absent is honest, a guessed value is not.
  */
 export function classifyResponse(
   status: number,
   contentType: string | null,
   body: string,
   watched?: FeatureEntry,
+  lossy = false,
 ): Verdict {
   if (status >= 300 && status < 400) return { state: "unreachable", cause: "redirect" };
   if (!/^application\/(?:[\w.+-]+\+)?json\b/i.test(contentType ?? "")) {
@@ -131,11 +142,12 @@ export function classifyResponse(
   ) {
     return { state: "unreachable", cause: "not-contract" };
   }
-  const selfReport = readSelfReport(doc as Record<string, unknown>);
+  const usable = (text: string) => isStorable(text) && !(lossy && text.includes("\uFFFD"));
+  const selfReport = readSelfReport(doc as Record<string, unknown>, usable);
   // Left out rather than cleaned up, which would be a value the service never sent.
   const identity = {
-    ...(isStorable(version) ? { version } : {}),
-    ...(sha === null || !isStorable(sha) ? {} : { sha }),
+    ...(usable(version) ? { version } : {}),
+    ...(sha === null || !usable(sha) ? {} : { sha }),
     ...(selfReport ? { selfReport } : {}),
   };
   if (status === 200 && s === "ok") {
@@ -161,12 +173,13 @@ export async function probeOne(
   try {
     // Manual redirects: following one would report the redirect target's health as ours.
     const res = await fetchImpl(url, { redirect: "manual", signal });
-    const body = await readCapped(res, MAX_BODY_BYTES);
+    const bytes = await readCappedBytes(res, MAX_BODY_BYTES);
     const latencyMs = performance.now() - started;
-    if (body === null)
+    if (bytes === null)
       return { verdict: { state: "unreachable", cause: "body-too-large" }, latencyMs };
+    const { text, lossy } = decodeBody(bytes);
     return {
-      verdict: classifyResponse(res.status, res.headers.get("content-type"), body, watched),
+      verdict: classifyResponse(res.status, res.headers.get("content-type"), text, watched, lossy),
       latencyMs,
     };
   } catch {
