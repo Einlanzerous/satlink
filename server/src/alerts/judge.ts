@@ -8,6 +8,7 @@ import {
   CONTAINER_STATE_METRIC,
   DOCKER_HEALTH_CODES,
   DOCKER_METRIC,
+  FEATURE_STATE_CODES,
   PROBE_METRIC,
   PROBE_STATE_CODES,
 } from "@satlink/shared";
@@ -56,13 +57,20 @@ export interface JudgedSample {
 }
 
 export type Verdict =
-  | { kind: "down"; since: Date; detail: string; source: Reading }
+  | { kind: "down"; since: Date; detail: string; source: Judged }
   | { kind: "up"; since: Date }
   /** Too little, too old or in between: it changes nothing, in either direction. */
   | { kind: "unknown" };
 
-function classify(source: Reading, value: number): "down" | "up" | null {
+/** What `judgeSource` can read: the watched readings, and a feature's own (SATL-200). */
+type Judged = Reading | "feature";
+
+function classify(source: Judged, value: number): "down" | "up" | null {
   switch (source) {
+    case "feature":
+      // A warning is the "bad" side: it opens after DOWN_AFTER in a row and clears after UP_AFTER.
+      if (value === FEATURE_STATE_CODES.warn) return "down";
+      return value === FEATURE_STATE_CODES.ok ? "up" : null;
     case "probe":
       if (value === PROBE_STATE_CODES.unhealthy || value === PROBE_STATE_CODES.unreachable) {
         return "down";
@@ -89,7 +97,9 @@ function classify(source: Reading, value: number): "down" | "up" | null {
   }
 }
 
-function detailOf(source: Reading, s: JudgedSample): string {
+function detailOf(source: Judged, s: JudgedSample): string {
+  // A feature's detail is its problem list, worded by features.ts from the stored label.
+  if (source === "feature") return "";
   if (source === "state") {
     return s.value === CONTAINER_STATE_CODES.absent
       ? "its container is gone (not listed by a fresh, complete Docker export)"
@@ -103,7 +113,7 @@ function detailOf(source: Reading, s: JudgedSample): string {
 }
 
 /** One source's verdict; `samples` is newest first. */
-function judgeSource(source: Reading, samples: readonly JudgedSample[], now: Date): Verdict {
+export function judgeSource(source: Judged, samples: readonly JudgedSample[], now: Date): Verdict {
   const newest = samples[0];
   if (!newest || now.getTime() - newest.ts.getTime() > MAX_SAMPLE_AGE_MS)
     return { kind: "unknown" };

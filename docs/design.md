@@ -366,8 +366,31 @@ yet, so a post is seen when a client is open.
   that only says "fine" nothing. `alert_state` is not read or written any more but is kept for one release so
   the previous image runs after a rollback (migration rule 2); a rolled-back image resumes from the table as of
   the migration, so it may repeat a post made since. A follow-up drops it.
+- **Feature warnings** (SATL-193, SATL-199, SATL-200). A service can be up and say that an optional feature is
+  misconfigured (Switchyard's `subsystems.drydock`). The probe stores that as its own series,
+  `probe_feature_<feature>` (`alerts/features.json` lists what is read; `docs/collectors/probe-docker.md`), and the
+  evaluator judges it with the outage thresholds, 3 `warn` samples in a row open and 2 `ok` resolve. A warning is
+  **its own incident**: subject `<service>/<feature>` (`switchyard/drydock`), `signal` `feature:<feature>`, in the
+  same two tables, so it can be open while the service goes DOWN and RECOVERED and the two never replace each
+  other (the one-open-per-subject index is on the subject). A service that is up with a warning open is healthy
+  everywhere else: `probe_state`, the Overview, the Services board and uptime never read the series. No sample (a
+  build without the field, a stale or missing reading, a hole over 2 minutes) is unknown and neither opens nor
+  resolves, as for an outage.
+  The message words are fixed and carry only allowlisted setting names and the four problem words, read back
+  through the probe's filter: `WARNING: switchyard is up, but its drydock feature reports a problem: DRYDOCK_BASE_URL
+unreachable. Since at least ...` (more than 8 or dropped problems end `, and N more not named`; `warn` with nothing
+  nameable reads `a problem it did not name`), `CLEARED: ... is fine again. Warned about N min ...`, and
+  `CLOSED: ... warning is no longer watched; it was not confirmed fixed.` Never `DOWN` or `RECOVERED`.
+  **Retiring a watch:** removing an entry from `features.json` closes its open warning on the next tick with a
+  `resolved` event whose text starts `CLOSED:` (`RETIRED_PREFIX`), because no route writes and the log is
+  append-only. A `CLOSED` is not a recovery: the store sets `retired` on that event (`eventLog`), and any reader
+  that counts recoveries or times a fix must skip it; nobody should parse the message to tell.
+  **Warnings are not outages in the reads.** The store splits unresolved incidents by signal prefix
+  (`openIncidentGroups`, `recentIncidents(limit, group)`); the open-alerts count (`evaluator.open`, and so the
+  Overview's `openAlerts`) is the outages only (ruling 4 of the SATL-193 plan), and `GET /api/alerts` lists outages
+  only until the warnings group of SATL-201. The evaluator reads `openIncidents()` (both).
 - **Not here:** acknowledging, test posts and quiet hours (no non-GET route exists), direct push and the off-box
-  heartbeat (SATL-11), and any warning group (SATL-193).
+  heartbeat (SATL-11), and a shared `/healthz` warning contract for every service (SATL-193, not yet).
 
 ## Per-actor tokens
 

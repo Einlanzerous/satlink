@@ -25,7 +25,7 @@ export interface FeatureReading {
   more?: number;
 }
 
-function keepProblem(
+export function keepProblem(
   raw: unknown,
   prefix: string,
 ): { setting: string; problem: FeatureProblem } | null {

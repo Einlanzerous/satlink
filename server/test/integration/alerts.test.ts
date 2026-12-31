@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import postgres from "postgres";
 
+import type { FeatureEntry } from "../../src/alerts/features";
 import type { Watched } from "../../src/alerts/judge";
 import { GAVE_UP, clientIdFor, dbAlertStore } from "../../src/alerts/store";
 import { createEvaluateTask, createPostTask } from "../../src/alerts/task";
@@ -67,8 +68,11 @@ const signal = () => new AbortController().signal;
 const LYCEUM: Watched = { subject: "lyceum", sources: ["probe"] };
 
 /** New tasks each time, as after a restart: everything they know is in the database. */
-const evaluate = (target: Db = db, watched: readonly Watched[] = [LYCEUM]) =>
-  createEvaluateTask({ store: dbAlertStore(target), watched }).run(signal());
+const evaluate = (
+  target: Db = db,
+  watched: readonly Watched[] = [LYCEUM],
+  features: readonly FeatureEntry[] = [],
+) => createEvaluateTask({ store: dbAlertStore(target), watched, features }).run(signal());
 const post = (target: Db = db, env: Partial<typeof ENV> = ENV) =>
   createPostTask({ env, store: dbAlertStore(target) }).run(signal());
 

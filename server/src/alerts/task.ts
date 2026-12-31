@@ -17,7 +17,19 @@ import {
   recoveredMessage,
   type Watched,
 } from "./judge.js";
-import { GAVE_UP, type AlertStore, type OwedPost } from "./store.js";
+import {
+  FEATURES,
+  FEATURE_SIGNAL_PREFIX,
+  clearedMessage,
+  closedMessage,
+  featureMetricOf,
+  featureSignal,
+  featureSubject,
+  judgeFeature,
+  warningMessage,
+  type FeatureEntry,
+} from "./features.js";
+import { GAVE_UP, type AlertStore, type Incident, type OwedPost } from "./store.js";
 
 export const EVALUATE_TASK = "alerts-evaluate";
 export const POST_TASK = "alerts-post";
@@ -35,6 +47,8 @@ export type AlertEnv = Pick<
 export interface EvaluateDeps {
   store: AlertStore;
   watched?: readonly Watched[];
+  /** The optional features judged as warnings (SATL-200); defaults to `features.json`. */
+  features?: readonly FeatureEntry[];
 }
 
 /**
@@ -45,6 +59,7 @@ export interface EvaluateDeps {
 export function createEvaluateTask(deps: EvaluateDeps): Task {
   const { store } = deps;
   const watched = deps.watched ?? WATCHED;
+  const features = deps.features ?? FEATURES;
 
   return {
     name: EVALUATE_TASK,
@@ -84,9 +99,64 @@ export function createEvaluateTask(deps: EvaluateDeps): Task {
           if (await store.resolve(incident.id, message)) changed += 1;
         }
       }
+      changed += await evaluateFeatures(store, features, open, signal);
       return { status: "ok", samplesWritten: 0, note: `${changed} changed` };
     },
   };
+}
+
+/**
+ * Warnings (SATL-200): each listed feature has its own subject and its own incident, judged from
+ * its own samples with the outage thresholds. A gap, a stale sample or a build that does not say
+ * is unknown and changes nothing, so a missing field never resolves a warning. An open warning
+ * whose entry has left the list is closed as retired, not as fixed: the list is the only way to
+ * retire one (no route writes, invariant 11, and the event log is append-only).
+ */
+async function evaluateFeatures(
+  store: AlertStore,
+  features: readonly FeatureEntry[],
+  open: ReadonlyMap<string, Incident>,
+  abort: AbortSignal,
+): Promise<number> {
+  let changed = 0;
+  const listed = new Set(features.map(featureSubject));
+  for (const incident of open.values()) {
+    if (!incident.signal.startsWith(FEATURE_SIGNAL_PREFIX) || listed.has(incident.subject))
+      continue;
+    abort.throwIfAborted();
+    const slash = incident.subject.indexOf("/");
+    const service = slash < 0 ? incident.subject : incident.subject.slice(0, slash);
+    const feature = incident.signal.slice(FEATURE_SIGNAL_PREFIX.length);
+    if (await store.resolve(incident.id, closedMessage(service, feature))) changed += 1;
+  }
+  for (const e of features) {
+    abort.throwIfAborted();
+    const newest = await store.newestSamples(e.service, featureMetricOf(e), SAMPLES_NEEDED);
+    // One sample is one timestamp, however many times it is read.
+    const distinct = newest.filter(
+      (s, i) => i === 0 || s.ts.getTime() !== newest[i - 1]!.ts.getTime(),
+    );
+    const verdict = judgeFeature(distinct, clock.now());
+    const incident = open.get(featureSubject(e));
+    if (verdict.kind === "down" && !incident) {
+      const message = warningMessage(e, verdict.since, distinct[0]!.labels);
+      if (
+        await store.open({
+          subject: featureSubject(e),
+          signal: featureSignal(e),
+          since: verdict.since,
+          message,
+        })
+      ) {
+        changed += 1;
+      }
+    } else if (verdict.kind === "up" && incident) {
+      if (await store.resolve(incident.id, clearedMessage(e, incident.openedAt, verdict.since))) {
+        changed += 1;
+      }
+    }
+  }
+  return changed;
 }
 
 export interface PostDeps {
