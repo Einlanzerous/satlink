@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.23.0](https://github.com/Einlanzerous/satlink/compare/v0.22.0...v0.23.0) (2026-12-31)
+
+
+### Features
+
+* **alerts:** evaluate and post feature warnings as their own incident (SATL-200) ([#147](https://github.com/Einlanzerous/satlink/issues/147)) ([1d4b717](https://github.com/Einlanzerous/satlink/commit/1d4b717275674261f17bcc4809726548f7f1e8e5))
+* **alerts:** warnings group on GET /api/alerts and the alerts page (SATL-201) ([#148](https://github.com/Einlanzerous/satlink/issues/148)) ([08696c9](https://github.com/Einlanzerous/satlink/commit/08696c9d2663a88d83ada07ef64b971e57751abf))
+* **probe:** read a named optional feature from /healthz (SATL-199) ([#146](https://github.com/Einlanzerous/satlink/issues/146)) ([f3ad283](https://github.com/Einlanzerous/satlink/commit/f3ad2838ee50d89d734f14d8e8da67b037ab0afd))
+
+
+### Maintenance
+
+* **client:** free ports for the e2e smoke and typecheck client/e2e (SATL-113) ([#145](https://github.com/Einlanzerous/satlink/issues/145)) ([bb7e44c](https://github.com/Einlanzerous/satlink/commit/bb7e44c50a5230a22cf3f46341a1208d5364d500))
+
 ## [0.22.0](https://github.com/Einlanzerous/satlink/compare/v0.21.0...v0.22.0) (2026-12-30)
 
 
