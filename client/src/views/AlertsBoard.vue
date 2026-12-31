@@ -52,8 +52,7 @@ const now = computed(() => (data.value === null ? 0 : Date.parse(data.value.gene
     <template v-else>
       <ChannelCards :channels="data.channels" />
       <div class="columns">
-        <RulesCard class="left" :rules="data.rules" />
-        <div class="right">
+        <div class="main">
           <IncidentsCard
             :incidents="data.incidents"
             :evaluator="data.evaluator"
@@ -62,6 +61,7 @@ const now = computed(() => (data.value === null ? 0 : Date.parse(data.value.gene
           />
           <WarningsCard :warnings="data.warnings" :now="now" />
         </div>
+        <RulesCard class="side" :rules="data.rules" />
       </div>
       <p class="foot">Read-only: acknowledging a post and sending a test post are not offered.</p>
     </template>
@@ -99,12 +99,12 @@ const now = computed(() => (data.value === null ? 0 : Date.parse(data.value.gene
   align-items: flex-start;
 }
 
-.left {
-  flex: 999 1 560px;
+.side {
+  flex: 1 1 300px;
 }
 
-.right {
-  flex: 1 1 380px;
+.main {
+  flex: 999 1 480px;
   min-width: 0;
   display: flex;
   flex-direction: column;

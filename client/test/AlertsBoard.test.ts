@@ -54,6 +54,10 @@ describe("Alerts board", () => {
     expect(w.findAll("[data-rule]")).toHaveLength(2);
     expect(w.get("[data-rule]").text()).toContain("3 checks in a row");
     expect(w.findAll("[data-rule]")[1]!.text()).toContain("WARN");
+    // The side bar says when; where it goes and how it behaves are in the dialog.
+    expect(w.get("[data-rule]").text()).not.toContain("Catenary");
+    expect(w.findAll("[data-rule-detail]")).toHaveLength(2);
+    expect(w.get("[data-rule-detail]").text()).toContain("Catenary, as a direct message");
     expect(w.get("[data-detection]").text()).toContain("1 open");
   });
 

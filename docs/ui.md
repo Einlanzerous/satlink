@@ -151,7 +151,11 @@ channel, post and signal unions are interpreted (exhaustive, so a new kind is a 
 `Routing.dc.html` ("Alerts and routing", the design's Alerts menu entry); `/routing` redirects to `/alerts`. The
 Overview's Open alerts tile reads the same evaluator reading and links here.
 
-- Four channel cards, the rules in force, and the incident list with the outcome of each message.
+- Four channel cards, then the incident list with the outcome of each message and the warnings in the wide
+  column, and the rules in force in the side bar (below them when the window is too narrow for both).
+- `RulesCard.vue` lists only when each rule applies; "View details" opens a native modal `<dialog>` with where it
+  goes and how it behaves. Departure from the design, by the owner's ruling (SATL-201): the design gives the
+  rules the wide column, but they are checked now and then while incidents and warnings are watched.
 - States: configured, not configured (Catenary card says so, incidents still listed, nothing claimed sent), empty
   (no incident, with the evaluator's measured 0), detection stopped (no count; the list is warned as possibly out of
   date) and failed (the shared "No alerts to show" card).
@@ -172,7 +176,7 @@ Overview's Open alerts tile reads the same evaluator reading and links here.
   (`warningMark`, `watchedMark`, `endingText`), exhaustive over the reading kinds (invariant 16).
 - Departures from the design for the warnings group: the design has a WARN severity chip and a WARN rule row
   (used) but no warnings section, no "never reported" row and no stale or no-reading state; those are new and
-  follow the page's own cards and chips. The WARN rule is the second row of the rules card.
+  follow the page's own cards and chips. The WARN rule is the second rule of the rules card.
 - Mock: `GET /__alerts/<configured|not_configured|empty|detection_stopped|unknown_signal|warning|warning_stale|warning_no_reading>` or a `satlink-alerts` cookie
   (`client/dev/seed-alerts.ts`, invented names).
 

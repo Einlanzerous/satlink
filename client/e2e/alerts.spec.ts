@@ -36,6 +36,30 @@ test("configured: the channels, the rule and the incidents render", async ({ pag
   expect(errors).toEqual([]);
 });
 
+test("the rules' details open in a dialog, and the incidents lead the page", async ({ page }) => {
+  await open(page, "warning");
+  const incidents = (await page.getByLabel("Incidents", { exact: true }).boundingBox())!;
+  const rules = (await page.getByLabel("Rules", { exact: true }).boundingBox())!;
+  expect(incidents.x).toBeLessThan(rules.x);
+  expect(incidents.width).toBeGreaterThan(rules.width);
+
+  const dialog = page.getByRole("dialog", { name: "Routing rules" });
+  const opener = page.getByRole("button", { name: "View details" });
+  await expect(dialog).toBeHidden();
+  await opener.click();
+  await expect(dialog.locator("[data-rule-detail]")).toHaveCount(2);
+  await expect(dialog).toContainText("Posted once when it opens");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+  await opener.click();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toBeHidden();
+  await opener.click();
+  await page.mouse.click(5, 5);
+  await expect(dialog).toBeHidden();
+});
+
 test("not configured, empty and detection stopped each say so in words", async ({ page }) => {
   await open(page, "not_configured");
   await expect(page.locator("[data-channel='catenary']")).toContainText("Not configured");
@@ -99,5 +123,11 @@ for (const width of [1440, 1088, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await open(page, "warning");
     expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
+    await page.getByRole("button", { name: "View details" }).click();
+    const dialog = page.getByRole("dialog", { name: "Routing rules" });
+    expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
+    const box = (await dialog.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
   });
 }
