@@ -20,6 +20,10 @@ name: Image
 # `:X.Y` is pushed only for the highest non-prerelease X.Y.* tag, so a backfill or a
 # prerelease can never move the pin backwards; `:X.Y.Z` is never overwritten.
 #
+# A merge to main that changes the image is built too, and gets no version. `:dev` is
+# published for construct-server's dev tier, which chooses its tag in dev-versions.env:
+# it is the newest such merge, or a release just after it is cut. The `dev` job at the bottom is its only writer (SATL-207).
+#
 # Package visibility is deliberately not touched here: a package from a private
 # repo starts private and making it public is the owner's decision.
 
@@ -32,6 +36,20 @@ on:
         description: "Existing release tag to build and publish, e.g. v0.1.0"
         required: true
         type: string
+  # What the Dockerfile copies, plus this file. Wider than its COPY lines on purpose, so a
+  # new one is not missed.
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - package.json
+      - bun.lock
+      - tsconfig.base.json
+      - shared/**
+      - server/**
+      - client/**
+      - .github/workflows/image.yml
   # Proves the Dockerfile builds; never pushes. `pull_request` (not
   # `pull_request_target`) so a fork's code runs with no secrets and a read-only token.
   pull_request:
@@ -68,7 +86,7 @@ jobs:
 
   publish:
     name: image publish
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -80,6 +98,10 @@ jobs:
     concurrency:
       group: image-publish
       cancel-in-progress: false
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+      sha: ${{ steps.rev.outputs.sha }}
+      newest: ${{ steps.minor.outputs.latest }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -202,7 +224,8 @@ jobs:
             org.opencontainers.image.revision=${{ steps.rev.outputs.sha }}
             org.opencontainers.image.version=${{ steps.ver.outputs.stamp }}
 
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           push: true
@@ -212,3 +235,133 @@ jobs:
           build-args: |
             VERSION=${{ steps.ver.outputs.stamp }}
             GIT_SHA=${{ steps.rev.outputs.sha }}
+
+  # The image for what is on main (SATL-207). Pushed by digest with no tag: the `dev`
+  # job names it. No VERSION, so it reports `dev`; the full commit is still passed.
+  merge:
+    name: image build (main)
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          outputs: type=image,name=ghcr.io/einlanzerous/satlink,push-by-digest=true,name-canonical=true,push=true
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=dev
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+
+  # Point :dev at the image just pushed, then tell construct-server (SATL-207).
+  #
+  # A RELEASE COMMIT HAS ONE WRITER OF :dev, THE RELEASE BUILD. Its push to main
+  # touches no path in the list above, so `merge` does not run for it. The check for
+  # .release-please-manifest.json below holds even if a release PR starts touching one.
+  #
+  # A release moves :dev even if a later merge got there first, so dev is seen
+  # running every release. Dev then stays on that release until the next merge. A
+  # manual backfill, or a release that does not move :X.Y, leaves :dev alone.
+  dev:
+    name: move :dev
+    needs: [merge, publish]
+    # !cancelled(): one of the two is always skipped, which would skip this job too.
+    if: >-
+      ${{ !cancelled()
+          && (needs.merge.result == 'success'
+              || (github.event_name == 'release'
+                  && needs.publish.result == 'success'
+                  && needs.publish.outputs.newest == 'true')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    # One at a time across merges and releases, so the check and the move below cannot
+    # interleave with another run's.
+    concurrency:
+      group: image-dev-tag
+      cancel-in-progress: false
+    env:
+      IMAGE: ghcr.io/einlanzerous/satlink
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Move :dev
+        id: move
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DIGEST: ${{ needs.merge.outputs.digest || needs.publish.outputs.digest }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          echo "moved=false" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT" = push ]; then
+            files="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.files[].filename')"
+            if grep -qx '.release-please-manifest.json' <<<"$files"; then
+              echo "::notice::$GITHUB_SHA is a release commit; its release build moves :dev"
+              exit 0
+            fi
+            # Never backwards: builds of two merges can finish out of order.
+            if out="$(docker buildx imagetools inspect "$IMAGE:dev" --format '{{json .Image}}' 2>&1)"; then
+              current="$(jq -r '[.. | objects | .["org.opencontainers.image.revision"]? // empty] | first // empty' <<<"$out")"
+              if [ -z "$current" ]; then
+                echo "::error::$IMAGE:dev carries no revision label, so it cannot be ordered against this build"
+                exit 1
+              fi
+              status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$current...$GITHUB_SHA" --jq .status)"
+              echo ":dev is $current; this build is $status"
+              if [ "$status" = behind ]; then
+                echo "::notice::$IMAGE:dev already has a newer commit; leaving it"
+                exit 0
+              fi
+            elif ! grep -qiE 'not found|manifest unknown' <<<"$out"; then
+              echo "::error::could not read $IMAGE:dev: $out"
+              exit 1
+            fi
+          fi
+          docker buildx imagetools create -t "$IMAGE:dev" "$IMAGE@$DIGEST"
+          echo "moved=true" >> "$GITHUB_OUTPUT"
+      # Short-lived and scoped to construct-server; release.yml uses the same App.
+      - name: Mint construct-server dispatch token
+        id: dispatch-token
+        if: steps.move.outputs.moved == 'true'
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          app-id: ${{ secrets.RELEASE_BOT_APP_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          owner: Einlanzerous
+          repositories: construct-server
+      # `deploy-dev`, never `image-updated`: prod's deploy.yml listens to that one.
+      # No `version`: construct-server reads it as a release claim, and it reads the
+      # real one off the image label anyway.
+      - name: Notify construct-server
+        if: steps.move.outputs.moved == 'true'
+        uses: peter-evans/repository-dispatch@ff45666b9427631e3450c54a1bcbee4d9ff4d7c0 # v3.0.0
+        with:
+          token: ${{ steps.dispatch-token.outputs.token }}
+          repository: Einlanzerous/construct-server
+          event-type: deploy-dev
+          client-payload: |
+            {"image": "satlink", "repo": "satlink", "sha": "${{ needs.publish.outputs.sha || github.sha }}"}
