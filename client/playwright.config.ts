@@ -1,10 +1,29 @@
+import { createServer } from "node:net";
 import { defineConfig, devices } from "@playwright/test";
 
 // Firefox is the primary browser (CLAUDE.md, "Browser target"), so it is the only project.
 // The app is the production build served by `vite preview`, with /api proxied to the
 // synthetic mock: no real estate is ever read.
-const MOCK_PORT = 4591;
-const APP_PORT = 4592;
+
+// Ask the OS for a free port so concurrent runs on one box never collide.
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = createServer();
+    srv.once("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const { port } = srv.address() as { port: number };
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+// Playwright evaluates this file in the runner and again in every worker. The runner
+// picks the ports and exports them; workers inherit the environment and reuse them, so
+// `use.baseURL` and the web servers always agree.
+const MOCK_PORT = Number(process.env.SATLINK_E2E_MOCK_PORT) || (await freePort());
+const APP_PORT = Number(process.env.SATLINK_E2E_APP_PORT) || (await freePort());
+process.env.SATLINK_E2E_MOCK_PORT = String(MOCK_PORT);
+process.env.SATLINK_E2E_APP_PORT = String(APP_PORT);
 
 export default defineConfig({
   testDir: "e2e",

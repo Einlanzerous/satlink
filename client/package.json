@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "bun run typecheck && vite build",
-    "typecheck": "vue-tsc --noEmit -p tsconfig.json && vue-tsc --noEmit -p tsconfig.node.json",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json && vue-tsc --noEmit -p tsconfig.node.json && vue-tsc --noEmit -p tsconfig.e2e.json",
     "test:unit": "vitest run",
     "test:e2e": "playwright test",
     "mock": "bun dev/mock-api.ts"
