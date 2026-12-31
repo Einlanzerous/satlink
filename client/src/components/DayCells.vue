@@ -72,9 +72,10 @@ const summary = computed(() => {
 
 /* Not green, not red, and not each other: an unprobed hour is a solid muted block (a run reads
    as one grey stretch), a gap is a hollow solid-outlined cell. Fill against outline is the shape
-   signal, so colour is never the only one. Both use --text-faint, which holds contrast on both themes. */
+   signal, so colour is never the only one. Both use --text-faint, and the unprobed fill at 75% keeps 3:1 (WCAG 1.4.11) on the card and
+   on a hovered row in both themes (test/contrast.test.ts). */
 .cell[data-state="unprobed"] {
-  background: color-mix(in srgb, var(--text-faint) 55%, transparent);
+  background: color-mix(in srgb, var(--text-faint) 75%, transparent);
 }
 
 .cell[data-state="no data"] {
