@@ -20,7 +20,9 @@ means nothing. `probe_latency_ms` is written only when an HTTP response arrived 
 redirect or HTML body, never for a timeout or refusal). Labels on `probe_state`: `version` and `sha`
 exactly as the service sent them (a `v` prefix stays; a `null` sha is simply absent; one holding
 U+0000 or an unpaired surrogate, which jsonb refuses, is left out rather than rewritten and changes
-nothing else, SATL-150), and `cause` on a non-healthy state
+nothing else, SATL-150; a body that is not valid UTF-8 still classifies as it otherwise would, but a
+`version`, `sha` or `latest` holding U+FFFD, which is what an invalid byte decodes to, is left out the
+same way, SATL-174), and `cause` on a non-healthy state
 (`timeout`, `connect-error`, `redirect`, `not-json`, `not-contract`, `status-200`,
 `status-503`, `http-<n>`, `body-too-large`).
 

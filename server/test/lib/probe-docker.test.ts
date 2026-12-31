@@ -975,6 +975,49 @@ services:
         expect(verdict).toEqual({ state: "unreachable", cause: "not-json" });
       }
     });
+    test("a body that is not UTF-8 keeps its verdict and drops only the string it damaged (SATL-174)", async () => {
+      const bytes = (json: string) =>
+        new Response(
+          Buffer.concat([
+            Buffer.from(json.split("\\xff")[0]!),
+            Buffer.from([0xff]),
+            Buffer.from(json.split("\\xff")[1]!),
+          ]),
+          {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          },
+        );
+      const url = "http://wiki:80/healthz";
+      const probe = async (json: string) =>
+        (await probeOne(url, AbortSignal.timeout(1000), async () => bytes(json))).verdict;
+      // The bad byte sits in the version: healthy stays healthy, the version is not guessed at.
+      expect(await probe(`{"status":"ok","version":"1\\xff","sha":"${SHA}"}`)).toEqual({
+        state: "healthy",
+        sha: SHA,
+      });
+      // A bad byte in an unrelated field touches neither.
+      expect(
+        await probe(`{"status":"ok","version":"1.4.0","sha":"${SHA}","note":"\\xff"}`),
+      ).toEqual({ state: "healthy", version: "1.4.0", sha: SHA });
+      // A byte order mark is not JSON (RFC 8259) and strict decoding must not quietly strip it.
+      const bom = async () =>
+        new Response(
+          Buffer.concat([
+            Buffer.from([0xef, 0xbb, 0xbf]),
+            Buffer.from(`{"status":"ok","version":"1.4.0","sha":"${SHA}"}`),
+          ]),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      expect((await probeOne(url, AbortSignal.timeout(1000), bom)).verdict).toEqual({
+        state: "unreachable",
+        cause: "not-json",
+      });
+      // A U+FFFD the service really sent (valid UTF-8) is as sent, so it is kept.
+      expect(
+        classifyResponse(200, JSON_CT, '{"status":"ok","version":"1\u{FFFD}","sha":null}'),
+      ).toEqual({ state: "healthy", version: "1\u{FFFD}" });
+    });
     test("a timeout or connect error is unreachable, and a body over 64 KiB is body-too-large", async () => {
       const { fetchImpl } = fakeFetch({
         "http://wiki:80/healthz": respond(200, "application/json", "x".repeat(70_000)),
