@@ -77,7 +77,7 @@ function devNeedsName({ devChip }: ServiceRow): boolean {
         <ul class="legend">
           <li>Bars: last 24 h, one cell per hour.</li>
           <li>Shorter: a failed probe (shortest: unhealthy).</li>
-          <li>Dashed: an hour with no probe, never a good one.</li>
+          <li>Grey block: unprobed. Hollow: no data. Never a good hour.</li>
           <li>Blue chip: dev is ahead.</li>
         </ul>
       </InfoTip>
