@@ -40,6 +40,41 @@ An absent, `null` or malformed value writes no sample, never 0. `latest` is stor
 would fail the whole insert); otherwise, including the `null` that goes with `applied: 0`, the count is
 stored without the label. No board reads these series yet.
 
+### Watched optional features (SATL-199)
+
+A service can be up and still say that an optional feature is misconfigured (Switchyard's
+`subsystems.drydock`, `warn: true`, while `status` stays `ok`). `server/src/alerts/features.json`
+lists the features read: one entry of `service`, `feature` and `settingPrefix`, today
+`switchyard` / `drydock` / `DRYDOCK_`. Nothing else in `subsystems` is read, and an empty list reads
+nothing. An entry whose service is not in the active target list (a `PROBE_TARGETS` override) is
+not read, and neither the probe nor boot fails; a unit test checks that every entry names a service
+in the checked-in `targets.json`.
+
+In the request it already makes, the probe reads `subsystems.<feature>` from a **healthy** contract
+body and writes one more sample on the same subject and timestamp, `probe_feature_<feature>`:
+
+| value | meaning                               | label                                                  |
+| ----- | ------------------------------------- | ------------------------------------------------------ |
+| 1     | `ok`: the service said `warn: false`  | `feature`                                              |
+| 2     | `warn`: the service said `warn: true` | `feature`, `problems` (`[{setting, problem}]`), `more` |
+
+The codes are `FEATURE_STATE_CODES` in `shared/`; none is 0.
+
+**Unknown rule.** No sample is written, and nothing else changes, when `subsystems` or the feature is
+missing or not an object, when `warn` is not a boolean (`"true"`, `1`, `null`, missing), or when the
+target is unreachable, unhealthy or not the contract. A service that does not say is never `ok`, so a
+later reader treats a gap as unknown: it neither opens nor resolves a warning. A feature that never
+reports (renamed field, wrong target) is therefore silent in the data; the alerts page lists each
+watched feature with its last reading or "never reported" (SATL-201).
+
+**Filter.** The label holds no free text from the body. A problem is kept only if `setting` starts
+with the entry's `settingPrefix` and matches `^[A-Z0-9_]+$` at no more than 64 characters (so
+`^DRYDOCK_[A-Z0-9_]{1,56}$`), and `problem` is one of `missing`, `malformed`, `unreachable`,
+`token_refused`. Repeats are folded, at most 8 are kept, and everything dropped or beyond the cap is
+counted in `more`. A value, URL or secret a service wrongly put in `setting` fails the shape and
+reaches no sample, log or alert. The feature reading never changes `probe_state`, latency or the
+self-report samples.
+
 ### Target list
 
 `targets.json` is generated: `bun server/src/collector/collectors/probe-docker/derive-targets.ts`
