@@ -118,6 +118,10 @@ function memoryStore() {
   const store: AlertStore = {
     newestSamples: async (_s, _m, limit) => history.slice(0, limit),
     openIncidents: async () => incidents.filter((i) => i.resolvedAt === null),
+    // Not a contract test: the grouping is proven against the database in integration/alerts.test.ts.
+    openIncidentGroups: async () => {
+      throw new Error("not used by the memory store");
+    },
     open: async ({ subject, signal, since, message }) => {
       if (incidents.some((i) => i.subject === subject && i.resolvedAt === null)) return false;
       const id = `incident-${(ids += 1)}`;
@@ -219,7 +223,7 @@ function harness(env: Record<string, string> = FULL_ENV) {
       return { ok: true, value: null };
     },
   };
-  const evaluate = createEvaluateTask({ store: mem.store, watched: [WEB] });
+  const evaluate = createEvaluateTask({ store: mem.store, watched: [WEB], features: [] });
   const post = createPostTask({ env, store: mem.store, client });
   let minute = 0;
   const signal = () => new AbortController().signal;
@@ -416,7 +420,11 @@ describe("the post task", () => {
   test("Catenary being down ends the tick; one event refused for itself does not", async () => {
     const h = harness();
     const second: Watched = { subject: "argosy", sources: ["probe"] };
-    const evaluateBoth = createEvaluateTask({ store: h.store, watched: [WEB, second] });
+    const evaluateBoth = createEvaluateTask({
+      store: h.store,
+      watched: [WEB, second],
+      features: [],
+    });
     for (const v of [GONE, GONE, GONE]) await h.sample(v);
     h.history.length = 0;
     // The two incidents share the history: both subjects read the same samples.
@@ -462,7 +470,7 @@ describe("the post task", () => {
       send: () => new Promise((resolve) => (release = () => resolve({ ok: true, value: null }))),
     };
     const post = createPostTask({ env: FULL_ENV, store: mem.store, client: hung });
-    const evaluate = createEvaluateTask({ store: mem.store, watched: [WEB] });
+    const evaluate = createEvaluateTask({ store: mem.store, watched: [WEB], features: [] });
     clock.now = () => at(2);
     mem.history.unshift(...series(GONE, GONE, GONE));
     // An event is owed, so the poster has something to hang on.
@@ -658,6 +666,7 @@ describe("the evaluator reads a container's health and its running state", () =>
     const evaluate = createEvaluateTask({
       store,
       watched: [{ subject: "traefik", sources: ["container"] }],
+      features: [],
     });
     const post = createPostTask({
       env: {

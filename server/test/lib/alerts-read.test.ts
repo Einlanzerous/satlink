@@ -51,6 +51,7 @@ const event = (over: Partial<EventLog[number]> = {}): EventLog[number] => ({
   failures: 0,
   lastFailedAt: null,
   gaveUpAt: null,
+  retired: false,
   ...over,
 });
 

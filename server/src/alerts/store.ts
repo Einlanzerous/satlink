@@ -7,7 +7,8 @@ import { and, asc, count, desc, eq, inArray, isNull, max, notExists, sql } from 
 
 import { incidentEvents, incidents, samples, type IncidentState } from "../schema.js";
 import { clock, type Db } from "../store/types.js";
-import type { JudgedSample, Reading } from "./judge.js";
+import { FEATURE_SIGNAL_PREFIX, RETIRED_PREFIX } from "./features.js";
+import type { JudgedSample } from "./judge.js";
 
 export interface Incident {
   id: string;
@@ -16,6 +17,12 @@ export interface Incident {
   state: IncidentState;
   openedAt: Date;
   resolvedAt: Date | null;
+}
+
+export type IncidentGroup = "outages" | "warnings";
+export interface OpenGroups {
+  outages: Incident[];
+  warnings: Incident[];
 }
 
 /** The two events that carry a message to post. */
@@ -41,15 +48,21 @@ export const GAVE_UP = "gave up: not delivered within the retry window";
 
 export interface AlertStore {
   newestSamples(subject: string, metric: string, limit: number): Promise<JudgedSample[]>;
-  /** The unresolved incidents, at most one per subject. */
+  /** The unresolved incidents, at most one per subject; outages and warnings together. */
   openIncidents(): Promise<Incident[]>;
+  /**
+   * The unresolved incidents split by kind (SATL-200): a warning is an incident whose signal starts
+   * with `feature:` (a service that is up, with an optional feature reporting a problem), an outage is
+   * any other. The open-alerts count is the outages only; warnings are listed apart.
+   */
+  openIncidentGroups(): Promise<OpenGroups>;
   /**
    * Opens an incident and writes its `detected` event in one transaction. False when the subject
    * already has an open one (nothing is written then).
    */
   open(input: {
     subject: string;
-    signal: Reading;
+    signal: string;
     /** When the failure began, by its first bad sample: the incident's `opened_at`. */
     since: Date;
     message: string;
@@ -60,8 +73,11 @@ export interface AlertStore {
   owedPosts(): Promise<OwedPost[]>;
   recordPostOk(post: OwedPost): Promise<void>;
   recordPostFailed(post: OwedPost, reason: string): Promise<void>;
-  /** Open incidents first, then the most recently opened others (for the Alerts page, SATL-185). */
-  recentIncidents(limit: number): Promise<Incident[]>;
+  /**
+   * Open incidents first, then the most recently opened others (for the Alerts page, SATL-185), of
+   * one group: `outages` (the default) or `warnings`. Never both, so a warning is never drawn as an outage.
+   */
+  recentIncidents(limit: number, group?: IncidentGroup): Promise<Incident[]>;
   /** The newest successful post, or null when none ever got through. */
   lastPostOk(): Promise<Date | null>;
   /** What happened to these incidents and to each message about them (the Alerts page). */
@@ -80,6 +96,11 @@ export interface LoggedEvent {
   lastFailedAt: Date | null;
   /** The retries ended (`GAVE_UP`) at this time, or null. */
   gaveUpAt: Date | null;
+  /**
+   * A `resolved` event of a warning whose watch was retired: closed, not confirmed fixed. A reader
+   * (a time-to-resolve figure, the page) must not count it as a recovery.
+   */
+  retired: boolean;
 }
 export type EventLog = LoggedEvent[];
 
@@ -95,6 +116,10 @@ export function clientIdFor(incidentId: string, kind: PostableKind): string {
   const x = b.toString("hex");
   return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
 }
+
+const isWarning = sql`starts_with(${incidents.signal}, ${FEATURE_SIGNAL_PREFIX})`;
+const inGroup = (group: IncidentGroup) =>
+  group === "warnings" ? isWarning : sql`NOT ${isWarning}`;
 
 export function dbAlertStore(db: Db): AlertStore {
   const logPost = (post: OwedPost, kind: "post_ok" | "post_failed", detail: string) =>
@@ -116,6 +141,14 @@ export function dbAlertStore(db: Db): AlertStore {
         .limit(limit),
 
     openIncidents: () => db.select().from(incidents).where(isNull(incidents.resolvedAt)),
+
+    async openIncidentGroups() {
+      const rows = await db.select().from(incidents).where(isNull(incidents.resolvedAt));
+      return {
+        outages: rows.filter((r) => !r.signal.startsWith(FEATURE_SIGNAL_PREFIX)),
+        warnings: rows.filter((r) => r.signal.startsWith(FEATURE_SIGNAL_PREFIX)),
+      };
+    },
 
     async open({ subject, signal, since, message }) {
       const now = clock.now();
@@ -215,10 +248,11 @@ export function dbAlertStore(db: Db): AlertStore {
       await logPost(post, "post_failed", reason);
     },
 
-    recentIncidents: (limit) =>
+    recentIncidents: (limit, group = "outages") =>
       db
         .select()
         .from(incidents)
+        .where(inGroup(group))
         .orderBy(sql`${incidents.resolvedAt} IS NOT NULL`, desc(incidents.openedAt))
         .limit(limit),
 
@@ -272,6 +306,7 @@ export function dbAlertStore(db: Db): AlertStore {
           failures: f ? Math.max(0, f.n - (f.gaveUp ? 1 : 0)) : 0,
           lastFailedAt: f?.last ?? null,
           gaveUpAt: f?.gaveUp ? f.last : null,
+          retired: e.kind === "resolved" && e.detail.startsWith(RETIRED_PREFIX),
         };
       });
     },

@@ -99,7 +99,7 @@ export interface AlertsInput {
   lastPostOk: Date | null;
   /** Events not yet delivered, from the store. */
   owed: number;
-  /** Every unresolved incident, not only those listed. */
+  /** Every unresolved outage, not only those listed. Warnings are not outages and are not counted. */
   open: number;
 }
 
@@ -178,7 +178,7 @@ export function createAlerts(deps: AlertsDeps): AlertsSource {
         deps.store.recentIncidents(INCIDENTS_SHOWN + 1),
         deps.store.lastPostOk(),
         deps.store.owedPosts(),
-        deps.store.openIncidents(),
+        deps.store.openIncidentGroups(),
       ]);
       const log = await deps.store.eventLog(incidents.slice(0, INCIDENTS_SHOWN).map((x) => x.id));
       return buildAlerts({
@@ -189,7 +189,7 @@ export function createAlerts(deps: AlertsDeps): AlertsSource {
         log,
         lastPostOk,
         owed: owed.length,
-        open: open.length,
+        open: open.outages.length,
       });
     },
   });

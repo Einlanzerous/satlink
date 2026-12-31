@@ -170,7 +170,10 @@ export const incidents = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     subject: text("subject").notNull(),
-    /** The reading that opened it: `probe`, `reach` or `container` (`migrated` for a 0004 row). */
+    /**
+     * The reading that opened it: `probe`, `reach`, `container` or `state` (`migrated` for a 0004 row),
+     * or `feature:<name>` for a warning about a service that is up (SATL-200), which is not an outage.
+     */
     signal: text("signal").notNull(),
     state: text("state").$type<IncidentState>().notNull(),
     /** When the failure began, by its first bad sample; the `detected` event's `ts` is later. */

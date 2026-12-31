@@ -168,7 +168,7 @@ The Alerts board's one read. No parameters, behind the Access gate like every ro
 nothing acknowledges, silences or tests a post. Types: `shared/src/alerts.ts` (`AlertsResponse`). A store failure
 or a read past 8 s is `503 {"error":"alerts unavailable"}`; built once per 10 s, a failure is never cached.
 
-- `evaluator`: a reading of `{open}`, the count of every unresolved incident, gated on the `alerts-evaluate` run as
+- `evaluator`: a reading of `{open}`, the count of unresolved outages (a feature warning, signal `feature:*`, is not an outage and is not counted; SATL-200), gated on the `alerts-evaluate` run as
   above (a stopped evaluator leaves incidents it cannot close, so no count is said).
 - `channels`: `catenary` is `{kind: "not_configured"}` (the URL, token or handle is unset: incidents are recorded and
   nothing is sent) or `{kind: "configured", lastPostOkAt, poster}`, where `lastPostOkAt` is the newest successful post
@@ -177,7 +177,7 @@ or a read past 8 s is `503 {"error":"alerts unavailable"}`; built once per 10 s,
   direct conversation, and nothing that identifies it (URL, token, handle, conversation id) is ever in the response.
 - `rules`: only the rules in force (today one, `err`), worded from the evaluator's own constants. A list, so a second
   group is another entry.
-- `incidents`: at most 30, open first and then the most recent, each `{id, subject, signal, state: open|resolved,
+- `incidents`: outages only (warnings are listed apart, SATL-201), at most 30, open first and then the most recent, each `{id, subject, signal, state: open|resolved,
 openedAt, resolvedAt, events}`. `signal` is the stored reading name as a string (`probe`, `reach`, `container`,
   `state`, `migrated`): the client names a value it does not know in words. `events` are the `detected` and `resolved`
   events, oldest first, each with `text` (the message) and `post`: `posted {at}`, `owed {failures, lastFailedAt}` (not
