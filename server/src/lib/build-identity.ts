@@ -37,8 +37,9 @@ export function resolveBuildIdentity(raw: {
   const sha = raw.GIT_SHA ?? "";
   return {
     version,
-    // A dev build is "outside a container" for the contract: it reports sha null
-    // whatever GIT_SHA says, never an inferred one.
-    sha: version !== DEV_VERSION && FULL_SHA.test(sha) ? sha : null,
+    // Independent of the version: a merge to main builds an image with a commit and no
+    // release, and the commit is all that tells two such builds apart (SATL-208). A
+    // process outside a container has no GIT_SHA, so it still reports null.
+    sha: FULL_SHA.test(sha) ? sha : null,
   };
 }

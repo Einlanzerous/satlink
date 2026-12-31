@@ -39,16 +39,17 @@ describe("sha resolution", () => {
     ["z".repeat(40), null],
     [SHA, SHA],
     [` ${SHA} `, null],
-  ] as const)("GIT_SHA %p reports %p alongside a release", (raw, reported) => {
+  ] as const)("GIT_SHA %p reports %p, with a release or without", (raw, reported) => {
     expect(resolveBuildIdentity({ VERSION: release, GIT_SHA: raw }).sha).toBe(reported);
+    expect(resolveBuildIdentity({ GIT_SHA: raw }).sha).toBe(reported);
   });
 
   test.each([undefined, "", "latest", "v1.2.3"])(
-    "a dev build (VERSION %p) never reports a sha, even a valid one",
+    "a dev build (VERSION %p) reports the commit it was built from",
     (version) => {
       expect(resolveBuildIdentity({ VERSION: version, GIT_SHA: SHA })).toEqual({
         version: "dev",
-        sha: null,
+        sha: SHA,
       });
     },
   );
