@@ -154,7 +154,11 @@ Overview's Open alerts tile reads the same evaluator reading and links here.
 - Four channel cards, then the incident list with the outcome of each message and the warnings in the wide
   column, and the rules in force in the side bar (below them when the window is too narrow for both).
 - `RulesCard.vue` lists only when each rule applies; "View details" opens a native modal `<dialog>` with where it
-  goes and how it behaves. Departure from the design, by the owner's ruling (SATL-201): the design gives the
+  goes and how it behaves. Each cell carries its own label ("When:", "Goes to:", "Behaviour:"): hidden but read
+  aloud under the column headings of a wide window, drawn above the cell when the rows stack (under 760 px). A
+  press that starts inside the dialog and is released on the backdrop does not close it. The dialog lives in the
+  board's data branch, so a body that fails the shape check (the "No alerts to show" card) destroys it; that is
+  left as is. Departure from the design, by the owner's ruling (SATL-201): the design gives the
   rules the wide column, but they are checked now and then while incidents and warnings are watched.
 - Chips of a kind are one width (`ToneChip`'s `column`), so the text beside them lines up. An unresolved incident
   reads "Triggered", not "Open" (owner's ruling, SATL-201); the API's state is still `open`. "Posted"
