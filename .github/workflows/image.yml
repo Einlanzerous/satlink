@@ -21,8 +21,8 @@ name: Image
 # prerelease can never move the pin backwards; `:X.Y.Z` is never overwritten.
 #
 # A merge to main that changes the image is built too, and gets no version. `:dev` is
-# what construct-server's dev tier runs: the newest such merge, or a release just after
-# it is cut. The `dev` job at the bottom is its only writer (SATL-207).
+# published for construct-server's dev tier, which chooses its tag in dev-versions.env:
+# it is the newest such merge, or a release just after it is cut. The `dev` job at the bottom is its only writer (SATL-207).
 #
 # Package visibility is deliberately not touched here: a package from a private
 # repo starts private and making it public is the owner's decision.
