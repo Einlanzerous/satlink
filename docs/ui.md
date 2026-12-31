@@ -151,7 +151,14 @@ channel, post and signal unions are interpreted (exhaustive, so a new kind is a 
 `Routing.dc.html` ("Alerts and routing", the design's Alerts menu entry); `/routing` redirects to `/alerts`. The
 Overview's Open alerts tile reads the same evaluator reading and links here.
 
-- Four channel cards, the rules in force, and the incident list with the outcome of each message.
+- Four channel cards, then the incident list with the outcome of each message and the warnings in the wide
+  column, and the rules in force in the side bar (below them when the window is too narrow for both).
+- `RulesCard.vue` lists only when each rule applies; "View details" opens a native modal `<dialog>` with where it
+  goes and how it behaves. Departure from the design, by the owner's ruling (SATL-201): the design gives the
+  rules the wide column, but they are checked now and then while incidents and warnings are watched.
+- Chips of a kind are one width (`ToneChip`'s `column`), so the text beside them lines up. An unresolved incident
+  reads "Triggered", not "Open" (owner's ruling, SATL-201); the API's state is still `open`. "Posted"
+  is light blue (`--chip-info-*`), not green: a sent message says nothing about health.
 - States: configured, not configured (Catenary card says so, incidents still listed, nothing claimed sent), empty
   (no incident, with the evaluator's measured 0), detection stopped (no count; the list is warned as possibly out of
   date) and failed (the shared "No alerts to show" card).
@@ -161,7 +168,19 @@ Overview's Open alerts tile reads the same evaluator reading and links here.
   force are listed; the Catenary thread panel is Satlink's own incident list in Satlink's theme (not a copy of the
   conversation, no Acknowledge or Open incident buttons, no "Open in Catenary" link); the channel is the bot's direct
   message, not `#ops`; the page heading is the menu entry's board title.
-- Mock: `GET /__alerts/<configured|not_configured|empty|detection_stopped|unknown_signal>` or a `satlink-alerts` cookie
+- **Warnings group** (SATL-201, `components/alerts/WarningsCard.vue`, under the incidents card): a service that is up
+  with an optional feature reporting a problem (SATL-193) is listed apart from the outages and is not in the
+  detection count. Each listed feature (`warnings.watched`) shows its last reading, or "Never reported" (nothing is
+  stored, which is not "fine"). An open warning shows its problems (setting names and four fixed words), its
+  `asOf`, and the `detected` message; a reading older than 5 minutes is "Not confirmed" in words with its time, and
+  no stored reading at all says "No reading" and shows only what the `detected` event recorded. A resolved warning
+  says how it ended from `ending`: "Cleared" (fixed) or "Closed ... nothing confirmed a fix" (the watch was
+  removed); the client never reads the message to tell them apart. Interpreted in `lib/alerts.ts`
+  (`warningMark`, `watchedMark`, `endingText`), exhaustive over the reading kinds (invariant 16).
+- Departures from the design for the warnings group: the design has a WARN severity chip and a WARN rule row
+  (used) but no warnings section, no "never reported" row and no stale or no-reading state; those are new and
+  follow the page's own cards and chips. The WARN rule is the second rule of the rules card.
+- Mock: `GET /__alerts/<configured|not_configured|empty|detection_stopped|unknown_signal|warning|warning_stale|warning_no_reading>` or a `satlink-alerts` cookie
   (`client/dev/seed-alerts.ts`, invented names).
 
 ## Run it against the mock (synthetic data)

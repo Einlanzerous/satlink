@@ -21,13 +21,13 @@ defineProps<{
     <div class="head">
       <div>
         <h2>Incidents and their posts</h2>
-        <p class="sub">Open ones first. Satlink's own record, not Catenary's conversation.</p>
+        <p class="sub">Triggered ones first. Satlink's own record, not Catenary's conversation.</p>
       </div>
       <p class="detect" data-detection>
         <ReadingView :reading="evaluator">
           <template #value="{ value }">
             <ToneChip tone="ok" label="Detecting" />
-            <span class="count">{{ value.open }} open</span>
+            <span class="count">{{ value.open }} triggered</span>
           </template>
         </ReadingView>
       </p>
@@ -50,8 +50,9 @@ defineProps<{
       >
         <div class="top">
           <ToneChip
+            column="status"
             :tone="i.state === 'open' ? 'bad' : 'ok'"
-            :label="i.state === 'open' ? 'Open' : 'Resolved'"
+            :label="i.state === 'open' ? 'Triggered' : 'Resolved'"
           />
           <strong class="subject">{{ i.subject }}</strong>
           <span class="when">
@@ -66,6 +67,7 @@ defineProps<{
               <span class="what">{{ eventLabel(e.kind) }}</span>
               <span class="at">{{ formatTime(e.at) }}</span>
               <ToneChip
+                column="status"
                 :tone="postMark(e.post).tone"
                 :label="postMark(e.post).label"
                 :unknown="e.post.kind === 'owed'"
@@ -203,10 +205,13 @@ p {
 }
 
 .what {
+  min-width: 68px;
   font-weight: 700;
 }
 
+/* As wide as a dated time ("28 Dec 22:33"), so the chips line up under each other. */
 .at {
+  min-width: 12ch;
   font-family: var(--font-mono);
   color: var(--text-muted);
 }

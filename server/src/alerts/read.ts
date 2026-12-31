@@ -2,10 +2,14 @@
 // log and the two alert tasks' run status. The builder is pure so the known-answer tests drive it
 // with hand-built input; `createAlerts` does the reads behind the shared coalescing cache.
 
+import { FEATURE_STATE_CODES } from "@satlink/shared";
 import type {
   AlertEvent,
   AlertIncident,
   AlertRule,
+  AlertWarning,
+  WarningReading,
+  WatchedFeature,
   AlertsResponse,
   CatenaryChannel,
   PostState,
@@ -17,7 +21,15 @@ import type { Env } from "../env.js";
 import { coalesced } from "../lib/coalesced.js";
 import { gateFor } from "../overview/gate.js";
 import { clock } from "../store/types.js";
-import { DOWN_AFTER, UP_AFTER, WATCHED } from "./judge.js";
+import {
+  FEATURES,
+  featureMetricOf,
+  featureSubject,
+  readProblems,
+  warningParts,
+  type FeatureEntry,
+} from "./features.js";
+import { DOWN_AFTER, UP_AFTER, WATCHED, type JudgedSample } from "./judge.js";
 import type { EventLog, Incident, LoggedEvent } from "./store.js";
 import type { AlertStore } from "./store.js";
 import { EVALUATE_TASK, POST_TASK, RETRY_WINDOW_MS } from "./task.js";
@@ -28,6 +40,8 @@ export type AlertsSource = () => Promise<AlertsResponse>;
 export const INCIDENTS_SHOWN = 30;
 export const ALERTS_CACHE_TTL_MS = 10_000;
 const READ_TIMEOUT_MS = 8_000;
+/** A feature sample is written every minute: one older than this no longer confirms anything. */
+export const WARNING_STALE_MS = 5 * 60_000;
 
 export type AlertsEnv = Pick<
   Env,
@@ -86,6 +100,16 @@ export function rulesInForce(): AlertRule[] {
         `Posted once when it opens and once after ${UP_AFTER} good checks in a row. A failed post is ` +
         `retried with the same message id for ${RETRY_WINDOW_MS / 3_600_000} hours. Nothing pages.`,
     },
+    {
+      severity: "warn",
+      when:
+        "A service is up, but an optional feature it reports on (today Switchyard's Drydock) says " +
+        `it is misconfigured on ${DOWN_AFTER} checks in a row. The service stays healthy everywhere else.`,
+      goesTo: "Catenary, as a direct message from the satlink bot",
+      how:
+        `Posted once as a warning and once after ${UP_AFTER} good readings in a row. Kept apart from ` +
+        "outages and not counted as an open alert. A service that stops saying neither opens nor clears it.",
+    },
   ];
 }
 
@@ -101,11 +125,47 @@ export interface AlertsInput {
   owed: number;
   /** Every unresolved outage, not only those listed. Warnings are not outages and are not counted. */
   open: number;
+  warnings: {
+    /** Open ones first; may hold one more than `WARNINGS_SHOWN`. */
+    incidents: readonly Incident[];
+    /** Each listed feature with its newest stored sample, if any. */
+    watched: readonly { entry: FeatureEntry; newest: JudgedSample | null }[];
+  };
+}
+
+export const WARNINGS_SHOWN = 10;
+
+const stateOfCode = (value: number): "warn" | "ok" | null =>
+  value === FEATURE_STATE_CODES.warn ? "warn" : value === FEATURE_STATE_CODES.ok ? "ok" : null;
+
+/**
+ * What the newest sample says. A code this build does not know is `no_reading`, not a guess, and so
+ * is no sample at all: the detected event's own text is what remains.
+ */
+function warningReading(
+  entry: FeatureEntry | undefined,
+  newest: JudgedSample | null | undefined,
+  now: Date,
+): WarningReading {
+  const state = newest ? stateOfCode(newest.value) : null;
+  if (!entry || !newest || state === null) return { kind: "no_reading" };
+  const { problems, more } =
+    state === "warn" ? readProblems(newest.labels, entry) : { problems: [], more: 0 };
+  return {
+    kind: "reading",
+    asOf: newest.ts.toISOString(),
+    stale: now.getTime() - newest.ts.getTime() > WARNING_STALE_MS,
+    state,
+    problems,
+    more,
+  };
 }
 
 export function buildAlerts(i: AlertsInput): AlertsResponse {
   const shown = i.incidents.slice(0, INCIDENTS_SHOWN);
   const byIncident = new Map<string, AlertEvent[]>();
+  // A `resolved` event of a retired watch: the store says so, so no message is parsed here.
+  const retiredIds = new Set(i.log.filter((e) => e.retired).map((e) => e.incidentId));
   for (const e of i.log) {
     const list = byIncident.get(e.incidentId) ?? [];
     list.push({ kind: e.kind, at: e.ts.toISOString(), text: e.text, post: postState(e) });
@@ -120,6 +180,40 @@ export function buildAlerts(i: AlertsInput): AlertsResponse {
     resolvedAt: x.resolvedAt?.toISOString() ?? null,
     events: byIncident.get(x.id) ?? [],
   }));
+
+  const newestOf = new Map(i.warnings.watched.map((w) => [featureSubject(w.entry), w]));
+  const shownWarnings = i.warnings.incidents.slice(0, WARNINGS_SHOWN);
+  const warnings: AlertWarning[] = shownWarnings.map((x) => {
+    const w = newestOf.get(x.subject);
+    const events = byIncident.get(x.id) ?? [];
+    const open = x.resolvedAt === null;
+    return {
+      id: x.id,
+      ...warningParts(x.subject, x.signal),
+      state: open ? "open" : "resolved",
+      openedAt: x.openedAt.toISOString(),
+      resolvedAt: x.resolvedAt?.toISOString() ?? null,
+      ending: open ? null : retiredIds.has(x.id) ? "retired" : "fixed",
+      reading: open ? warningReading(w?.entry, w?.newest, i.now) : null,
+      events,
+    };
+  });
+  const watched: WatchedFeature[] = i.warnings.watched.map(({ entry, newest }) => {
+    const state = newest ? stateOfCode(newest.value) : null;
+    return {
+      service: entry.service,
+      feature: entry.feature,
+      last:
+        newest && state
+          ? {
+              kind: "reported",
+              asOf: newest.ts.toISOString(),
+              stale: i.now.getTime() - newest.ts.getTime() > WARNING_STALE_MS,
+              state,
+            }
+          : { kind: "never_reported" },
+    };
+  });
 
   const catenary: CatenaryChannel = i.configured
     ? {
@@ -155,6 +249,11 @@ export function buildAlerts(i: AlertsInput): AlertsResponse {
     rules: rulesInForce(),
     incidents,
     moreIncidents: i.incidents.length > INCIDENTS_SHOWN,
+    warnings: {
+      incidents: warnings,
+      more: i.warnings.incidents.length > WARNINGS_SHOWN,
+      watched,
+    },
   };
 }
 
@@ -163,6 +262,8 @@ export interface AlertsDeps {
   collectors: Pick<CollectorStatusSource, "list">;
   env: AlertsEnv;
   cacheTtlMs?: number;
+  /** The watched features; the checked-in list unless a test supplies its own. */
+  features?: readonly FeatureEntry[];
 }
 
 /** Behind the `/api` gate and the shared cache; a failed build is never cached. */
@@ -173,14 +274,27 @@ export function createAlerts(deps: AlertsDeps): AlertsSource {
     maxEntries: 1,
     build: async () => {
       const now = clock.now();
-      const [list, incidents, lastPostOk, owed, open] = await Promise.all([
+      const features = deps.features ?? FEATURES;
+      const [list, incidents, warnings, newest, lastPostOk, owed, open] = await Promise.all([
         deps.collectors.list(),
         deps.store.recentIncidents(INCIDENTS_SHOWN + 1),
+        deps.store.recentIncidents(WARNINGS_SHOWN + 1, "warnings"),
+        // A listed feature's newest sample, so one that never reports is visible.
+        Promise.all(
+          features.map(async (entry) => ({
+            entry,
+            newest:
+              (await deps.store.newestSamples(entry.service, featureMetricOf(entry), 1))[0] ?? null,
+          })),
+        ),
         deps.store.lastPostOk(),
         deps.store.owedPosts(),
         deps.store.openIncidentGroups(),
       ]);
-      const log = await deps.store.eventLog(incidents.slice(0, INCIDENTS_SHOWN).map((x) => x.id));
+      const log = await deps.store.eventLog([
+        ...incidents.slice(0, INCIDENTS_SHOWN).map((x) => x.id),
+        ...warnings.slice(0, WARNINGS_SHOWN).map((x) => x.id),
+      ]);
       return buildAlerts({
         now,
         statuses: new Map(list.map((c) => [c.name, c])),
@@ -190,6 +304,7 @@ export function createAlerts(deps: AlertsDeps): AlertsSource {
         lastPostOk,
         owed: owed.length,
         open: open.outages.length,
+        warnings: { incidents: warnings, watched: newest },
       });
     },
   });

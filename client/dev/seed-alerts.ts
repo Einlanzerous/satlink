@@ -1,6 +1,12 @@
 // The SYNTHETIC alerts board for screenshots and the mock API: invented service names and times,
 // no real incident, destination or message. Nothing here was read from an estate.
-import type { AlertEvent, AlertIncident, AlertsResponse, PostState } from "@satlink/shared";
+import type {
+  AlertEvent,
+  AlertIncident,
+  AlertsResponse,
+  AlertWarning,
+  PostState,
+} from "@satlink/shared";
 
 export const ALERTS_SCENARIOS = [
   "configured",
@@ -8,6 +14,9 @@ export const ALERTS_SCENARIOS = [
   "empty",
   "detection_stopped",
   "unknown_signal",
+  "warning",
+  "warning_stale",
+  "warning_no_reading",
 ] as const;
 export type AlertsScenario = (typeof ALERTS_SCENARIOS)[number];
 
@@ -70,6 +79,93 @@ function incidents(now: Date): AlertIncident[] {
   ];
 }
 
+const WARN_PROBLEMS = [
+  { setting: "DRYDOCK_BASE_URL", problem: "unreachable" as const },
+  { setting: "DRYDOCK_READ_TOKEN", problem: "token_refused" as const },
+];
+
+/** Invented service and feature names, the shape of a real warning without any real value. */
+function warnings(now: Date): AlertWarning[] {
+  const ago = (m: number) => new Date(now.getTime() - m * MIN).toISOString();
+  const opened = (at: string) =>
+    `WARNING: svc-foxtrot is up, but its drydock feature reports a problem: DRYDOCK_BASE_URL unreachable, DRYDOCK_READ_TOKEN token_refused. Since at least ${at.slice(0, 10)} ${at.slice(11, 16)} UTC.`;
+  return [
+    {
+      id: "00000000-0000-4000-8000-0000000000a1",
+      service: "svc-foxtrot",
+      feature: "drydock",
+      state: "open",
+      openedAt: ago(42),
+      resolvedAt: null,
+      ending: null,
+      reading: {
+        kind: "reading",
+        asOf: ago(0.5),
+        stale: false,
+        state: "warn",
+        problems: WARN_PROBLEMS,
+        more: 1,
+      },
+      events: [
+        {
+          kind: "detected",
+          at: ago(39),
+          text: opened(ago(42)),
+          post: posted(ago(38)),
+        },
+      ],
+    },
+    {
+      id: "00000000-0000-4000-8000-0000000000a2",
+      service: "svc-golf",
+      feature: "drydock",
+      state: "resolved",
+      openedAt: ago(900),
+      resolvedAt: ago(880),
+      ending: "fixed",
+      reading: null,
+      events: [
+        {
+          kind: "detected",
+          at: ago(897),
+          text: opened(ago(900)).replace("svc-foxtrot", "svc-golf"),
+          post: posted(ago(896)),
+        },
+        {
+          kind: "resolved",
+          at: ago(880),
+          text: `CLEARED: svc-golf's drydock feature is fine again. Warned about 20 min, from ${ago(900).slice(0, 16).replace("T", " ")} UTC to ${ago(880).slice(0, 16).replace("T", " ")} UTC.`,
+          post: posted(ago(879)),
+        },
+      ],
+    },
+    {
+      id: "00000000-0000-4000-8000-0000000000a3",
+      service: "svc-hotel",
+      feature: "drydock",
+      state: "resolved",
+      openedAt: ago(3_000),
+      resolvedAt: ago(2_990),
+      ending: "retired",
+      reading: null,
+      events: [
+        {
+          kind: "detected",
+          at: ago(2_997),
+          text: opened(ago(3_000)).replace("svc-foxtrot", "svc-hotel"),
+          post: posted(ago(2_996)),
+        },
+        {
+          kind: "resolved",
+          at: ago(2_990),
+          text: "CLOSED: svc-hotel's drydock warning is no longer watched; it was not confirmed fixed.",
+          post: posted(ago(2_989)),
+        },
+      ],
+    },
+  ];
+}
+
 export function syntheticAlerts(scenario: AlertsScenario, now: Date = new Date()): AlertsResponse {
   const ago = (m: number) => new Date(now.getTime() - m * MIN).toISOString();
   const list = incidents(now);
@@ -117,9 +213,26 @@ export function syntheticAlerts(scenario: AlertsScenario, now: Date = new Date()
         goesTo: "Catenary, as a direct message from the satlink bot",
         how: "Posted once when it opens and once after 2 good checks in a row. A failed post is retried with the same message id for 24 hours. Nothing pages.",
       },
+      {
+        severity: "warn",
+        when: "A service is up, but an optional feature it reports on (today Switchyard's Drydock) says it is misconfigured on 3 checks in a row. The service stays healthy everywhere else.",
+        goesTo: "Catenary, as a direct message from the satlink bot",
+        how: "Posted once as a warning and once after 2 good readings in a row. Kept apart from outages and not counted as an open alert. A service that stops saying neither opens nor clears it.",
+      },
     ],
     incidents: list,
     moreIncidents: false,
+    warnings: {
+      incidents: [],
+      more: false,
+      watched: [
+        {
+          service: "svc-foxtrot",
+          feature: "drydock",
+          last: { kind: "reported", asOf: ago(0.5), stale: false, state: "ok" },
+        },
+      ],
+    },
   };
   switch (scenario) {
     case "configured":
@@ -165,6 +278,61 @@ export function syntheticAlerts(scenario: AlertsScenario, now: Date = new Date()
           reason: "collector_stale",
           asOf: ago(17),
           stale: true,
+        },
+      };
+    case "warning":
+      return {
+        ...base,
+        warnings: {
+          incidents: warnings(now),
+          more: false,
+          watched: [
+            {
+              service: "svc-foxtrot",
+              feature: "drydock",
+              last: { kind: "reported", asOf: ago(0.5), stale: false, state: "warn" },
+            },
+          ],
+        },
+      };
+    case "warning_stale": {
+      const open = warnings(now)[0]!;
+      return {
+        ...base,
+        warnings: {
+          incidents: [
+            {
+              ...open,
+              reading: {
+                kind: "reading",
+                asOf: ago(95),
+                stale: true,
+                state: "warn",
+                problems: WARN_PROBLEMS,
+                more: 1,
+              },
+            },
+          ],
+          more: false,
+          watched: [
+            {
+              service: "svc-foxtrot",
+              feature: "drydock",
+              last: { kind: "reported", asOf: ago(95), stale: true, state: "warn" },
+            },
+          ],
+        },
+      };
+    }
+    case "warning_no_reading":
+      return {
+        ...base,
+        warnings: {
+          incidents: [{ ...warnings(now)[0]!, reading: { kind: "no_reading" } }],
+          more: false,
+          watched: [
+            { service: "svc-foxtrot", feature: "drydock", last: { kind: "never_reported" } },
+          ],
         },
       };
     case "unknown_signal":

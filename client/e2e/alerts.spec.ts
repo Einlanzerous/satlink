@@ -3,7 +3,15 @@ import { expect, test, type Page } from "@playwright/test";
 // The Alerts board (SATL-185) from the built bundle in Playwright's bundled Firefox, a primary
 // browser check and not a proof of the Firefox 160 floor. Synthetic data only: the mock picks the
 // state per browser context by cookie (dev/mock-api.ts).
-type State = "configured" | "not_configured" | "empty" | "detection_stopped" | "unknown_signal";
+type State =
+  | "configured"
+  | "not_configured"
+  | "empty"
+  | "detection_stopped"
+  | "unknown_signal"
+  | "warning"
+  | "warning_stale"
+  | "warning_no_reading";
 
 async function open(page: Page, state: State, path = "/alerts") {
   await page
@@ -22,10 +30,51 @@ test("configured: the channels, the rule and the incidents render", async ({ pag
   await open(page, "configured");
   await expect(page.locator("[data-channel]")).toHaveCount(4);
   await expect(page.getByText("Catenary direct message")).toBeVisible();
-  await expect(page.locator("[data-rule]")).toHaveCount(1);
+  await expect(page.locator("[data-rule]")).toHaveCount(2);
   await expect(page.locator(".incident")).toHaveCount(3);
   await expect(page.locator(".incident").first()).toHaveAttribute("data-state", "open");
   expect(errors).toEqual([]);
+});
+
+test("the rules' details open in a dialog, and the incidents lead the page", async ({ page }) => {
+  await open(page, "warning");
+  const incidents = (await page.getByLabel("Incidents", { exact: true }).boundingBox())!;
+  const rules = (await page.getByLabel("Rules", { exact: true }).boundingBox())!;
+  expect(incidents.x).toBeLessThan(rules.x);
+  expect(incidents.width).toBeGreaterThan(rules.width);
+
+  const dialog = page.getByRole("dialog", { name: "Routing rules" });
+  const opener = page.getByRole("button", { name: "View details" });
+  await expect(dialog).toBeHidden();
+  await opener.click();
+  await expect(dialog.locator("[data-rule-detail]")).toHaveCount(2);
+  await expect(dialog).toContainText("Posted once when it opens");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+  await opener.click();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toBeHidden();
+  await opener.click();
+  await page.mouse.click(5, 5);
+  await expect(dialog).toBeHidden();
+});
+
+test("chips of a kind are one size, so the text beside them lines up", async ({ page }) => {
+  for (const state of ["warning", "warning_stale", "warning_no_reading"] as const) {
+    await open(page, state);
+    for (const chips of [".chip.severity:visible", ".chip.status:visible"]) {
+      const widths = await page
+        .locator(chips)
+        .evaluateAll((all) => all.map((c) => c.getBoundingClientRect().width));
+      expect(widths.length).toBeGreaterThan(1);
+      expect(new Set(widths).size).toBe(1);
+    }
+    const lefts = await page
+      .locator(".subject")
+      .evaluateAll((all) => all.map((s) => s.getBoundingClientRect().left));
+    expect(new Set(lefts).size).toBe(1);
+  }
 });
 
 test("not configured, empty and detection stopped each say so in words", async ({ page }) => {
@@ -41,6 +90,25 @@ test("not configured, empty and detection stopped each say so in words", async (
 test("a signal this build does not know is said, not a crash", async ({ page }) => {
   await open(page, "unknown_signal");
   await expect(page.getByText("a signal this build does not know")).toBeVisible();
+});
+
+test("warning: an open warning is drawn in its own group, apart from the outages", async ({
+  page,
+}) => {
+  await open(page, "warning");
+  await expect(page.locator(".incident")).toHaveCount(3);
+  await expect(page.locator(".warning")).toHaveCount(3);
+  const open_ = page.locator("[data-warning='svc-foxtrot/drydock']");
+  await expect(open_).toHaveAttribute("data-state", "open");
+  await expect(open_.locator("[data-problems]")).toContainText("DRYDOCK_BASE_URL is unreachable");
+  await expect(page.locator("[data-warning='svc-hotel/drydock'] [data-ending]")).toContainText(
+    "nothing confirmed a fix",
+  );
+  await open(page, "warning_stale");
+  await expect(page.locator("[data-reading]")).toContainText("Satlink has heard nothing since");
+  await open(page, "warning_no_reading");
+  await expect(page.locator("[data-reading]")).toContainText("No reading");
+  await expect(page.locator("[data-watched]")).toContainText("Never reported");
 });
 
 test("failed: a down API draws no incident and says the page is not reachable", async ({
@@ -70,7 +138,13 @@ test("the Overview's open-alerts tile links to the board", async ({ page }) => {
 for (const width of [1440, 1088, 390]) {
   test(`no sideways page scroll at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    await open(page, "configured");
+    await open(page, "warning");
     expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
+    await page.getByRole("button", { name: "View details" }).click();
+    const dialog = page.getByRole("dialog", { name: "Routing rules" });
+    expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(0);
+    const box = (await dialog.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
   });
 }

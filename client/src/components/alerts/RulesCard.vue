@@ -1,35 +1,70 @@
 <script setup lang="ts">
+import { ref, useId } from "vue";
 import type { AlertRule } from "@satlink/shared";
 import { SEVERITY_CHIP } from "../../lib/alerts";
 import Card from "../Card.vue";
 import ToneChip from "./ToneChip.vue";
 
+// Rules change rarely, so the side bar says only when each one applies; where it goes and how it
+// behaves are in the dialog.
 defineProps<{ rules: AlertRule[] }>();
+
+const dialog = ref<HTMLDialogElement | null>(null);
+const titleId = useId();
+
+// The dialog has no padding of its own, so a click whose target is the dialog is on the backdrop.
+function onDialogClick(event: MouseEvent) {
+  if (event.target === dialog.value) dialog.value?.close();
+}
 </script>
 
 <template>
   <Card class="rules" aria-label="Rules">
-    <div>
+    <div class="top">
       <h2>Routing rules</h2>
-      <p class="sub">Only the rules in force are listed. Nothing here pages.</p>
+      <button type="button" class="button" aria-haspopup="dialog" @click="dialog?.showModal()">
+        View details
+      </button>
     </div>
-    <div class="table">
-      <div class="row head" aria-hidden="true">
-        <span>When</span><span>Goes to</span><span>Behaviour</span>
-      </div>
-      <div v-for="(r, i) in rules" :key="i" class="row" data-rule>
-        <div class="when">
-          <ToneChip
-            class="sev"
-            :tone="SEVERITY_CHIP[r.severity].tone"
-            :label="SEVERITY_CHIP[r.severity].label"
-          />
-          <span>{{ r.when }}</span>
+    <ul class="list">
+      <li v-for="(r, i) in rules" :key="i" class="when" data-rule>
+        <ToneChip
+          class="sev"
+          column="severity"
+          :tone="SEVERITY_CHIP[r.severity].tone"
+          :label="SEVERITY_CHIP[r.severity].label"
+        />
+        <span>{{ r.when }}</span>
+      </li>
+    </ul>
+
+    <dialog ref="dialog" class="dialog" :aria-labelledby="titleId" @click="onDialogClick">
+      <div class="body">
+        <div class="top bar">
+          <div>
+            <h2 :id="titleId">Routing rules</h2>
+            <p class="sub">Only the rules in force are listed. Nothing here pages.</p>
+          </div>
+          <button type="button" class="button" @click="dialog?.close()">Close</button>
         </div>
-        <div class="to">{{ r.goesTo }}</div>
-        <div class="how">{{ r.how }}</div>
+        <div class="row head" aria-hidden="true">
+          <span>When</span><span>Goes to</span><span>Behaviour</span>
+        </div>
+        <div v-for="(r, i) in rules" :key="i" class="row" data-rule-detail>
+          <div class="when">
+            <ToneChip
+              class="sev"
+              column="severity"
+              :tone="SEVERITY_CHIP[r.severity].tone"
+              :label="SEVERITY_CHIP[r.severity].label"
+            />
+            <span>{{ r.when }}</span>
+          </div>
+          <div class="to">{{ r.goesTo }}</div>
+          <div class="how">{{ r.how }}</div>
+        </div>
       </div>
-    </div>
+    </dialog>
   </Card>
 </template>
 
@@ -46,8 +81,76 @@ h2 {
   color: var(--text-muted);
 }
 
-.table {
-  margin: 0 -18px -16px;
+.top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.button {
+  flex: none;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--surface-hover);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.list li + li {
+  padding-top: 12px;
+  border-top: 1px solid var(--border-faint);
+}
+
+.when {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.sev {
+  margin-top: 1px;
+}
+
+.dialog {
+  width: min(880px, 100vw - 32px);
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+.bar {
+  align-items: flex-start;
+  padding: 16px 18px;
 }
 
 .row {
@@ -65,23 +168,11 @@ h2 {
   align-items: center;
   padding: 8px 18px;
   background: var(--surface-sunken);
-  border-top: 1px solid var(--border-faint);
-  border-bottom: 1px solid var(--border-faint);
   font-size: 11px;
   font-weight: 600;
   color: var(--text-muted);
   letter-spacing: 0.05em;
   text-transform: uppercase;
-}
-
-.when {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-}
-
-.sev {
-  margin-top: 1px;
 }
 
 .to {
@@ -92,7 +183,7 @@ h2 {
   color: var(--text-muted);
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 760px) {
   .row {
     grid-template-columns: minmax(0, 1fr);
     gap: 6px;

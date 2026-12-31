@@ -51,11 +51,68 @@ export type CatenaryChannel =
     };
 
 export interface AlertRule {
-  severity: "err";
+  severity: "err" | "warn";
   /** Fixed text built from the same constants the evaluator uses. */
   when: string;
   goesTo: string;
   how: string;
+}
+
+/** One problem a service's optional feature reported, as the probe's filter let it through. */
+export interface FeatureProblem {
+  /** A setting name (`DRYDOCK_BASE_URL`), never a value. */
+  setting: string;
+  problem: "missing" | "malformed" | "unreachable" | "token_refused";
+}
+
+/**
+ * What the newest stored sample of a watched feature says. `no_reading` is not "fine": the open
+ * warning's samples have aged out of the store (or it has none), so the problems on the incident's own
+ * `detected` event are all that is known.
+ */
+export type WarningReading =
+  | {
+      kind: "reading";
+      /** When the sample was taken. */
+      asOf: string;
+      /** Older than the stale limit: the warning is drawn as not currently confirmed. */
+      stale: boolean;
+      state: "warn" | "ok";
+      /** Only when `state` is `warn`; `more` counts those dropped, capped or repeated. */
+      problems: FeatureProblem[];
+      more: number;
+    }
+  | { kind: "no_reading" };
+
+/** A warning: a service that is up, with one optional feature reporting a problem. Never an outage. */
+export interface AlertWarning {
+  id: string;
+  /** The service. */
+  service: string;
+  /** The feature (`drydock`). */
+  feature: string;
+  state: "open" | "resolved";
+  openedAt: string;
+  resolvedAt: string | null;
+  /**
+   * How a resolved warning ended: `fixed` (the service said so for 2 checks) or `retired` (the watch
+   * was removed and nothing confirmed a fix). Null while open.
+   */
+  ending: "fixed" | "retired" | null;
+  /** Only while open. */
+  reading: WarningReading | null;
+  /** Oldest first, as for an outage: the detected event carries the problems at the time. */
+  events: AlertEvent[];
+}
+
+/** One entry of the watched-feature list and what it last said, so a dead watch is visible. */
+export interface WatchedFeature {
+  service: string;
+  feature: string;
+  last:
+    | { kind: "reported"; asOf: string; stale: boolean; state: "warn" | "ok" }
+    /** No sample is stored: nothing has said, which is not the same as fine. */
+    | { kind: "never_reported" };
 }
 
 export interface AlertsResponse {
@@ -74,4 +131,9 @@ export interface AlertsResponse {
   incidents: AlertIncident[];
   /** True when older incidents exist than the list holds. */
   moreIncidents: boolean;
+  /**
+   * Warnings (SATL-193): listed apart from `incidents`, and not counted in `evaluator.open`. The
+   * services in them are up.
+   */
+  warnings: { incidents: AlertWarning[]; more: boolean; watched: WatchedFeature[] };
 }

@@ -51,9 +51,14 @@ describe("Alerts board", () => {
       expect(channel(w, id)).toContain("Not wired");
       expect(channel(w, id)).toMatch(/wired by SATL-\d+/);
     }
-    expect(w.findAll("[data-rule]")).toHaveLength(1);
+    expect(w.findAll("[data-rule]")).toHaveLength(2);
     expect(w.get("[data-rule]").text()).toContain("3 checks in a row");
-    expect(w.get("[data-detection]").text()).toContain("1 open");
+    expect(w.findAll("[data-rule]")[1]!.text()).toContain("WARN");
+    // The side bar says when; where it goes and how it behaves are in the dialog.
+    expect(w.get("[data-rule]").text()).not.toContain("Catenary");
+    expect(w.findAll("[data-rule-detail]")).toHaveLength(2);
+    expect(w.get("[data-rule-detail]").text()).toContain("Catenary, as a direct message");
+    expect(w.get("[data-detection]").text()).toContain("1 triggered");
   });
 
   test("an open incident leads, and each message says what became of it", async () => {
@@ -65,6 +70,8 @@ describe("Alerts board", () => {
     ]);
     expect(incident(w, "svc-bravo").attributes("data-state")).toBe("open");
     expect(incident(w, "svc-bravo").text()).toContain("Posted");
+    // A sent message is not a health verdict, so it never wears the green of one.
+    expect(incident(w, "svc-bravo").get(".event .chip").classes()).toContain("info");
     // A recovery still being retried, never drawn as delivered.
     const delta = incident(w, "svc-delta");
     expect(delta.get("[data-kind='resolved']").text()).toContain("Not delivered");
@@ -89,7 +96,7 @@ describe("Alerts board", () => {
   test("empty: no incident says so, and the evaluator's 0 is a measurement", async () => {
     const w = await board(syntheticAlerts("empty", NOW));
     expect(w.get("[data-empty]").text()).toContain("No incident has been recorded");
-    expect(w.get("[data-detection]").text()).toContain("0 open");
+    expect(w.get("[data-detection]").text()).toContain("0 triggered");
     // A channel that never posted says so instead of showing a date.
     expect(channel(w, "catenary")).toContain("no post has got through yet");
   });
@@ -144,6 +151,76 @@ describe("Alerts board", () => {
   });
 });
 
+describe("warnings (SATL-201)", () => {
+  const warning = (w: Awaited<ReturnType<typeof board>>, name: string) =>
+    w.get(`[data-warning='${name}']`);
+
+  test("an open warning is its own group: outages are unchanged and the warning is not an incident", async () => {
+    const w = await board(syntheticAlerts("warning", NOW));
+    expect(w.findAll(".incident")).toHaveLength(3);
+    expect(w.findAll(".warning").map((x) => x.attributes("data-warning"))).toEqual([
+      "svc-foxtrot/drydock",
+      "svc-golf/drydock",
+      "svc-hotel/drydock",
+    ]);
+    // The open-alerts figure is the outages' only.
+    expect(w.get("[data-detection]").text()).toContain("1 triggered");
+    const open = warning(w, "svc-foxtrot/drydock");
+    expect(open.attributes("data-state")).toBe("open");
+    expect(open.text()).toContain("Warning");
+    expect(open.get("[data-problems]").text()).toContain("DRYDOCK_BASE_URL is unreachable");
+    expect(open.get("[data-problems]").text()).toContain("DRYDOCK_READ_TOKEN token was refused");
+    expect(open.get("[data-problems]").text()).toContain("1 more not named");
+    expect(open.get("[data-reading]").text()).toContain("As of");
+    expect(open.get("[data-kind='detected']").text()).toContain("WARNING: svc-foxtrot is up");
+  });
+
+  test("a retired watch is not worded as a fix", async () => {
+    const w = await board(syntheticAlerts("warning", NOW));
+    expect(warning(w, "svc-golf/drydock").get("[data-ending]").text()).toContain("Cleared");
+    const retired = warning(w, "svc-hotel/drydock").get("[data-ending]").text();
+    expect(retired).toContain("Closed");
+    expect(retired).toContain("nothing confirmed a fix");
+    expect(retired).not.toContain("Cleared");
+  });
+
+  test("a warning with no recent sample says so, is not fine and is not dropped", async () => {
+    const w = await board(syntheticAlerts("warning_stale", NOW));
+    const open = warning(w, "svc-foxtrot/drydock");
+    expect(open.text()).toContain("Not confirmed");
+    expect(open.get("[data-reading]").text()).toContain("Satlink has heard nothing since");
+    expect(open.text()).not.toContain("Reporting fine");
+  });
+
+  test("a warning whose samples have aged out says no reading and keeps the detected problems", async () => {
+    const w = await board(syntheticAlerts("warning_no_reading", NOW));
+    const open = warning(w, "svc-foxtrot/drydock");
+    expect(open.get("[data-reading]").text()).toContain("No reading");
+    expect(open.find("[data-problems]").exists()).toBe(false);
+    expect(open.get("[data-kind='detected']").text()).toContain("DRYDOCK_BASE_URL unreachable");
+    expect(w.get("[data-watched]").text()).toContain("Never reported");
+  });
+
+  test("a listed feature with no warning shows its last reading; none open says so", async () => {
+    const w = await board(syntheticAlerts("configured", NOW));
+    expect(w.get("[data-watched]").text()).toContain("Fine");
+    expect(w.get("[data-warnings-empty]").text()).toContain("No warning is open or recorded");
+  });
+
+  test("a body whose warning contradicts itself is refused", () => {
+    const ok = syntheticAlerts("warning", NOW);
+    const [open, fixed] = ok.warnings.incidents;
+    expect(isAlerts(ok)).toBe(true);
+    expect(
+      isAlerts({ ...ok, warnings: { ...ok.warnings, incidents: [{ ...open!, reading: null }] } }),
+    ).toBe(false);
+    expect(
+      isAlerts({ ...ok, warnings: { ...ok.warnings, incidents: [{ ...fixed!, ending: null }] } }),
+    ).toBe(false);
+    expect(isAlerts({ ...ok, warnings: undefined })).toBe(false);
+  });
+});
+
 describe("the words", () => {
   test("every scenario of the seed is a body the board accepts", () => {
     for (const s of ALERTS_SCENARIOS) expect(isAlerts(syntheticAlerts(s, NOW))).toBe(true);
@@ -159,7 +236,7 @@ describe("the words", () => {
 
   test("each post state has its own mark", () => {
     const at = NOW.toISOString();
-    expect(postMark({ kind: "posted", at }).tone).toBe("ok");
+    expect(postMark({ kind: "posted", at }).tone).toBe("info");
     expect(postMark({ kind: "owed", failures: 0, lastFailedAt: null }).detail).toBe(
       "Not sent yet.",
     );

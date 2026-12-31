@@ -39,27 +39,48 @@ export function judgeFeature(samples: readonly JudgedSample[], now: Date) {
 const utc = (d: Date): string => `${d.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
 /**
- * The problems of a stored warn sample as words. The label is read back through the same filter
- * that wrote it, so a row from any other source still cannot put free text into a post. Nothing
- * kept (or a label that is not the shape) reads `a problem it did not name`, never an empty list.
+ * The problems of a stored warn sample, read back through the probe's filter so a row from any other
+ * source still cannot put free text into a post or a response. `more` is the stored count plus
+ * whatever the filter dropped now.
  */
-export function describeProblems(labels: Record<string, unknown> | null, e: FeatureEntry): string {
+export function readProblems(
+  labels: Record<string, unknown> | null,
+  e: FeatureEntry,
+): { problems: { setting: string; problem: FeatureProblem }[]; more: number } {
   const raw = labels?.problems;
-  const kept: { setting: string; problem: FeatureProblem }[] = [];
+  const problems: { setting: string; problem: FeatureProblem }[] = [];
+  let dropped = 0;
   if (Array.isArray(raw)) {
     for (const p of raw) {
-      const k = kept.length < MAX_FEATURE_PROBLEMS ? keepProblem(p, e.settingPrefix) : null;
-      if (k) kept.push(k);
+      const k = problems.length < MAX_FEATURE_PROBLEMS ? keepProblem(p, e.settingPrefix) : null;
+      if (k) problems.push(k);
+      else dropped += 1;
     }
   }
-  if (kept.length === 0) return "a problem it did not name";
-  const list = kept.map((k) => `${k.setting} ${k.problem}`).join(", ");
-  const more = labels?.more;
-  const extra =
-    typeof more === "number" && Number.isSafeInteger(more) && more > 0
-      ? `, and ${more} more not named`
-      : "";
-  return `${list}${extra}`;
+  const stored = labels?.more;
+  const more =
+    typeof stored === "number" && Number.isSafeInteger(stored) && stored > 0 ? stored : 0;
+  return { problems, more: more + dropped };
+}
+
+/** Words for the problems: nothing nameable reads `a problem it did not name`, never an empty list. */
+export function describeProblems(labels: Record<string, unknown> | null, e: FeatureEntry): string {
+  const { problems, more } = readProblems(labels, e);
+  if (problems.length === 0) return "a problem it did not name";
+  const list = problems.map((k) => `${k.setting} ${k.problem}`).join(", ");
+  return more > 0 ? `${list}, and ${more} more not named` : list;
+}
+
+/** The service and feature of a warning incident, from its subject (`switchyard/drydock`) and signal. */
+export function warningParts(
+  subject: string,
+  signal: string,
+): { service: string; feature: string } {
+  const slash = subject.indexOf("/");
+  return {
+    service: slash < 0 ? subject : subject.slice(0, slash),
+    feature: signal.slice(FEATURE_SIGNAL_PREFIX.length),
+  };
 }
 
 export const warningMessage = (

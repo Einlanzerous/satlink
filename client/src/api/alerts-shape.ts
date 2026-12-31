@@ -34,6 +34,46 @@ const incident = (i: unknown): boolean =>
   (i.state === "open") === (i.resolvedAt === null) &&
   list(i.events, event);
 
+const PROBLEM_KINDS = ["missing", "malformed", "unreachable", "token_refused"];
+const problem = (p: unknown): boolean =>
+  rec(p) && str(p.setting) && str(p.problem) && PROBLEM_KINDS.includes(p.problem);
+
+const warningReading = (r: unknown): boolean =>
+  rec(r) &&
+  (r.kind === "no_reading" ||
+    (r.kind === "reading" &&
+      time(r.asOf) &&
+      bool(r.stale) &&
+      (r.state === "warn" || r.state === "ok") &&
+      list(r.problems, problem) &&
+      num(r.more)));
+
+const warning = (w: unknown): boolean =>
+  rec(w) &&
+  str(w.id) &&
+  str(w.service) &&
+  str(w.feature) &&
+  (w.state === "open" || w.state === "resolved") &&
+  time(w.openedAt) &&
+  nullableTime(w.resolvedAt) &&
+  (w.state === "open") === (w.resolvedAt === null) &&
+  // An open warning has a reading (maybe `no_reading`) and no ending; a resolved one the reverse.
+  (w.state === "open"
+    ? w.ending === null && warningReading(w.reading)
+    : (w.ending === "fixed" || w.ending === "retired") && w.reading === null) &&
+  list(w.events, event);
+
+const watchedFeature = (w: unknown): boolean =>
+  rec(w) &&
+  str(w.service) &&
+  str(w.feature) &&
+  rec(w.last) &&
+  (w.last.kind === "never_reported" ||
+    (w.last.kind === "reported" &&
+      time(w.last.asOf) &&
+      bool(w.last.stale) &&
+      (w.last.state === "warn" || w.last.state === "ok")));
+
 const catenary = (c: unknown): boolean =>
   rec(c) &&
   (c.kind === "not_configured" ||
@@ -42,7 +82,11 @@ const catenary = (c: unknown): boolean =>
       reading(c.poster, (v) => rec(v) && num(v.owed))));
 
 const rule = (r: unknown): boolean =>
-  rec(r) && r.severity === "err" && str(r.when) && str(r.goesTo) && str(r.how);
+  rec(r) &&
+  (r.severity === "err" || r.severity === "warn") &&
+  str(r.when) &&
+  str(r.goesTo) &&
+  str(r.how);
 
 const notWired = (x: unknown): boolean => reading(x) && rec(x) && x.kind === "not_wired";
 
@@ -58,6 +102,10 @@ export function isAlerts(body: unknown): body is AlertsResponse {
     notWired(channels.switchyardFiling) &&
     list(body.rules, rule) &&
     list(body.incidents, incident) &&
-    bool(body.moreIncidents)
+    bool(body.moreIncidents) &&
+    rec(body.warnings) &&
+    list(body.warnings.incidents, warning) &&
+    bool(body.warnings.more) &&
+    list(body.warnings.watched, watchedFeature)
   );
 }

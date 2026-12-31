@@ -8,6 +8,7 @@ import ReloadButton from "../components/ReloadButton.vue";
 import ChannelCards from "../components/alerts/ChannelCards.vue";
 import IncidentsCard from "../components/alerts/IncidentsCard.vue";
 import RulesCard from "../components/alerts/RulesCard.vue";
+import WarningsCard from "../components/alerts/WarningsCard.vue";
 import { useBoardFeedback } from "../composables/useBoardFeedback";
 import { usePolled } from "../composables/usePolled";
 
@@ -51,14 +52,16 @@ const now = computed(() => (data.value === null ? 0 : Date.parse(data.value.gene
     <template v-else>
       <ChannelCards :channels="data.channels" />
       <div class="columns">
-        <RulesCard class="left" :rules="data.rules" />
-        <IncidentsCard
-          class="right"
-          :incidents="data.incidents"
-          :evaluator="data.evaluator"
-          :more="data.moreIncidents"
-          :now="now"
-        />
+        <div class="main">
+          <IncidentsCard
+            :incidents="data.incidents"
+            :evaluator="data.evaluator"
+            :more="data.moreIncidents"
+            :now="now"
+          />
+          <WarningsCard :warnings="data.warnings" :now="now" />
+        </div>
+        <RulesCard class="side" :rules="data.rules" />
       </div>
       <p class="foot">Read-only: acknowledging a post and sending a test post are not offered.</p>
     </template>
@@ -96,12 +99,16 @@ const now = computed(() => (data.value === null ? 0 : Date.parse(data.value.gene
   align-items: flex-start;
 }
 
-.left {
-  flex: 999 1 560px;
+.side {
+  flex: 1 1 300px;
 }
 
-.right {
-  flex: 1 1 380px;
+.main {
+  flex: 999 1 480px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
 }
 
 .foot {
