@@ -74,6 +74,17 @@ const watchedFeature = (w: unknown): boolean =>
       bool(w.last.stale) &&
       (w.last.state === "warn" || w.last.state === "ok")));
 
+const span = (s: unknown): boolean => rec(s) && time(s.openedAt) && nullableTime(s.resolvedAt);
+
+const summary = (s: unknown): boolean =>
+  rec(s) &&
+  num(s.watched) &&
+  num(s.recoveryChecks) &&
+  rec(s.week) &&
+  time(s.week.since) &&
+  bool(s.week.truncated) &&
+  list(s.week.spans, span);
+
 const catenary = (c: unknown): boolean =>
   rec(c) &&
   (c.kind === "not_configured" ||
@@ -103,6 +114,7 @@ export function isAlerts(body: unknown): body is AlertsResponse {
     list(body.rules, rule) &&
     list(body.incidents, incident) &&
     bool(body.moreIncidents) &&
+    summary(body.summary) &&
     rec(body.warnings) &&
     list(body.warnings.incidents, warning) &&
     bool(body.warnings.more) &&

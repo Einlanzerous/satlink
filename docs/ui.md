@@ -151,6 +151,10 @@ channel, post and signal unions are interpreted (exhaustive, so a new kind is a 
 `Routing.dc.html` ("Alerts and routing", the design's Alerts menu entry); `/routing` redirects to `/alerts`. The
 Overview's Open alerts tile reads the same evaluator reading and links here.
 
+- A summary strip on top (SATL-215, `SummaryStrip.vue`): OPEN NOW (red only while an outage is open; "Nothing down" in
+  green otherwise; "Not known", dashed, when detection is not running), LAST 7 DAYS (incidents, minutes down, one bar
+  per local day, "at least" when the server cut the list) and WATCHED ("47 of 48 clear": watched services with no open
+  incident, and the last sweep). It says _clear_, not _healthy_: the evaluator only knows failures it judged.
 - Four channel cards, then the incident list with the outcome of each message and the warnings in the wide
   column, and the rules in force in the side bar (below them when the window is too narrow for both).
 - `RulesCard.vue` lists only when each rule applies; "View details" opens a native modal `<dialog>` with where it
@@ -161,12 +165,22 @@ Overview's Open alerts tile reads the same evaluator reading and links here.
   left as is. Departure from the design, by the owner's ruling (SATL-201): the design gives the
   rules the wide column, but they are checked now and then while incidents and warnings are watched.
 - Chips of a kind are one width (`ToneChip`'s `column`), so the text beside them lines up. An unresolved incident
-  reads "Triggered", not "Open" (owner's ruling, SATL-201); the API's state is still `open`. "Posted"
+  reads "Down" and a resolved one "Recovered", each with ▼/▲ (SATL-215, the AlertsLive frame; this replaces
+  SATL-201's "Triggered"); the API's state is still `open`. "Posted"
   is light blue (`--chip-info-*`), not green: a sent message says nothing about health.
 - States: configured, not configured (Catenary card says so, incidents still listed, nothing claimed sent), empty
   (no incident, with the evaluator's measured 0), detection stopped (no count; the list is warned as possibly out of
   date) and failed (the shared "No alerts to show" card).
 - A `signal` the build does not know reads `a signal this build does not know ("...")`, bounded to 32 characters.
+- **Incident cards** (SATL-215, `IncidentsCard.vue`): an open incident is a red-tinted card with a DOWN pill, the
+  service large, `since HH:MM · N min`, and a dashed "Recovery: waiting for N healthy checks in a row" step; a resolved
+  one shows RECOVERED, `HH:MM → HH:MM · down N min` and a time bar with the down span marked. Down and Recovered are
+  steps with ▼/▲ markers. Under each step is the exact stored text, plain (neither Catenary client renders markdown, so
+  none is interpreted here), and a chip: `✓ Posted HH:MM` (not a link: Catenary has no message permalink and Satlink does
+  not store the conversation id), `✕ Not posted · retrying`, `✕ Never posted` or "Waiting to post". Resolved incidents
+  older than 24 hours fold behind "Show N older incidents", except the newest one and any with an undelivered post. A card
+  has `id="incident-<uuid>"`, and `/alerts#incident-<uuid>` scrolls to it (opening the fold if needed): that is the link a
+  post can carry. Times are the browser's local time.
 - Departures from the design: no "Send a test page" or "Quiet hours" button (no non-GET route exists); Direct push,
   Off-box heartbeat and Switchyard filing are drawn not wired, and the Switchyard panel is left out; only the rules in
   force are listed; the Catenary thread panel is Satlink's own incident list in Satlink's theme (not a copy of the

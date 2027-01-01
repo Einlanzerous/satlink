@@ -92,10 +92,10 @@ const mark = (m: WarningMark) => ({ tone: m.tone, label: m.label, unknown: m.unk
               }}</span>
               <span class="at">{{ formatTime(e.at) }}</span>
               <ToneChip
-                column="status"
+                plain
                 :tone="postMark(e.post).tone"
                 :label="postMark(e.post).label"
-                :unknown="e.post.kind === 'owed'"
+                :unknown="postMark(e.post).label === 'Waiting to post'"
               />
               <span class="detail">{{ postMark(e.post).detail }}</span>
             </div>

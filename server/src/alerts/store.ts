@@ -3,7 +3,20 @@
 // clock, never a caller's, and opening or resolving writes the incident and its event together.
 
 import { createHash } from "node:crypto";
-import { and, asc, count, desc, eq, inArray, isNull, max, notExists, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  max,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
 
 import { incidentEvents, incidents, samples, type IncidentState } from "../schema.js";
 import { clock, type Db } from "../store/types.js";
@@ -15,6 +28,11 @@ export interface Incident {
   subject: string;
   signal: string;
   state: IncidentState;
+  openedAt: Date;
+  resolvedAt: Date | null;
+}
+
+export interface OutageSpanRow {
   openedAt: Date;
   resolvedAt: Date | null;
 }
@@ -86,6 +104,11 @@ export interface AlertStore {
    * one group: `outages` (the default) or `warnings`. Never both, so a warning is never drawn as an outage.
    */
   recentIncidents(limit: number, group?: IncidentGroup): Promise<Incident[]>;
+  /**
+   * The outages (never warnings) open at any time since `since`, newest first: still open, or
+   * resolved at or after it. For the Alerts page's last-7-days figures (SATL-215).
+   */
+  outageSpansSince(since: Date, limit: number): Promise<OutageSpanRow[]>;
   /** The newest successful post, or null when none ever got through. */
   lastPostOk(): Promise<Date | null>;
   /** What happened to these incidents and to each message about them (the Alerts page). */
@@ -339,6 +362,19 @@ export function dbAlertStore(db: Db): AlertStore {
         };
       });
     },
+
+    outageSpansSince: (since, limit) =>
+      db
+        .select({ openedAt: incidents.openedAt, resolvedAt: incidents.resolvedAt })
+        .from(incidents)
+        .where(
+          and(
+            inGroup("outages"),
+            or(isNull(incidents.resolvedAt), gte(incidents.resolvedAt, since)),
+          ),
+        )
+        .orderBy(desc(incidents.openedAt))
+        .limit(limit),
 
     async lastPostOk() {
       const [row] = await db

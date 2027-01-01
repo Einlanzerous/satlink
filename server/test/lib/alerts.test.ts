@@ -208,6 +208,7 @@ function memoryStore() {
       });
     },
     recentIncidents: async () => incidents,
+    outageSpansSince: async () => [],
     lastPostOk: async () => events.filter((e) => e.kind === "post_ok").at(-1)?.ts ?? null,
     eventLog: async () => [],
   };

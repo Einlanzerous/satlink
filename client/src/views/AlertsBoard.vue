@@ -6,6 +6,7 @@ import Card from "../components/Card.vue";
 import ConnectionNote from "../components/ConnectionNote.vue";
 import ReloadButton from "../components/ReloadButton.vue";
 import ChannelCards from "../components/alerts/ChannelCards.vue";
+import SummaryStrip from "../components/alerts/SummaryStrip.vue";
 import IncidentsCard from "../components/alerts/IncidentsCard.vue";
 import RulesCard from "../components/alerts/RulesCard.vue";
 import WarningsCard from "../components/alerts/WarningsCard.vue";
@@ -50,6 +51,7 @@ const now = computed(() => (data.value === null ? 0 : Date.parse(data.value.gene
       <ReloadButton />
     </Card>
     <template v-else>
+      <SummaryStrip :data="data" :now="now" />
       <ChannelCards :channels="data.channels" />
       <div class="columns">
         <div class="main">
@@ -58,6 +60,7 @@ const now = computed(() => (data.value === null ? 0 : Date.parse(data.value.gene
             :evaluator="data.evaluator"
             :more="data.moreIncidents"
             :now="now"
+            :recovery-checks="data.summary.recoveryChecks"
           />
           <WarningsCard :warnings="data.warnings" :now="now" />
         </div>

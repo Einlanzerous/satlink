@@ -14,6 +14,7 @@ export const ALERTS_SCENARIOS = [
   "empty",
   "detection_stopped",
   "unknown_signal",
+  "quiet",
   "warning",
   "warning_stale",
   "warning_no_reading",
@@ -21,6 +22,38 @@ export const ALERTS_SCENARIOS = [
 export type AlertsScenario = (typeof ALERTS_SCENARIOS)[number];
 
 const MIN = 60_000;
+
+const hhmm = (iso: string) => {
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+/** The shape SATL-214 will post: state first, cause and local time, a link. Never a real host. */
+const downNew = (
+  id: string,
+  subject: string,
+  openedAt: string,
+  at: string,
+  post: PostState,
+  cause: string,
+): AlertEvent => ({
+  kind: "detected",
+  at,
+  text: `🔴 ${subject} is DOWN\n${cause} · since ${hhmm(openedAt)}\nhttps://satlink.example/alerts#incident-${id}`,
+  post,
+});
+const upNew = (
+  id: string,
+  subject: string,
+  openedAt: string,
+  at: string,
+  minutes: number,
+  post: PostState,
+): AlertEvent => ({
+  kind: "resolved",
+  at,
+  text: `🟢 ${subject} RECOVERED · down ${minutes} min\n${hhmm(openedAt)} → ${hhmm(at)}\nhttps://satlink.example/alerts#incident-${id}`,
+  post,
+});
 
 const posted = (at: string): PostState => ({ kind: "posted", at });
 const down = (subject: string, at: string, post: PostState, cause = "unhealthy"): AlertEvent => ({
@@ -46,7 +79,16 @@ function incidents(now: Date): AlertIncident[] {
       state: "open",
       openedAt: ago(34),
       resolvedAt: null,
-      events: [down("svc-bravo", ago(31), posted(ago(30)), "unhealthy (http-503)")],
+      events: [
+        downNew(
+          "00000000-0000-4000-8000-000000000001",
+          "svc-bravo",
+          ago(34),
+          ago(31),
+          posted(ago(30)),
+          "Unreachable (connect error)",
+        ),
+      ],
     },
     {
       id: "00000000-0000-4000-8000-000000000002",
@@ -56,8 +98,15 @@ function incidents(now: Date): AlertIncident[] {
       openedAt: ago(200),
       resolvedAt: ago(150),
       events: [
-        down("svc-delta", ago(197), posted(ago(196))),
-        up("svc-delta", ago(150), 50, {
+        downNew(
+          "00000000-0000-4000-8000-000000000002",
+          "svc-delta",
+          ago(200),
+          ago(197),
+          posted(ago(196)),
+          "Container healthcheck unhealthy",
+        ),
+        upNew("00000000-0000-4000-8000-000000000002", "svc-delta", ago(200), ago(150), 50, {
           kind: "owed",
           failures: 3,
           lastFailedAt: ago(2),
@@ -74,6 +123,30 @@ function incidents(now: Date): AlertIncident[] {
       events: [
         down("svc-echo", ago(2_897), { kind: "gave_up", at: ago(1_457) }, "unreachable (timeout)"),
         up("svc-echo", ago(2_850), 50, posted(ago(2_849))),
+      ],
+    },
+    {
+      id: "00000000-0000-4000-8000-000000000004",
+      subject: "svc-alpha",
+      signal: "container",
+      state: "resolved",
+      openedAt: ago(7_300),
+      resolvedAt: ago(7_291),
+      events: [
+        down("svc-alpha", ago(7_297), posted(ago(7_296))),
+        up("svc-alpha", ago(7_291), 9, posted(ago(7_290))),
+      ],
+    },
+    {
+      id: "00000000-0000-4000-8000-000000000005",
+      subject: "svc-charlie",
+      signal: "probe",
+      state: "resolved",
+      openedAt: ago(26_000),
+      resolvedAt: ago(25_997),
+      events: [
+        down("svc-charlie", ago(25_999), posted(ago(25_998))),
+        up("svc-charlie", ago(25_997), 3, posted(ago(25_996))),
       ],
     },
   ];
@@ -206,6 +279,17 @@ export function syntheticAlerts(scenario: AlertsScenario, now: Date = new Date()
         note: "Incidents do not file tickets.",
       },
     },
+    summary: {
+      watched: 48,
+      recoveryChecks: 2,
+      week: {
+        since: ago(7 * 24 * 60),
+        spans: list
+          .filter((i) => Date.parse(i.resolvedAt ?? i.openedAt) > now.getTime() - 7 * 24 * 60 * MIN)
+          .map((i) => ({ openedAt: i.openedAt, resolvedAt: i.resolvedAt })),
+        truncated: false,
+      },
+    },
     rules: [
       {
         severity: "err",
@@ -249,6 +333,24 @@ export function syntheticAlerts(scenario: AlertsScenario, now: Date = new Date()
           })),
         })),
       };
+    case "quiet": {
+      // Everything recovered: the healthy state of the strip, history still listed.
+      const resolved = list.filter((i) => i.state === "resolved");
+      return {
+        ...base,
+        evaluator: { ...base.evaluator, value: { open: 0 } } as AlertsResponse["evaluator"],
+        incidents: resolved,
+        summary: {
+          ...base.summary,
+          week: {
+            ...base.summary.week,
+            spans: resolved
+              .filter((i) => Date.parse(i.resolvedAt!) > now.getTime() - 7 * 24 * 60 * MIN)
+              .map((i) => ({ openedAt: i.openedAt, resolvedAt: i.resolvedAt })),
+          },
+        },
+      };
+    }
     case "empty":
       return {
         ...base,
@@ -268,6 +370,7 @@ export function syntheticAlerts(scenario: AlertsScenario, now: Date = new Date()
           },
         },
         incidents: [],
+        summary: { ...base.summary, week: { ...base.summary.week, spans: [] } },
       };
     case "detection_stopped":
       return {
