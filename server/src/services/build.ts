@@ -24,7 +24,6 @@ import {
   type ServiceEnvBlock,
   type ServiceResponse,
   type Traffic,
-  type TrafficPoint,
 } from "@satlink/shared";
 import { METRICS as LEDGER_METRIC } from "../collector/collectors/ledger/matrix.js";
 import { COLLECTOR, gateFor, noSamples, provenance, type Gate } from "../overview/gate.js";
@@ -206,7 +205,6 @@ export function buildService(s: ServiceSnapshot, env: OverviewEnv): ServiceRespo
     const of = (metric: string, hourIdx: number): TrafficHour[] =>
       rows.filter((r) => r.metric === metric && r.hourIdx === hourIdx);
 
-    let series24h: Traffic["series24h"];
     let chart: Traffic["chart"];
     let errorRate: Traffic["errorRate"];
     let wsUpgrades: Traffic["wsUpgrades"];
@@ -222,10 +220,10 @@ export function buildService(s: ServiceSnapshot, env: OverviewEnv): ServiceRespo
     const newest = (rs: ReadonlyArray<{ last: Date }>) =>
       new Date(Math.max(...rs.map((r) => r.last.getTime())));
     if (!traefikHistory.open) {
-      series24h = errorRate = wsUpgrades = chart = traefikHistory.reading;
+      errorRate = wsUpgrades = chart = traefikHistory.reading;
     } else if (observed.length === 0) {
       const none = traefik.open ? noSamples(traefikHistory, "not_in_source") : traefik.reading;
-      series24h = errorRate = wsUpgrades = none;
+      errorRate = wsUpgrades = none;
       // Rows only in the chart's window (3 d, a router silent for the last day) draw the chart.
       chart =
         chartObserved.length === 0
@@ -241,39 +239,8 @@ export function buildService(s: ServiceSnapshot, env: OverviewEnv): ServiceRespo
         new Date(Math.max(...observed.map((r) => r.last.getTime()))),
         s.now,
       );
-      const points = Array.from({ length: HOURS }, (_, i): TrafficPoint => {
-        const hourIdx = nowHour - (HOURS - 1) + i;
-        const hour = new Date(hourIdx * HOUR_MS).toISOString();
-        const p95 = of(METRIC.latencyP95Ms, hourIdx);
-        const req = of(METRIC.requests, hourIdx);
-        const errs = of(METRIC.errors5xx, hourIdx);
-        return {
-          hour,
-          p95:
-            p95.length === 0
-              ? { kind: "unavailable", reason: "no_samples" }
-              : {
-                  kind: "value",
-                  ms: Math.max(...p95.map((r) => r.max)),
-                  minutes: Math.max(...p95.map((r) => r.n)),
-                },
-          requestRate:
-            req.length === 0
-              ? { kind: "unavailable", reason: "no_samples" }
-              : {
-                  kind: "value",
-                  // Per router the mean over its minutes, then summed across the service's routers.
-                  perMinute: req.reduce((a, r) => a + r.sum / r.n, 0),
-                  minutes: Math.max(...req.map((r) => r.n)),
-                },
-          errors5xx:
-            errs.length === 0
-              ? { kind: "unavailable", reason: "no_samples" }
-              : { kind: "value", count: errs.reduce((a, r) => a + r.sum, 0) },
-        };
-      });
-      series24h = { kind: "value", ...prov, value: points };
-      // The mark is the retained 24 h read's newest sample, as `series24h`'s is.
+      // The mark is the retained 24 h read's newest sample (the chart's own window only when that
+      // read is empty), like every traffic figure of the page.
       chart = { kind: "value", ...prov, value: assembleChart(chartRows, grid, s.now) };
       const total = (metric: string) =>
         rows.filter((r) => r.metric === metric).reduce((acc, r) => acc + r.sum, 0);
@@ -309,7 +276,7 @@ export function buildService(s: ServiceSnapshot, env: OverviewEnv): ServiceRespo
         },
       };
     }
-    return { ...current, series24h, chart, errorRate, wsUpgrades, coverage: TRAFFIC_COVERAGE };
+    return { ...current, chart, errorRate, wsUpgrades, coverage: TRAFFIC_COVERAGE };
   };
 
   // --- one environment ---------------------------------------------------------------------------

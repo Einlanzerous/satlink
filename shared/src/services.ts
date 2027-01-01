@@ -67,24 +67,6 @@ export type AvailabilityReading = Reading<AvailabilityValue> | Unprobed;
 
 export type Availability = Record<AvailabilityWindow, AvailabilityReading>;
 
-/** One hour of a metric: a value, or a gap (never 0 for "nothing observed"). */
-export type PointReading<T> =
-  ({ kind: "value" } & T) | { kind: "unavailable"; reason: "no_samples" };
-
-export interface TrafficPoint {
-  /** Start of the UTC hour. */
-  hour: string;
-  /** The worst per-minute p95 of the hour (percentiles do not compose, so no hourly p95 is claimed). */
-  p95: PointReading<{ ms: number; minutes: number }>;
-  /** Mean requests per minute over the hour's minutes (summed across the service's routers). */
-  requestRate: PointReading<{ perMinute: number; minutes: number }>;
-  /**
-   * 5xx responses in the hour. The collector writes `errors_5xx` only for a minute that had a
-   * request, so an hour with none (idle, or a gap) is a gap here, never 0.
-   */
-  errors5xx: PointReading<{ count: number }>;
-}
-
 /** The ranges the chart offers (SATL-66 row 1), oldest-first in the control. */
 export const SERVICE_RANGES = ["1h", "3h", "24h", "3d"] as const;
 export type ServiceRange = (typeof SERVICE_RANGES)[number];
@@ -153,8 +135,6 @@ export interface Traffic {
   /** Worst per-minute p95 over the last hour of data, as on the Overview. */
   p95: Reading<{ ms: number; windowMinutes: number }>;
   requestRate: Reading<{ perMinute: number; windowMinutes: number }>;
-  /** 24 hourly points, oldest first, the last is the current partial hour. */
-  series24h: Reading<TrafficPoint[]>;
   /**
    * 5xx over requests for the 24 h, as a percentage. `unavailable` when there were no requests or
    * no `errors_5xx` samples: no traffic is not a 0% error rate.

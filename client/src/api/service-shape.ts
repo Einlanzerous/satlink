@@ -24,17 +24,6 @@ const availability = (v: unknown): boolean => {
   return num(v.coverage) && num(v.probedSamples) && num(v.expectedSamples);
 };
 
-// A point is a value (with its numbers) or a gap; anything else cannot be drawn.
-const pointOf = (p: unknown, inner: (v: Rec) => boolean): boolean =>
-  rec(p) && (p.kind === "unavailable" || (p.kind === "value" && inner(p)));
-
-const trafficPoint = (p: unknown): boolean =>
-  rec(p) &&
-  str(p.hour) &&
-  pointOf(p.p95, (v) => num(v.ms) && num(v.minutes)) &&
-  pointOf(p.requestRate, (v) => num(v.perMinute) && num(v.minutes)) &&
-  pointOf(p.errors5xx, (v) => num(v.count));
-
 // A chart bucket's member is a value or nothing (a gap, or not settled yet).
 const bucketOf = (p: unknown, inner: (v: Rec) => boolean): boolean =>
   rec(p) &&
@@ -66,7 +55,6 @@ const block = (b: unknown): boolean => {
     rec(t) &&
     reading(t.p95, (v) => rec(v) && num(v.ms) && num(v.windowMinutes)) &&
     reading(t.requestRate, (v) => rec(v) && num(v.perMinute) && num(v.windowMinutes)) &&
-    reading(t.series24h, (v) => list(v, trafficPoint)) &&
     reading(t.chart, (v) => list(v, chartPoint)) &&
     reading(
       t.errorRate,

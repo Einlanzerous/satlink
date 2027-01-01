@@ -416,29 +416,30 @@ describe("availability from the probe's state history", () => {
 });
 
 describe("traffic: the 24 h series, gaps and WebSocket upgrades", () => {
-  test("worst-minute p95 and mean rate per hour; gap hours are unavailable, never 0", async () => {
+  test("worst-minute p95 and rate per hour bucket; gap hours are unavailable, never 0", async () => {
     await seed();
-    const t = (await get(allOk, "alpha")).prod!.traffic;
+    const t = (await get(allOk, "alpha", "?range=3d")).prod!.traffic;
     expect(t.coverage).toBe(TRAFFIC_COVERAGE);
-    const points = value<
-      Array<{ hour: string; p95: { kind: string }; requestRate: { kind: string } }>
-    >(t.series24h);
-    expect(points).toHaveLength(24);
-    expect(points[23]!.hour).toBe("2026-06-01T12:00:00.000Z");
-    // H-1: worst of 100 and 250; (10 + 20) / 2 for the docker router plus 4 for the file router
-    expect(points[22]).toMatchObject({
+    const points = value<ChartPoint[]>(t.chart);
+    expect(points).toHaveLength(72);
+    // 12:30 now: the settle line is 12:25, so the current hour has 26 settled minutes
+    expect(points[71]!.at).toBe("2026-06-01T12:00:00.000Z");
+    // H-1: worst of 100 and 250; the docker router's 30 requests over its 2 minutes plus the file
+    // router's 4, over the 2 observed minutes (the rate is summed requests over observed minutes)
+    expect(points[70]).toMatchObject({
       p95: { kind: "value", ms: 250, minutes: 2 },
-      requestRate: { kind: "value", perMinute: 19, minutes: 2 },
+      requestRate: { kind: "value", perMinute: 17, minutes: 2, of: 60 },
     });
     // H-2: idle. Zero requests is a measurement; a p95 of nothing is a gap
-    expect(points[21]).toMatchObject({
+    expect(points[69]).toMatchObject({
       p95: { kind: "unavailable", reason: "no_samples" },
-      requestRate: { kind: "value", perMinute: 0, minutes: 2 },
+      requestRate: { kind: "value", perMinute: 0, minutes: 2, of: 60 },
     });
-    // H: the current partial hour
-    expect(points[23]).toMatchObject({
-      p95: { kind: "value", ms: 60, minutes: 1 },
-      requestRate: { kind: "value", perMinute: 30, minutes: 3 },
+    // H: the current partial hour, settled minutes only: 12:20 and 12:25 (12:29 is newer than the
+    // settle line, so the p95 written there is in no bucket)
+    expect(points[71]).toMatchObject({
+      p95: { kind: "unavailable", reason: "no_samples" },
+      requestRate: { kind: "value", perMinute: 30, minutes: 2, of: 26 },
     });
     // a quiet hour with no sample is a gap in both, not a zero
     expect(points[0]).toMatchObject({
@@ -446,7 +447,7 @@ describe("traffic: the 24 h series, gaps and WebSocket upgrades", () => {
       requestRate: { kind: "unavailable", reason: "no_samples" },
     });
     // the router of another service is not alpha's
-    expect(JSON.stringify(points)).not.toContain('"perMinute":5');
+    expect(JSON.stringify(points)).not.toContain('"perMinute":5,');
   });
 
   test("the current reading is the Overview's, and WebSocket upgrades are counted apart", async () => {
@@ -466,18 +467,20 @@ describe("traffic: the 24 h series, gaps and WebSocket upgrades", () => {
       windowMinutes: 1410,
     });
     // the 40 and 2 upgrades are in neither the p95 nor the rate
-    expect(JSON.stringify(t.series24h)).not.toContain('"ms":40');
+    expect(JSON.stringify(value<ChartPoint[]>(t.chart))).not.toContain('"ms":40');
   });
 
   test("5xx per hour and over the window; no traffic is not a 0% rate", async () => {
     await seed();
     const t = (await get(allOk, "alpha")).prod!.traffic;
-    const points = value<Array<{ errors5xx: unknown }>>(t.series24h);
-    expect(points[22]!.errors5xx).toEqual({ kind: "value", count: 1 });
+    const points = value<ChartPoint[]>(
+      (await get(allOk, "alpha", "?range=3d")).prod!.traffic.chart,
+    );
+    expect(points[70]!.errors5xx).toEqual({ kind: "value", count: 1 });
     // an idle hour wrote no errors_5xx: a gap, not a 0
-    expect(points[21]!.errors5xx).toEqual({ kind: "unavailable", reason: "no_samples" });
-    // the current hour had requests and no 5xx: a measured 0
-    expect(points[23]!.errors5xx).toEqual({ kind: "value", count: 0 });
+    expect(points[69]!.errors5xx).toEqual({ kind: "unavailable", reason: "no_samples" });
+    // the current hour had requests and 5xx rows of 0: a measured 0
+    expect(points[71]!.errors5xx).toEqual({ kind: "value", count: 0 });
     // 1 error in 10+20+4+0+0+90+7 = 131 requests
     const rate = value<{ percent: number; errors: number; requests: number }>(t.errorRate);
     expect(rate).toMatchObject({ errors: 1, requests: 131, windowHours: 24 });
@@ -492,7 +495,7 @@ describe("traffic: the 24 h series, gaps and WebSocket upgrades", () => {
   test("a service with no router has no traffic in the source, not a zero", async () => {
     await seed();
     const t = (await get(allOk, "delta")).prod!.traffic;
-    for (const r of [t.p95, t.requestRate, t.series24h, t.errorRate, t.wsUpgrades]) {
+    for (const r of [t.p95, t.requestRate, t.chart, t.errorRate, t.wsUpgrades]) {
       expect(r).toMatchObject({ kind: "unavailable", reason: "not_in_source" });
     }
   });
@@ -631,7 +634,7 @@ describe("collector state is shown as it is", () => {
     expect(p.status).toMatchObject({ kind: "value", stale: true });
     expect(p.restarts).toMatchObject({ kind: "value", stale: true, value: { count: 0 } });
     expect(p.traffic.p95).toMatchObject({ kind: "value", stale: true });
-    expect(p.traffic.series24h).toMatchObject({ kind: "value", stale: true });
+    expect(p.traffic.chart).toMatchObject({ kind: "value", stale: true });
     expect(p.availability.h24).toMatchObject({ kind: "value", stale: true });
     expect(r.deploys).toMatchObject({ kind: "value", stale: false });
   });
@@ -663,7 +666,7 @@ describe("collector state is shown as it is", () => {
     expect(r.comparison).toMatchObject({ kind: "unavailable", reason: "collector_error" });
     // history is not gated by the latest run, but it is marked stale
     expect(p.availability.h24).toMatchObject({ kind: "value", stale: true });
-    expect(p.traffic.series24h).toMatchObject({ kind: "value", stale: true });
+    expect(p.traffic.chart).toMatchObject({ kind: "value", stale: true });
     expect(JSON.stringify(r)).not.toContain("private-detail");
   });
 
@@ -694,8 +697,6 @@ describe("no bare 0: a walker over the whole response", () => {
       "prod.traffic.chart.value[86].requestRate.perMinute",
       "prod.traffic.chart.value[89].errors5xx.count",
       "prod.traffic.chart.value[94].errors5xx.count",
-      "prod.traffic.series24h.value[21].requestRate.perMinute",
-      "prod.traffic.series24h.value[23].errors5xx.count",
     ]);
     // beta's router is observed and wrote no WebSocket upgrade, which the collector only writes when
     // there was one: a measured 0.
@@ -892,6 +893,11 @@ describe("router aliases (SATL-48)", () => {
       { subject: "alpha-public@file", metric: "requests", ts: FRESH, value: 4 },
       { subject: "alpha-public@file", metric: "latency_p95_ms", ts: FRESH, value: 300 },
       { subject: "stray@file", metric: "requests", ts: FRESH, value: 99 },
+      // a settled minute (the chart reads only minutes older than five), the same traffic
+      { subject: "alpha@docker", metric: "requests", ts: ago(20 * MIN), value: 10 },
+      { subject: "alpha-public@file", metric: "requests", ts: ago(20 * MIN), value: 4 },
+      { subject: "alpha-public@file", metric: "latency_p95_ms", ts: ago(20 * MIN), value: 300 },
+      { subject: "stray@file", metric: "requests", ts: ago(20 * MIN), value: 99 },
     ]);
     const collectors = { ...noCollectors, list: async () => allOk };
     const aliased = createServices({
@@ -900,16 +906,17 @@ describe("router aliases (SATL-48)", () => {
       targets: TARGETS,
       routerAliases: new Map([["alpha-public", "alpha"]]),
     });
-    const t = (await aliased.get("alpha", "prod", "24h")).prod!.traffic;
+    const t = (await aliased.get("alpha", "prod", "3d")).prod!.traffic;
     expect(t.requestRate).toMatchObject({ kind: "value", value: { perMinute: 14 } });
     expect(t.p95).toMatchObject({ kind: "value", value: { ms: 300 } });
-    const hourly = value<Array<{ requestRate: { kind: string; perMinute?: number } }>>(t.series24h);
-    expect(hourly[23]!.requestRate).toMatchObject({ kind: "value", perMinute: 14 });
+    const hourly = value<ChartPoint[]>(t.chart);
+    expect(hourly.at(-1)!.requestRate).toMatchObject({ kind: "value", perMinute: 14, minutes: 1 });
 
     // the same data with no table: only the exact-name router counts
     const plain = createServices({ db, collectors, targets: TARGETS, routerAliases: new Map() });
-    const p = (await plain.get("alpha", "prod", "24h")).prod!.traffic;
+    const p = (await plain.get("alpha", "prod", "3d")).prod!.traffic;
     expect(p.requestRate).toMatchObject({ kind: "value", value: { perMinute: 10 } });
+    expect(value<ChartPoint[]>(p.chart).at(-1)!.requestRate).toMatchObject({ perMinute: 10 });
     expect(p.p95).toMatchObject({ kind: "unavailable" });
   });
 });

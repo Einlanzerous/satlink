@@ -177,7 +177,7 @@ describe("buildService with a collector that cannot read", () => {
       kind: "unavailable",
       reason: "collector_unavailable",
     });
-    expect(r.prod!.traffic.series24h).toMatchObject({
+    expect(r.prod!.traffic.chart).toMatchObject({
       kind: "unavailable",
       reason: "collector_error",
     });
@@ -634,7 +634,7 @@ describe("the chart", () => {
     });
   });
 
-  test("the chart's points do not depend on the collector's health; its reading carries main's provenance", () => {
+  test("the chart's points do not depend on the collector's health; its reading carries the page's provenance", () => {
     const now = at("14:12", 30);
     const s = stored("alpha", "24h", now);
     const ok = buildService(
@@ -668,8 +668,9 @@ describe("the chart", () => {
     for (const t of [ok, failed, stale]) {
       expect(t.chart).toMatchObject({
         kind: "value",
-        asOf: (t.series24h as { asOf: string }).asOf,
-        stale: (t.series24h as { stale: boolean }).stale,
+        // the mark every traffic figure of the page carries, from the retained 24 h read
+        asOf: (t.wsUpgrades as { asOf: string }).asOf,
+        stale: (t.wsUpgrades as { stale: boolean }).stale,
       });
     }
   });
@@ -785,7 +786,6 @@ describe("the chart", () => {
       expect(r.comparison).toEqual(base.comparison);
       expect(r.delivery).toEqual(base.delivery);
       expect(r.people).toEqual(base.people);
-      expect(t.series24h).toEqual(base.prod!.traffic.series24h);
     }
   });
 

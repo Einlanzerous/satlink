@@ -16,7 +16,6 @@ import {
   type ServiceEnvBlock,
   type ServiceResponse,
   type StatusReading,
-  type TrafficPoint,
   type Unavailable,
 } from "@satlink/shared";
 
@@ -40,9 +39,6 @@ const HOUR = 3_600_000;
 const SHA_PROD = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 const SHA_DEV = "5be2d19c0ffee0123456789abcdef0123456789a";
 
-const hourStart = (now: Date, back: number): string =>
-  new Date(Math.floor(now.getTime() / HOUR) * HOUR - back * HOUR).toISOString();
-
 const value = <T>(v: T, now: Date, source: string): Reading<T> => ({
   kind: "value",
   value: v,
@@ -58,77 +54,6 @@ const gap = (source: string, reason: Unavailable["reason"] = "no_samples"): Unav
   asOf: null,
   stale: false,
 });
-
-// A realistic day for the combined chart (SATL-64), invented: bursty traffic, five quiet hours that
-// were measured (requests sampled, all zero, so no p95 and no 5xx row, as the collector writes
-// them), one hour with no sample at all, a deploy 7.5 h ago and one 5xx spike after it.
-const SPIKY_RATE = [
-  14.2, 0, 0, 0, 0, 0, 3.4, 18.6, 42.1, 65.8, 38.2, 120.5, 48.7, 55.3, 61.9, 88.4, 52.6, 47.1, 70.3,
-  96.7, 58.2, 41.5, 33.8, 24.6,
-];
-const SPIKY_5XX = [1, 0, 0, 0, 0, 0, 0, 0, 2, 1, 0, 3, 0, 0, 1, 14, 6, 2, 1, 0, 0, 2, 0, 0];
-const SPIKY_GAP = 12;
-
-function spikySeries(env: "prod" | "dev", now: Date): TrafficPoint[] {
-  const scale = env === "dev" ? 0.3 : 1;
-  const none = { kind: "unavailable", reason: "no_samples" } as const;
-  return SPIKY_RATE.map((rate, i): TrafficPoint => {
-    const hour = hourStart(now, 23 - i);
-    if (i === SPIKY_GAP) return { hour, p95: none, requestRate: none, errors5xx: none };
-    const perMinute = Math.round(rate * scale * 10) / 10;
-    if (perMinute === 0) {
-      return {
-        hour,
-        p95: none,
-        requestRate: { kind: "value", perMinute, minutes: 60 },
-        errors5xx: none,
-      };
-    }
-    return {
-      hour,
-      p95: { kind: "value", ms: 60 + ((i * 37) % 90), minutes: 60 },
-      requestRate: { kind: "value", perMinute, minutes: 60 },
-      errors5xx: { kind: "value", count: Math.round((SPIKY_5XX[i] ?? 0) * scale) },
-    };
-  });
-}
-
-function series(profile: Profile, env: "prod" | "dev", now: Date): TrafficPoint[] {
-  if (profile === "spiky") return spikySeries(env, now);
-  const scale = env === "dev" ? 0.3 : 1;
-  return Array.from({ length: 24 }, (_, i): TrafficPoint => {
-    const hour = hourStart(now, 23 - i);
-    if (i === 3 || (profile === "degraded" && i > 19 && i < 22)) {
-      return {
-        hour,
-        p95: { kind: "unavailable", reason: "no_samples" },
-        requestRate: { kind: "unavailable", reason: "no_samples" },
-        errors5xx: { kind: "unavailable", reason: "no_samples" },
-      };
-    }
-    // An idle hour: a measured 0 requests per minute, with no p95 and no 5xx sample.
-    if (i === 8) {
-      return {
-        hour,
-        p95: { kind: "unavailable", reason: "no_samples" },
-        requestRate: { kind: "value", perMinute: 0, minutes: 60 },
-        errors5xx: { kind: "unavailable", reason: "no_samples" },
-      };
-    }
-    const rate = Math.round((22 + 14 * Math.sin(i / 3.2) + i * 0.8) * scale * 10) / 10;
-    const bad = profile === "degraded" && i >= 22;
-    return {
-      hour,
-      p95: {
-        kind: "value",
-        ms: Math.round((70 + 30 * Math.cos(i / 4) + (bad ? 260 : 0)) * scale + 20),
-        minutes: 60,
-      },
-      requestRate: { kind: "value", perMinute: rate, minutes: 60 },
-      errors5xx: { kind: "value", count: bad ? 40 + i : i === 14 ? 2 : 0 },
-    };
-  });
-}
 
 // --- the chart (SATL-66) --------------------------------------------------------------------------
 // The window of a preset as the server counts it: `buckets` of `bucketSeconds` back from now on the
@@ -322,7 +247,6 @@ function block(
 ): ServiceEnvBlock {
   const dev = env === "dev";
   const traffic = profile === "rich" || profile === "degraded" || profile === "spiky";
-  const points = series(profile, env, now);
   const degraded = profile === "degraded";
   return {
     env,
@@ -350,7 +274,6 @@ function block(
       chart: traffic
         ? value(chartPoints(profile, env, range, now), now, "traefik")
         : gap("traefik"),
-      series24h: traffic ? value(points, now, "traefik") : gap("traefik"),
       errorRate: traffic
         ? value(
             degraded
