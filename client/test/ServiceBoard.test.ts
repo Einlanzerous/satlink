@@ -738,4 +738,96 @@ describe("the chart's range", () => {
     await toThreshold();
     expect(plain.w.find(".state a").exists()).toBe(false);
   });
+
+  test("the Delivery card lists a deploy 5 h old on the 1 h chart, whatever chartDeploys says", async () => {
+    const fiveHoursAgo = new Date(NOW.getTime() - 5 * 3_600_000).toISOString();
+    const mutate = (over: Partial<ServiceResponse>) => (range: ServiceRange) =>
+      json(200, { ...forRange(range), ...over });
+    const deploys: ServiceResponse["deploys"] = {
+      kind: "value",
+      source: "ledger",
+      asOf: NOW.toISOString(),
+      stale: false,
+      value: { markers: [{ reportedAt: fiveHoursAgo, basis: "reported_claim" }], windowHours: 24 },
+    };
+    const listed = async (chartDeploys: ServiceResponse["chartDeploys"]) => {
+      serveByRange((range) => mutate({ deploys, chartDeploys })(range));
+      const { w } = await boardAt("/services/svc-alpha?range=1h");
+      return w.get(".delivery").findAll(".markers li");
+    };
+    // the band has no marker (5 h is outside 1 h) and the card still lists it: it reads `deploys`
+    const none = await listed({
+      kind: "value",
+      source: "ledger",
+      asOf: NOW.toISOString(),
+      stale: false,
+      value: { markers: [] },
+    });
+    expect(none).toHaveLength(1);
+    expect(none[0]!.text()).toContain("reported, not observed");
+    // and a chartDeploys that is not a value changes nothing in the card
+    const failed = await listed({
+      kind: "unavailable",
+      source: "ledger",
+      reason: "collector_error",
+      asOf: null,
+      stale: false,
+    });
+    expect(failed).toHaveLength(1);
+  });
+
+  test("the deploy band's words: each unavailable reading, and a value with none, at 3 d", async () => {
+    const chart = (range: ServiceRange) => forRange(range);
+    const readings: Array<[ServiceResponse["chartDeploys"], string | null]> = [
+      [
+        { kind: "not_wired", ticket: "SATL-22", note: "the ledger is not wired" },
+        "Deploy markers:",
+      ],
+      ...(["collector_error", "no_samples", "not_in_source"] as const).map(
+        (reason): [ServiceResponse["chartDeploys"], string] => [
+          { kind: "unavailable", source: "ledger", reason, asOf: null, stale: false },
+          "Deploy markers:",
+        ],
+      ),
+      [
+        {
+          kind: "value",
+          source: "ledger",
+          asOf: NOW.toISOString(),
+          stale: false,
+          value: { markers: [] },
+        },
+        "No reported deploy in the last 3 d.",
+      ],
+    ];
+    for (const [chartDeploys, words] of readings) {
+      // with a healthy chart, and with a chart that is not a value: the same note, never an empty one
+      for (const chartKind of ["value", "unavailable"] as const) {
+        serveByRange((range) => {
+          const body = chart(range);
+          if (chartKind === "unavailable")
+            body.prod!.traffic.chart = {
+              kind: "unavailable",
+              source: "traefik-rollup",
+              reason: "collector_error",
+              asOf: null,
+              stale: false,
+            };
+          return json(200, { ...body, chartDeploys });
+        });
+        const { w } = await boardAt("/services/svc-alpha?range=3d");
+        const note = w.find(".traffic .deploys-note");
+        expect(note.exists()).toBe(true);
+        expect(note.text()).toContain(words!);
+        if (chartDeploys.kind === "value") {
+          expect(note.text()).toBe(words);
+        } else {
+          // the reading's own words follow "Deploy markers:", never a blank
+          expect(note.text().length).toBeGreaterThan("Deploy markers:".length);
+        }
+        // the chart reading is drawn (or worded) independently of the band
+        expect(w.find(".traffic svg").exists()).toBe(chartKind === "value");
+      }
+    }
+  });
 });

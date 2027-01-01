@@ -1062,7 +1062,73 @@ describe("the chart's range (SATL-66 row 1)", () => {
     expect(value<{ markers: unknown[] }>(again.chartDeploys).markers).toHaveLength(1);
   });
 
-  test("a failed ledger is the chart's deploy words and leaves the chart alone; a deploy 5 h old is on the 1 h window's ledger read", async () => {
+  test("chartDeploys has every state deploys has, read from the store, and never a value with no list", async () => {
+    await seed();
+    const none = (r: ServiceResponse) => ({
+      kind: r.chartDeploys.kind,
+      reason: (r.chartDeploys as { reason?: string }).reason,
+    });
+    // the ledger collector not registered
+    const missing = await get(
+      allOk.filter((c) => c.name !== "ledger"),
+      "alpha",
+      "?range=3d",
+    );
+    expect(missing.chartDeploys).toMatchObject({ kind: "not_wired", ticket: "SATL-22" });
+    // its latest run failed, unavailable, or absent: the gate's own reading, as `deploys`
+    for (const run of ["error", "unavailable", "never"] as const) {
+      const r = await get(
+        withStatus("ledger", collectorStatus("ledger", { run })),
+        "alpha",
+        "?range=3d",
+      );
+      expect(r.chartDeploys.kind).toBe("unavailable");
+      expect(none(r)).toEqual(none({ ...r, chartDeploys: r.deploys } as ServiceResponse));
+    }
+    // a service in the matrix with no claim row: no_samples; a service the ledger does not know: not_in_source
+    expect(none(await get(allOk, "beta", "?range=3d"))).toEqual({
+      kind: "unavailable",
+      reason: "no_samples",
+    });
+    expect(none(await get(allOk, "delta", "?range=3d"))).toEqual({
+      kind: "unavailable",
+      reason: "not_in_source",
+    });
+    // claims the reporter sent with a time in the future, or older than the window: a value, no marker
+    await sql`DELETE FROM samples WHERE metric = 'delivery_last_reported_deploy_ts'`;
+    await insertSamples(db, [
+      s("alpha", "delivery_last_reported_deploy_ts", ago(MIN), secs(ago(10 * DAY))),
+      s(
+        "alpha",
+        "delivery_last_reported_deploy_ts",
+        ago(2 * MIN),
+        secs(new Date(NOW.getTime() + HOUR_MS)),
+      ),
+    ]);
+    for (const range of SERVICE_RANGES) {
+      const r = await get(allOk, "alpha", `?range=${range}`);
+      expect(value<{ markers: unknown[] }>(r.chartDeploys).markers).toEqual([]);
+    }
+  });
+
+  test("deploys, lastReportedDeploy and the comparison do not move with the preset, even for a claim last seen 2 d ago", async () => {
+    await seed();
+    await sql`DELETE FROM samples WHERE metric = 'delivery_last_reported_deploy_ts'`;
+    await insertSamples(db, [
+      s("alpha", "delivery_last_reported_deploy_ts", ago(2 * DAY), secs(ago(2 * DAY))),
+    ]);
+    const base = await get(allOk, "alpha", "?range=24h");
+    for (const range of SERVICE_RANGES) {
+      const r = await get(allOk, "alpha", `?range=${range}`);
+      expect(r.deploys).toEqual(base.deploys);
+      expect(r.comparison).toEqual(base.comparison);
+    }
+    expect(
+      value<{ markers: unknown[] }>((await get(allOk, "alpha", "?range=3d")).chartDeploys).markers,
+    ).toHaveLength(1);
+  });
+
+  test("a failed ledger is the chart's deploy words and leaves the chart alone", async () => {
     await seed();
     await seedMinutes();
     const r = await get(
@@ -1095,6 +1161,17 @@ describe("the chart's range (SATL-66 row 1)", () => {
     expect(services.cache.size()).toBe(1);
     // one entry per registered service, env and preset, whatever ranges are asked
     expect(services.cache.limit).toBe(TARGETS.filter((x) => !x.endsWith("-dev")).length * 3 * 4);
+    // every range, every env, several services: the cache never holds more than its bound
+    const names = ["alpha", "beta", "gamma", "delta"];
+    for (const name of names)
+      for (const env of ["prod", "dev", "both"] as const)
+        for (const range of SERVICE_RANGES) await services.get(name, env, range);
+    expect(services.cache.size()).toBeLessThanOrEqual(services.cache.limit);
+    expect(services.cache.size()).toBe(names.length * 3 * SERVICE_RANGES.length);
+    // asking again, in any order, grows nothing
+    const before = services.cache.size();
+    for (const range of [...SERVICE_RANGES].reverse()) await services.get("alpha", "prod", range);
+    expect(services.cache.size()).toBe(before);
   });
 
   test("a build still respects the 8 s deadline", async () => {
