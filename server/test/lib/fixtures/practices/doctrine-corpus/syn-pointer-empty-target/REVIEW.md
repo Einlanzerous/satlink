@@ -1,3 +1,3 @@
 ## Reviewing a plan
 
-See [it](<>).
+See [it]().
