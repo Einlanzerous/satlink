@@ -227,3 +227,29 @@ for (const width of [1440, 720, 390]) {
     expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
   });
 }
+
+test("the Posted chip links to the Catenary thread, reachable by keyboard with a visible focus ring (SATL-221)", async ({
+  page,
+}) => {
+  await open(page, "configured");
+  const link = page.locator("a[href*='/#/c/']").first();
+  await expect(link).toBeVisible();
+  await expect(link).toHaveAttribute(
+    "href",
+    /^https:\/\/catenary\.example\.com\/#\/c\/[0-9a-f-]+$/,
+  );
+  await expect(link).toHaveAttribute("aria-label", /^✓ Posted .*opens the Catenary thread$/);
+  // Same tab, like every other link here: no target.
+  await expect(link).not.toHaveAttribute("target", /.+/);
+  for (let i = 0; i < 80; i += 1) {
+    await page.keyboard.press("Tab");
+    if (await link.evaluate((el) => el === document.activeElement)) break;
+  }
+  await expect(link).toBeFocused();
+  const ring = await link.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { style: s.outlineStyle, width: parseFloat(s.outlineWidth) };
+  });
+  expect(ring.style).not.toBe("none");
+  expect(ring.width).toBeGreaterThan(0);
+});
