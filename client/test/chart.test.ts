@@ -1,5 +1,13 @@
 import { describe, expect, test } from "vitest";
-import { axisScale, formatAmount, niceCeil, polylineRuns, slotX, yOf } from "../src/lib/chart";
+import {
+  axisScale,
+  formatAmount,
+  niceCeil,
+  polylineRuns,
+  slotX,
+  timeTicks,
+  yOf,
+} from "../src/lib/chart";
 
 const box = { w: 100, h: 50, min: 0, max: 10 };
 
@@ -120,5 +128,72 @@ describe("formatAmount", () => {
     expect(formatAmount(1200)).toBe("1.2k");
     expect(formatAmount(5000)).toBe("5k");
     expect(formatAmount(2_500_000)).toBe("2.5M");
+  });
+});
+
+describe("timeTicks", () => {
+  // Built from local-clock parts so the answer does not depend on the machine's zone.
+  const local = (d: number, h: number, m = 0) => new Date(2026, 10, d, h, m);
+  const ticks = (range: "1h" | "3h" | "24h" | "3d", from: Date, to: Date) =>
+    timeTicks(range, from.toISOString(), to.toISOString());
+  const minutesOf = (t: { at: number }) => {
+    const d = new Date(t.at);
+    return d.getHours() * 60 + d.getMinutes();
+  };
+
+  test("1 h: every 10 minutes on the clock", () => {
+    const t = ticks("1h", local(10, 13, 6), local(10, 14, 6));
+    expect(t.map((x) => minutesOf(x))).toEqual([
+      13 * 60 + 10,
+      13 * 60 + 20,
+      13 * 60 + 30,
+      13 * 60 + 40,
+      13 * 60 + 50,
+      14 * 60,
+    ]);
+    expect(t.map((x) => x.text)).toEqual(["1:10p", "1:20p", "1:30p", "1:40p", "1:50p", "2p"]);
+  });
+
+  test("3 h: every 30 minutes, 24 h: every 6 hours, 3 d: every 12 hours, each on a multiple of its step", () => {
+    const three = ticks("3h", local(10, 13, 2), local(10, 16, 2));
+    expect(three.map((x) => minutesOf(x) % 30)).toEqual(three.map(() => 0));
+    // 16:00 would sit on the end, which is labelled now
+    expect(three).toHaveLength(5);
+    const day = ticks("24h", local(10, 7, 45), local(11, 7, 45));
+    expect(day.map((x) => minutesOf(x))).toEqual([12 * 60, 18 * 60, 0, 6 * 60]);
+    expect(day.map((x) => x.text)).toEqual(["12p", "6p", "12a", "6a"]);
+    const days = ticks("3d", local(8, 9, 0), local(11, 9, 0));
+    expect(days.map((x) => minutesOf(x) % 720)).toEqual(days.map(() => 0));
+    expect(days.length).toBeGreaterThanOrEqual(5);
+  });
+
+  test("3 d puts the date where a tick falls on local midnight, and no other range does", () => {
+    const days = ticks("3d", local(8, 9, 0), local(11, 9, 0));
+    expect(days.filter((x) => /^\d{1,2} [A-Z][a-z]{2}$/.test(x.text)).map((x) => x.text)).toEqual([
+      "9 Nov",
+      "10 Nov",
+      "11 Nov",
+    ]);
+    const day = ticks("24h", local(10, 7, 45), local(11, 7, 45));
+    expect(day.some((x) => /[A-Z][a-z]{2}/.test(x.text))).toBe(false);
+  });
+
+  test("about five labels at every preset, and none on top of the end (labelled now)", () => {
+    const cases = [
+      ticks("1h", local(10, 13, 6), local(10, 14, 6)),
+      ticks("3h", local(10, 13, 2), local(10, 16, 2)),
+      ticks("24h", local(10, 7, 45), local(11, 7, 45)),
+      ticks("3d", local(8, 9, 0), local(11, 9, 0)),
+    ];
+    for (const t of cases) {
+      expect(t.length).toBeGreaterThanOrEqual(4);
+      expect(t.length).toBeLessThanOrEqual(7);
+      expect(t.every((x) => x.fraction >= 0 && x.fraction <= 0.93)).toBe(true);
+    }
+  });
+
+  test("a window that is not a span has no ticks", () => {
+    expect(timeTicks("1h", "x", "y")).toEqual([]);
+    expect(timeTicks("1h", "2026-11-10T10:00:00Z", "2026-11-10T10:00:00Z")).toEqual([]);
   });
 });

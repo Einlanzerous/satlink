@@ -34,7 +34,7 @@ const WEIGHT: Record<ApiError, "counted" | "immediate" | "refused" | "signin"> =
  * running for the old key so the new one starts at once instead of waiting behind it. Reads of the
  * same key never overlap. A hidden tab holds no timer; returning to it, or the browser coming back
  * online, reads at once. An answer that arrives after the key moved on, after it was replaced, or
- * after unmount, is dropped.
+ * after unmount, is dropped. `reread()` reads at once without touching the key or any state.
  */
 export function usePolled<T>(
   read: (signal: AbortSignal) => Promise<ApiResult<T>>,
@@ -179,6 +179,16 @@ export function usePolled<T>(
     else wake();
   }
 
+  // Read now, for a change that is not a new key: the read in flight is aborted and its answer
+  // dropped, and what the view holds (data, when it was fetched, the failure counts, the notice) is
+  // kept. The service chart's range is one: choosing 3 h must not blank the page, and a failing
+  // read for it keeps the last good answer on screen under the note, as any failing poll does.
+  function reread() {
+    supersede();
+    replaced = false;
+    void refresh();
+  }
+
   watch(key, () => {
     supersede();
     replaced = false;
@@ -205,5 +215,5 @@ export function usePolled<T>(
     supersede();
   });
 
-  return { data, error, loading, updatedAt, notice, flaggedError, checkedAt, refresh };
+  return { data, error, loading, updatedAt, notice, flaggedError, checkedAt, refresh, reread };
 }

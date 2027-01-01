@@ -440,6 +440,8 @@ describe("the readings: absence is never a number (invariants 15 and 18)", () =>
         traffic: [],
         routerAliases: new Map(),
         trafficHours: [],
+        range: "24h",
+        chartRows: [],
         ledger: null,
         reportedDeploys: [],
         ...over,

@@ -1,5 +1,11 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { DEPLOY_MARKER_BASIS, TRAFFIC_COVERAGE, type ServiceResponse } from "@satlink/shared";
+import {
+  DEPLOY_MARKER_BASIS,
+  SERVICE_RANGES,
+  TRAFFIC_COVERAGE,
+  type ChartPoint,
+  type ServiceResponse,
+} from "@satlink/shared";
 import postgres from "postgres";
 import { createApp } from "../../src/app";
 import type { CollectorStatus } from "../../src/collector/status";
@@ -410,29 +416,30 @@ describe("availability from the probe's state history", () => {
 });
 
 describe("traffic: the 24 h series, gaps and WebSocket upgrades", () => {
-  test("worst-minute p95 and mean rate per hour; gap hours are unavailable, never 0", async () => {
+  test("worst-minute p95 and rate per hour bucket; gap hours are unavailable, never 0", async () => {
     await seed();
-    const t = (await get(allOk, "alpha")).prod!.traffic;
+    const t = (await get(allOk, "alpha", "?range=3d")).prod!.traffic;
     expect(t.coverage).toBe(TRAFFIC_COVERAGE);
-    const points = value<
-      Array<{ hour: string; p95: { kind: string }; requestRate: { kind: string } }>
-    >(t.series24h);
-    expect(points).toHaveLength(24);
-    expect(points[23]!.hour).toBe("2026-06-01T12:00:00.000Z");
-    // H-1: worst of 100 and 250; (10 + 20) / 2 for the docker router plus 4 for the file router
-    expect(points[22]).toMatchObject({
+    const points = value<ChartPoint[]>(t.chart);
+    expect(points).toHaveLength(72);
+    // 12:30 now: the settle line is 12:25, so the current hour has 26 settled minutes
+    expect(points[71]!.at).toBe("2026-06-01T12:00:00.000Z");
+    // H-1: worst of 100 and 250; the docker router's 30 requests over its 2 minutes plus the file
+    // router's 4, over the 2 observed minutes (the rate is summed requests over observed minutes)
+    expect(points[70]).toMatchObject({
       p95: { kind: "value", ms: 250, minutes: 2 },
-      requestRate: { kind: "value", perMinute: 19, minutes: 2 },
+      requestRate: { kind: "value", perMinute: 17, minutes: 2, of: 60 },
     });
     // H-2: idle. Zero requests is a measurement; a p95 of nothing is a gap
-    expect(points[21]).toMatchObject({
+    expect(points[69]).toMatchObject({
       p95: { kind: "unavailable", reason: "no_samples" },
-      requestRate: { kind: "value", perMinute: 0, minutes: 2 },
+      requestRate: { kind: "value", perMinute: 0, minutes: 2, of: 60 },
     });
-    // H: the current partial hour
-    expect(points[23]).toMatchObject({
-      p95: { kind: "value", ms: 60, minutes: 1 },
-      requestRate: { kind: "value", perMinute: 30, minutes: 3 },
+    // H: the current partial hour, settled minutes only: 12:20 and 12:25 (12:29 is newer than the
+    // settle line, so the p95 written there is in no bucket)
+    expect(points[71]).toMatchObject({
+      p95: { kind: "unavailable", reason: "no_samples" },
+      requestRate: { kind: "value", perMinute: 30, minutes: 2, of: 26 },
     });
     // a quiet hour with no sample is a gap in both, not a zero
     expect(points[0]).toMatchObject({
@@ -440,7 +447,7 @@ describe("traffic: the 24 h series, gaps and WebSocket upgrades", () => {
       requestRate: { kind: "unavailable", reason: "no_samples" },
     });
     // the router of another service is not alpha's
-    expect(JSON.stringify(points)).not.toContain('"perMinute":5');
+    expect(JSON.stringify(points)).not.toContain('"perMinute":5,');
   });
 
   test("the current reading is the Overview's, and WebSocket upgrades are counted apart", async () => {
@@ -460,18 +467,20 @@ describe("traffic: the 24 h series, gaps and WebSocket upgrades", () => {
       windowMinutes: 1410,
     });
     // the 40 and 2 upgrades are in neither the p95 nor the rate
-    expect(JSON.stringify(t.series24h)).not.toContain('"ms":40');
+    expect(JSON.stringify(value<ChartPoint[]>(t.chart))).not.toContain('"ms":40');
   });
 
   test("5xx per hour and over the window; no traffic is not a 0% rate", async () => {
     await seed();
     const t = (await get(allOk, "alpha")).prod!.traffic;
-    const points = value<Array<{ errors5xx: unknown }>>(t.series24h);
-    expect(points[22]!.errors5xx).toEqual({ kind: "value", count: 1 });
+    const points = value<ChartPoint[]>(
+      (await get(allOk, "alpha", "?range=3d")).prod!.traffic.chart,
+    );
+    expect(points[70]!.errors5xx).toEqual({ kind: "value", count: 1 });
     // an idle hour wrote no errors_5xx: a gap, not a 0
-    expect(points[21]!.errors5xx).toEqual({ kind: "unavailable", reason: "no_samples" });
-    // the current hour had requests and no 5xx: a measured 0
-    expect(points[23]!.errors5xx).toEqual({ kind: "value", count: 0 });
+    expect(points[69]!.errors5xx).toEqual({ kind: "unavailable", reason: "no_samples" });
+    // the current hour had requests and 5xx rows of 0: a measured 0
+    expect(points[71]!.errors5xx).toEqual({ kind: "value", count: 0 });
     // 1 error in 10+20+4+0+0+90+7 = 131 requests
     const rate = value<{ percent: number; errors: number; requests: number }>(t.errorRate);
     expect(rate).toMatchObject({ errors: 1, requests: 131, windowHours: 24 });
@@ -486,7 +495,7 @@ describe("traffic: the 24 h series, gaps and WebSocket upgrades", () => {
   test("a service with no router has no traffic in the source, not a zero", async () => {
     await seed();
     const t = (await get(allOk, "delta")).prod!.traffic;
-    for (const r of [t.p95, t.requestRate, t.series24h, t.errorRate, t.wsUpgrades]) {
+    for (const r of [t.p95, t.requestRate, t.chart, t.errorRate, t.wsUpgrades]) {
       expect(r).toMatchObject({ kind: "unavailable", reason: "not_in_source" });
     }
   });
@@ -625,7 +634,7 @@ describe("collector state is shown as it is", () => {
     expect(p.status).toMatchObject({ kind: "value", stale: true });
     expect(p.restarts).toMatchObject({ kind: "value", stale: true, value: { count: 0 } });
     expect(p.traffic.p95).toMatchObject({ kind: "value", stale: true });
-    expect(p.traffic.series24h).toMatchObject({ kind: "value", stale: true });
+    expect(p.traffic.chart).toMatchObject({ kind: "value", stale: true });
     expect(p.availability.h24).toMatchObject({ kind: "value", stale: true });
     expect(r.deploys).toMatchObject({ kind: "value", stale: false });
   });
@@ -657,7 +666,7 @@ describe("collector state is shown as it is", () => {
     expect(r.comparison).toMatchObject({ kind: "unavailable", reason: "collector_error" });
     // history is not gated by the latest run, but it is marked stale
     expect(p.availability.h24).toMatchObject({ kind: "value", stale: true });
-    expect(p.traffic.series24h).toMatchObject({ kind: "value", stale: true });
+    expect(p.traffic.chart).toMatchObject({ kind: "value", stale: true });
     expect(JSON.stringify(r)).not.toContain("private-detail");
   });
 
@@ -682,8 +691,12 @@ describe("no bare 0: a walker over the whole response", () => {
     // alpha's restarts (Docker said 0) and the idle hour's request rate (Traefik wrote 0)
     expect(zeroPaths(await get(allOk, "alpha", "?env=both")).sort()).toEqual([
       "prod.restarts.value.count",
-      "prod.traffic.series24h.value[21].requestRate.perMinute",
-      "prod.traffic.series24h.value[23].errors5xx.count",
+      // the 15-minute buckets over alpha's idle hour: requests Traefik wrote as 0, and a minute
+      // with requests whose 5xx row says 0
+      "prod.traffic.chart.value[85].requestRate.perMinute",
+      "prod.traffic.chart.value[86].requestRate.perMinute",
+      "prod.traffic.chart.value[89].errors5xx.count",
+      "prod.traffic.chart.value[94].errors5xx.count",
     ]);
     // beta's router is observed and wrote no WebSocket upgrade, which the collector only writes when
     // there was one: a measured 0.
@@ -825,25 +838,27 @@ describe("the cache", () => {
   test("20 concurrent requests cause one build; the TTL serves the same response, per (name, env)", async () => {
     await seed();
     const { services, lists } = sourceFor(allOk);
-    const all = await Promise.all(Array.from({ length: 20 }, () => services.get("alpha", "prod")));
+    const all = await Promise.all(
+      Array.from({ length: 20 }, () => services.get("alpha", "prod", "24h")),
+    );
     expect(lists()).toBe(1);
     expect(new Set(all.map((r) => r.generatedAt)).size).toBe(1);
-    expect(await services.get("alpha", "prod")).toBe(all[0]!);
+    expect(await services.get("alpha", "prod", "24h")).toBe(all[0]!);
     expect(lists()).toBe(1);
     // another env and another service are other builds: nothing is answered across them
-    expect((await services.get("alpha", "dev")).env).toBe("dev");
-    expect((await services.get("beta", "prod")).name).toBe("beta");
+    expect((await services.get("alpha", "dev", "24h")).env).toBe("dev");
+    expect((await services.get("beta", "prod", "24h")).name).toBe("beta");
     expect(lists()).toBe(3);
   });
 
   test("the TTL expires, with an honest generatedAt", async () => {
     await seed();
     const { services, lists } = sourceFor(allOk);
-    const first = await services.get("alpha", "prod");
+    const first = await services.get("alpha", "prod", "24h");
     clock.now = () => new Date(NOW.getTime() + SERVICE_CACHE_TTL_MS - 1);
-    expect(await services.get("alpha", "prod")).toBe(first);
+    expect(await services.get("alpha", "prod", "24h")).toBe(first);
     clock.now = () => new Date(NOW.getTime() + SERVICE_CACHE_TTL_MS);
-    const second = await services.get("alpha", "prod");
+    const second = await services.get("alpha", "prod", "24h");
     expect(lists()).toBe(2);
     expect(second.generatedAt).toBe(new Date(NOW.getTime() + SERVICE_CACHE_TTL_MS).toISOString());
   });
@@ -852,11 +867,12 @@ describe("the cache", () => {
     await seed();
     const { services } = sourceFor(allOk);
     const names = TARGETS.filter((x) => !x.endsWith("-dev"));
-    expect(services.cache.limit).toBe(names.length * 3);
+    expect(services.cache.limit).toBe(names.length * 3 * 4);
     for (const name of names)
-      for (const env of ["prod", "dev", "both"] as const) await services.get(name, env);
+      for (const env of ["prod", "dev", "both"] as const)
+        for (const range of SERVICE_RANGES) await services.get(name, env, range);
     // unknown names never get here (the route turns them away), and asking twice adds nothing
-    for (const name of names) await services.get(name, "prod");
+    for (const name of names) await services.get(name, "prod", "24h");
     expect(services.cache.size()).toBe(services.cache.limit);
   });
 
@@ -877,6 +893,11 @@ describe("router aliases (SATL-48)", () => {
       { subject: "alpha-public@file", metric: "requests", ts: FRESH, value: 4 },
       { subject: "alpha-public@file", metric: "latency_p95_ms", ts: FRESH, value: 300 },
       { subject: "stray@file", metric: "requests", ts: FRESH, value: 99 },
+      // a settled minute (the chart reads only minutes older than five), the same traffic
+      { subject: "alpha@docker", metric: "requests", ts: ago(20 * MIN), value: 10 },
+      { subject: "alpha-public@file", metric: "requests", ts: ago(20 * MIN), value: 4 },
+      { subject: "alpha-public@file", metric: "latency_p95_ms", ts: ago(20 * MIN), value: 300 },
+      { subject: "stray@file", metric: "requests", ts: ago(20 * MIN), value: 99 },
     ]);
     const collectors = { ...noCollectors, list: async () => allOk };
     const aliased = createServices({
@@ -885,16 +906,284 @@ describe("router aliases (SATL-48)", () => {
       targets: TARGETS,
       routerAliases: new Map([["alpha-public", "alpha"]]),
     });
-    const t = (await aliased.get("alpha", "prod")).prod!.traffic;
+    const t = (await aliased.get("alpha", "prod", "3d")).prod!.traffic;
     expect(t.requestRate).toMatchObject({ kind: "value", value: { perMinute: 14 } });
     expect(t.p95).toMatchObject({ kind: "value", value: { ms: 300 } });
-    const hourly = value<Array<{ requestRate: { kind: string; perMinute?: number } }>>(t.series24h);
-    expect(hourly[23]!.requestRate).toMatchObject({ kind: "value", perMinute: 14 });
+    const hourly = value<ChartPoint[]>(t.chart);
+    expect(hourly.at(-1)!.requestRate).toMatchObject({ kind: "value", perMinute: 14, minutes: 1 });
 
     // the same data with no table: only the exact-name router counts
     const plain = createServices({ db, collectors, targets: TARGETS, routerAliases: new Map() });
-    const p = (await plain.get("alpha", "prod")).prod!.traffic;
+    const p = (await plain.get("alpha", "prod", "3d")).prod!.traffic;
     expect(p.requestRate).toMatchObject({ kind: "value", value: { perMinute: 10 } });
+    expect(value<ChartPoint[]>(p.chart).at(-1)!.requestRate).toMatchObject({ perMinute: 10 });
     expect(p.p95).toMatchObject({ kind: "unavailable" });
   });
+});
+
+describe("the chart's range (SATL-66 row 1)", () => {
+  /** One sample a minute for alpha's router and a stray one, from 4 days ago to now, through SQL (the store refuses old writes). */
+  async function seedMinutes() {
+    await sql`DELETE FROM samples WHERE subject LIKE '%@%'`;
+    await sql`
+      INSERT INTO samples (subject, metric, ts, value)
+      SELECT r.subject, m.metric, ${NOW.toISOString()}::timestamptz - k * interval '1 minute', m.v
+      FROM generate_series(0, 4 * 1440) AS k,
+           (VALUES ('alpha@docker'), ('stray@docker')) AS r(subject),
+           (VALUES ('requests', 10.0), ('errors_5xx', 1.0), ('latency_p95_ms', 40.0)) AS m(metric, v)
+      WHERE r.subject = 'alpha@docker' OR k < 60
+    `;
+  }
+  const chart = (r: ServiceResponse) => value<ChartPoint[]>(r.prod!.traffic.chart);
+
+  test("the range defaults to 24 h, each preset is accepted, and every bad one is a fixed 400 that echoes nothing", async () => {
+    const { app, lists } = appFor(allOk);
+    const status = async (q: string) => {
+      const res = await app.request(`/api/services/alpha${q}`, auth);
+      return { status: res.status, body: await res.text() };
+    };
+    expect((await get(allOk, "alpha")).chartWindow.range).toBe("24h");
+    for (const range of SERVICE_RANGES) {
+      expect((await get(allOk, "alpha", `?range=${range}`)).chartWindow.range).toBe(range);
+    }
+    const bad = [
+      ["?range=5d", "range must be 1h, 3h, 24h or 3d"],
+      ["?range=", "range must be 1h, 3h, 24h or 3d"],
+      ["?range=1H", "range must be 1h, 3h, 24h or 3d"],
+      ["?range=custom", "range must be 1h, 3h, 24h or 3d"],
+      ["?range=1h&range=3h", "range must be given once"],
+      ["?range=1h&range=1h", "range must be given once"],
+      ["?range[]=1h", "range must be given once"],
+      ["?range[x]=1h", "range must be given once"],
+    ] as const;
+    for (const [q, error] of bad) {
+      expect({ q, ...(await status(q)) }).toEqual({
+        q,
+        status: 400,
+        body: JSON.stringify({ error }),
+      });
+    }
+    // from and to are a later row's: refused whole, and the body does not carry them
+    for (const q of [
+      "?from=2026-06-01T00:00:00Z",
+      "?to=x",
+      "?range=3h&from=1&to=2",
+      "?from[]=1",
+      "?to[a]=1",
+    ]) {
+      const r = await status(q);
+      expect({ q, status: r.status, body: r.body }).toEqual({
+        q,
+        status: 400,
+        body: '{"error":"from and to are not accepted"}',
+      });
+    }
+    // an unknown service is still the fixed 404, and no collector list or store read happened for it
+    const before = lists();
+    const res = await app.request("/api/services/nope?range=3h", auth);
+    expect({ status: res.status, body: await res.text() }).toEqual({
+      status: 404,
+      body: '{"error":"not found"}',
+    });
+    expect(lists()).toBe(before);
+  });
+
+  test("each preset reads its own buckets from the store: whole value buckets, pending ones, the epoch grid, and only the service's router", async () => {
+    await seed();
+    await seedMinutes();
+    // a sample newer than the settle line, in the filling minute, is in no bucket
+    for (const range of SERVICE_RANGES) {
+      const r = await get(allOk, "alpha", `?range=${range}`);
+      const pts = chart(r);
+      const { bucketSeconds: b } = r.chartWindow;
+      expect(pts.length).toBe({ "1h": 60, "3h": 90, "24h": 96, "3d": 72 }[range]);
+      for (const p of pts) {
+        expect(Date.parse(p.at) % (b * 1000)).toBe(0);
+        if (p.requestRate.kind === "value") {
+          expect(p.requestRate.minutes).toBe(p.requestRate.of);
+          // alpha's router only: the stray router has 10/min too and would double it
+          expect(p.requestRate.perMinute).toBe(10);
+        } else {
+          expect(p.requestRate).toEqual({ kind: "unavailable", reason: "pending" });
+        }
+      }
+      // the window: the first bucket's start, the last bucket's end
+      expect(Date.parse(r.chartWindow.to) - Date.parse(r.chartWindow.from)).toBe(
+        pts.length * b * 1000,
+      );
+      expect(pts[0]!.at).toBe(r.chartWindow.from);
+    }
+    // 12:30:00 now: minutes up to 12:25 are settled; the 1 h chart's last five points are pending
+    const one = chart(await get(allOk, "alpha", "?range=1h"));
+    expect(one.slice(-5).every((p) => p.requestRate.kind === "unavailable")).toBe(true);
+    expect(one.at(-6)!.requestRate).toMatchObject({ kind: "value", of: 1, minutes: 1 });
+  });
+
+  test("the 24 h figures of a response are those of a response at another preset", async () => {
+    await seed();
+    await seedMinutes();
+    const base = await get(allOk, "alpha", "?range=24h");
+    for (const range of ["1h", "3h", "3d"] as const) {
+      const r = await get(allOk, "alpha", `?range=${range}`);
+      const t = r.prod!.traffic;
+      for (const k of ["p95", "requestRate", "errorRate", "wsUpgrades"] as const) {
+        expect(t[k]).toEqual(base.prod!.traffic[k]);
+      }
+      expect(r.prod!.availability).toEqual(base.prod!.availability);
+      expect(r.deploys).toEqual(base.deploys);
+      expect(r.comparison).toEqual(base.comparison);
+      expect(r.delivery).toEqual(base.delivery);
+      expect(r.people).toEqual(base.people);
+    }
+  });
+
+  test("chartDeploys: a claim 2 d old is a marker on 3 d and not on 24 h, and the 24 h readings never see it", async () => {
+    await seed();
+    await sql`DELETE FROM samples WHERE metric = 'delivery_last_reported_deploy_ts'`;
+    const t = ago(MIN);
+    await insertSamples(db, [
+      s("alpha", "delivery_last_reported_deploy_ts", ago(2 * DAY), secs(ago(2 * DAY))),
+    ]);
+    const day = await get(allOk, "alpha", "?range=24h");
+    const three = await get(allOk, "alpha", "?range=3d");
+    expect(value<{ markers: unknown[] }>(three.chartDeploys).markers).toHaveLength(1);
+    // the 24 h read holds no claim row at all: the words main has, not an empty list
+    expect(day.chartDeploys).toMatchObject({ kind: "unavailable", reason: "no_samples" });
+    for (const r of [day, three]) {
+      expect(r.deploys).toMatchObject({ kind: "unavailable", reason: "no_samples" });
+      expect(r.comparison).toEqual(day.comparison);
+    }
+    // the ledger run also re-reported it a minute ago: now the 24 h readings see it too
+    await insertSamples(db, [
+      s("alpha", "delivery_last_reported_deploy_ts", t, secs(ago(2 * DAY))),
+    ]);
+    const again = await get(allOk, "alpha", "?range=3d");
+    expect(value<{ markers: unknown[] }>(again.deploys).markers).toHaveLength(0);
+    expect(value<{ markers: unknown[] }>(again.chartDeploys).markers).toHaveLength(1);
+  });
+
+  test("chartDeploys has every state deploys has, read from the store, and never a value with no list", async () => {
+    await seed();
+    const none = (r: ServiceResponse) => ({
+      kind: r.chartDeploys.kind,
+      reason: (r.chartDeploys as { reason?: string }).reason,
+    });
+    // the ledger collector not registered
+    const missing = await get(
+      allOk.filter((c) => c.name !== "ledger"),
+      "alpha",
+      "?range=3d",
+    );
+    expect(missing.chartDeploys).toMatchObject({ kind: "not_wired", ticket: "SATL-22" });
+    // its latest run failed, unavailable, or absent: the gate's own reading, as `deploys`
+    for (const run of ["error", "unavailable", "never"] as const) {
+      const r = await get(
+        withStatus("ledger", collectorStatus("ledger", { run })),
+        "alpha",
+        "?range=3d",
+      );
+      expect(r.chartDeploys.kind).toBe("unavailable");
+      expect(none(r)).toEqual(none({ ...r, chartDeploys: r.deploys } as ServiceResponse));
+    }
+    // a service in the matrix with no claim row: no_samples; a service the ledger does not know: not_in_source
+    expect(none(await get(allOk, "beta", "?range=3d"))).toEqual({
+      kind: "unavailable",
+      reason: "no_samples",
+    });
+    expect(none(await get(allOk, "delta", "?range=3d"))).toEqual({
+      kind: "unavailable",
+      reason: "not_in_source",
+    });
+    // claims the reporter sent with a time in the future, or older than the window: a value, no marker
+    await sql`DELETE FROM samples WHERE metric = 'delivery_last_reported_deploy_ts'`;
+    await insertSamples(db, [
+      s("alpha", "delivery_last_reported_deploy_ts", ago(MIN), secs(ago(10 * DAY))),
+      s(
+        "alpha",
+        "delivery_last_reported_deploy_ts",
+        ago(2 * MIN),
+        secs(new Date(NOW.getTime() + HOUR_MS)),
+      ),
+    ]);
+    for (const range of SERVICE_RANGES) {
+      const r = await get(allOk, "alpha", `?range=${range}`);
+      expect(value<{ markers: unknown[] }>(r.chartDeploys).markers).toEqual([]);
+    }
+  });
+
+  test("deploys, lastReportedDeploy and the comparison do not move with the preset, even for a claim last seen 2 d ago", async () => {
+    await seed();
+    await sql`DELETE FROM samples WHERE metric = 'delivery_last_reported_deploy_ts'`;
+    await insertSamples(db, [
+      s("alpha", "delivery_last_reported_deploy_ts", ago(2 * DAY), secs(ago(2 * DAY))),
+    ]);
+    const base = await get(allOk, "alpha", "?range=24h");
+    for (const range of SERVICE_RANGES) {
+      const r = await get(allOk, "alpha", `?range=${range}`);
+      expect(r.deploys).toEqual(base.deploys);
+      expect(r.comparison).toEqual(base.comparison);
+    }
+    expect(
+      value<{ markers: unknown[] }>((await get(allOk, "alpha", "?range=3d")).chartDeploys).markers,
+    ).toHaveLength(1);
+  });
+
+  test("a failed ledger is the chart's deploy words and leaves the chart alone", async () => {
+    await seed();
+    await seedMinutes();
+    const r = await get(
+      withStatus("ledger", collectorStatus("ledger", { run: "error" })),
+      "alpha",
+      "?range=3d",
+    );
+    expect(r.chartDeploys).toMatchObject({ kind: "unavailable", reason: "collector_error" });
+    expect(r.prod!.traffic.chart.kind).toBe("value");
+  });
+
+  test("the cache holds at most services x envs x 4 entries, a failed build is never cached", async () => {
+    await seed();
+    let fail = true;
+    const services = createServices({
+      db,
+      collectors: {
+        ...noCollectors,
+        list: async () => {
+          if (fail) throw new Error("boom");
+          return allOk;
+        },
+      },
+      targets: TARGETS,
+    });
+    await expect(services.get("alpha", "prod", "3h")).rejects.toThrow();
+    expect(services.cache.size()).toBe(0);
+    fail = false;
+    expect((await services.get("alpha", "prod", "3h")).chartWindow.range).toBe("3h");
+    expect(services.cache.size()).toBe(1);
+    // one entry per registered service, env and preset, whatever ranges are asked
+    expect(services.cache.limit).toBe(TARGETS.filter((x) => !x.endsWith("-dev")).length * 3 * 4);
+    // every range, every env, several services: the cache never holds more than its bound
+    const names = ["alpha", "beta", "gamma", "delta"];
+    for (const name of names)
+      for (const env of ["prod", "dev", "both"] as const)
+        for (const range of SERVICE_RANGES) await services.get(name, env, range);
+    expect(services.cache.size()).toBeLessThanOrEqual(services.cache.limit);
+    expect(services.cache.size()).toBe(names.length * 3 * SERVICE_RANGES.length);
+    // asking again, in any order, grows nothing
+    const before = services.cache.size();
+    for (const range of [...SERVICE_RANGES].reverse()) await services.get("alpha", "prod", range);
+    expect(services.cache.size()).toBe(before);
+  });
+
+  test("a build still respects the 8 s deadline", async () => {
+    await seed();
+    const services = createServices({
+      db,
+      collectors: { ...noCollectors, list: () => new Promise(() => {}) },
+      targets: TARGETS,
+    });
+    const t0 = Date.now();
+    await expect(services.get("alpha", "prod", "1h")).rejects.toThrow("read timed out");
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(7_900);
+    expect(Date.now() - t0).toBeLessThan(9_500);
+  }, 15_000);
 });

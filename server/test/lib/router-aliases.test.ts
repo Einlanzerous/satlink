@@ -15,7 +15,8 @@ import aliasRows from "../../src/overview/router-aliases.json";
 import { attributedTo, classifyRouter, latestKey } from "../../src/overview/shape";
 import type { Snapshot, TrafficRow } from "../../src/overview/types";
 import { buildService } from "../../src/services/build";
-import type { ServiceSnapshot, TrafficHour } from "../../src/services/types";
+import type { ChartRow, ServiceSnapshot, TrafficHour } from "../../src/services/types";
+import type { Traffic } from "@satlink/shared";
 import { checkAliases, readConfigRouters } from "../../src/overview/router-config";
 import { collectorStatus } from "../support";
 
@@ -267,6 +268,18 @@ describe("the Service drill-down", () => {
     last: FRESH,
   });
   const nowHour = Math.floor(NOW.getTime() / 3_600_000);
+  // The chart's own rows at the 3 d preset, whose buckets are whole hours: one hour of 60 minutes.
+  const bucket = (target: string, metric: string, sum: number): ChartRow => ({
+    target,
+    metric,
+    bucket: nowHour - 1,
+    n: 60,
+    max: sum / 60,
+    sum,
+    last: FRESH,
+  });
+  const priorHour = (t: Traffic) =>
+    (t.chart as { value: Array<{ requestRate: { perMinute: number } }> }).value.at(-2)!;
   const snap = (over: Partial<ServiceSnapshot>): ServiceSnapshot => ({
     now: NOW,
     statuses: statuses("probe", "docker", "ledger", "traefik-rollup"),
@@ -282,6 +295,8 @@ describe("the Service drill-down", () => {
     traffic: [],
     routerAliases: ALIASES,
     trafficHours: [],
+    range: "24h",
+    chartRows: [],
     ledger: null,
     reportedDeploys: [],
     ...over,
@@ -299,13 +314,18 @@ describe("the Service drill-down", () => {
           hour("alpha-public", nowHour, "requests", 240),
           hour("stray", nowHour, "requests", 6000),
         ],
+        range: "3d",
+        chartRows: [
+          bucket("alpha", "requests", 600),
+          bucket("alpha-public", "requests", 240),
+          bucket("stray", "requests", 6000),
+        ],
       }),
       "prod",
     );
     const t = r.prod!.traffic;
     expect(t.requestRate).toMatchObject({ kind: "value", value: { perMinute: 14 } });
-    const points = (t.series24h as { value: Array<{ requestRate: { perMinute: number } }> }).value;
-    expect(points[23]!.requestRate.perMinute).toBe(14);
+    expect(priorHour(t).requestRate.perMinute).toBe(14);
   });
 
   test("an alias to a -dev target feeds the dev face, and both faces can carry aliases", () => {
@@ -327,12 +347,16 @@ describe("the Service drill-down", () => {
           hour("alpha-public", nowHour, "requests", 240),
           hour("alpha-dev-public", nowHour, "requests", 120),
         ],
+        range: "3d",
+        chartRows: [
+          bucket("alpha", "requests", 600),
+          bucket("alpha-public", "requests", 240),
+          bucket("alpha-dev-public", "requests", 120),
+        ],
       }),
       "both",
     );
-    const last = (t: { series24h: unknown }) =>
-      (t.series24h as { value: Array<{ requestRate: { perMinute: number } }> }).value[23]!
-        .requestRate.perMinute;
+    const last = (t: Traffic) => priorHour(t).requestRate.perMinute;
     expect(r.prod!.traffic.requestRate).toMatchObject({ value: { perMinute: 14 } });
     expect(last(r.prod!.traffic)).toBe(14);
     expect(r.dev!.traffic.requestRate).toMatchObject({ value: { perMinute: 2 } });
@@ -345,7 +369,7 @@ describe("the Service drill-down", () => {
     ]);
   });
 
-  test("an intentional router feeds no target's drill-down rate or hourly series", () => {
+  test("an intentional router feeds no target's drill-down rate or chart", () => {
     const r = buildService(
       snap({
         traffic: [
@@ -356,13 +380,14 @@ describe("the Service drill-down", () => {
           hour("alpha", nowHour, "requests", 600),
           hour("lockout", nowHour, "requests", 6000),
         ],
+        range: "3d",
+        chartRows: [bucket("alpha", "requests", 600), bucket("lockout", "requests", 6000)],
       }),
       "prod",
     );
     const t = r.prod!.traffic;
     expect(t.requestRate).toMatchObject({ kind: "value", value: { perMinute: 10 } });
-    const points = (t.series24h as { value: Array<{ requestRate: { perMinute: number } }> }).value;
-    expect(points[23]!.requestRate.perMinute).toBe(10);
+    expect(priorHour(t).requestRate.perMinute).toBe(10);
   });
 
   test("routersFeeding adds exactly the aliases of the asked names", () => {

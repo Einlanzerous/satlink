@@ -1,3 +1,6 @@
+import type { ServiceRange } from "@satlink/shared";
+import { formatTick } from "./format";
+
 // Geometry shared by the sparkline and the Service charts. `null` is a gap: it breaks the line,
 // it is never drawn at the baseline, so a missing hour cannot read as a measured zero.
 
@@ -89,3 +92,45 @@ export function formatAmount(v: number): string {
 }
 
 const trim = (v: number): string => String(Math.round(v * 10) / 10);
+
+export interface TimeTick {
+  /** 0 to 1 across the window. */
+  fraction: number;
+  /** The label: "2:10p", "6a", or at midnight on a multi-day window the date. */
+  text: string;
+  at: number;
+}
+
+// The ticks of each preset (SATL-66): about five labels, each on a clock mark of the viewer's zone.
+const TICK_STEP_MIN: Record<ServiceRange, number> = { "1h": 10, "3h": 30, "24h": 360, "3d": 720 };
+
+/**
+ * The x ticks of a chart window: every 10 min on 1 h, 30 min on 3 h, 6 h on 24 h and 12 h on 3 d,
+ * snapped to multiples of the step on the local clock, with the date in place of the time at local
+ * midnight on the 3 d window. The window's own ends are not ticks: the chart says "now" at its end.
+ */
+export function timeTicks(range: ServiceRange, fromIso: string, toIso: string): TimeTick[] {
+  const from = Date.parse(fromIso);
+  const to = Date.parse(toIso);
+  if (Number.isNaN(from) || Number.isNaN(to) || to <= from) return [];
+  const step = TICK_STEP_MIN[range] * 60_000;
+  const offset = (t: number) => -new Date(t).getTimezoneOffset() * 60_000;
+  const out: TimeTick[] = [];
+  // Steps in local time: the zone's offset can change inside a window (daylight saving), so each mark is placed against its own.
+  for (let k = Math.ceil((from + offset(from)) / step); ; k++) {
+    let at = k * step - offset(from);
+    at = k * step - offset(at);
+    if (at > to) break;
+    // The end of the window is labelled "now", so a mark that would sit on top of it is left out.
+    const fraction = (at - from) / (to - from);
+    if (fraction > 0.93) continue;
+    const d = new Date(at);
+    const midnight = d.getHours() === 0 && d.getMinutes() === 0;
+    const text =
+      range === "3d" && midnight
+        ? `${d.getDate()} ${d.toLocaleString("en-GB", { month: "short" })}`
+        : formatTick(d.toISOString());
+    out.push({ fraction, text, at });
+  }
+  return out;
+}

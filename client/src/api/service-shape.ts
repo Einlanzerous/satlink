@@ -1,6 +1,7 @@
 import {
   DEPLOY_MARKER_BASIS,
   DELIVERY_STATE_CODES,
+  SERVICE_RANGES,
   type OverviewEnv,
   type ServiceResponse,
 } from "@satlink/shared";
@@ -23,16 +24,25 @@ const availability = (v: unknown): boolean => {
   return num(v.coverage) && num(v.probedSamples) && num(v.expectedSamples);
 };
 
-// A point is a value (with its numbers) or a gap; anything else cannot be drawn.
-const pointOf = (p: unknown, inner: (v: Rec) => boolean): boolean =>
-  rec(p) && (p.kind === "unavailable" || (p.kind === "value" && inner(p)));
-
-const trafficPoint = (p: unknown): boolean =>
+// A chart bucket's member is a value or nothing (a gap, or not settled yet).
+const bucketOf = (p: unknown, inner: (v: Rec) => boolean): boolean =>
   rec(p) &&
-  str(p.hour) &&
-  pointOf(p.p95, (v) => num(v.ms) && num(v.minutes)) &&
-  pointOf(p.requestRate, (v) => num(v.perMinute) && num(v.minutes)) &&
-  pointOf(p.errors5xx, (v) => num(v.count));
+  ((p.kind === "unavailable" && (p.reason === "no_samples" || p.reason === "pending")) ||
+    (p.kind === "value" && inner(p)));
+
+const chartPoint = (p: unknown): boolean =>
+  rec(p) &&
+  str(p.at) &&
+  bucketOf(p.p95, (v) => num(v.ms) && num(v.minutes)) &&
+  bucketOf(p.requestRate, (v) => num(v.perMinute) && num(v.minutes) && num(v.of)) &&
+  bucketOf(p.errors5xx, (v) => num(v.count));
+
+const chartWindow = (w: unknown): boolean =>
+  rec(w) &&
+  SERVICE_RANGES.includes(w.range as never) &&
+  str(w.from) &&
+  str(w.to) &&
+  num(w.bucketSeconds);
 
 const block = (b: unknown): boolean => {
   if (!rec(b) || !(b.env === "prod" || b.env === "dev") || !str(b.target)) return false;
@@ -45,7 +55,7 @@ const block = (b: unknown): boolean => {
     rec(t) &&
     reading(t.p95, (v) => rec(v) && num(v.ms) && num(v.windowMinutes)) &&
     reading(t.requestRate, (v) => rec(v) && num(v.perMinute) && num(v.windowMinutes)) &&
-    reading(t.series24h, (v) => list(v, trafficPoint)) &&
+    reading(t.chart, (v) => list(v, chartPoint)) &&
     reading(
       t.errorRate,
       (v) => rec(v) && num(v.percent) && num(v.errors) && num(v.requests) && num(v.windowHours),
@@ -102,6 +112,13 @@ export function isService(body: unknown, name: string, env: OverviewEnv): body i
       (v) =>
         rec(v) &&
         num(v.windowHours) &&
+        list(v.markers, (m) => rec(m) && str(m.reportedAt) && m.basis === DEPLOY_MARKER_BASIS),
+    ) &&
+    chartWindow(body.chartWindow) &&
+    reading(
+      body.chartDeploys,
+      (v) =>
+        rec(v) &&
         list(v.markers, (m) => rec(m) && str(m.reportedAt) && m.basis === DEPLOY_MARKER_BASIS),
     ) &&
     reading(body.comparison, comparison) &&

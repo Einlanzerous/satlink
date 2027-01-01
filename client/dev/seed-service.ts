@@ -3,14 +3,19 @@
 // profiles cover what the board must draw: a healthy service with a gap hour and one reported
 // deploy, a degraded one whose windows lack coverage, one with nothing readable, and an unprobed one.
 import {
+  SERVICE_CHART_SETTLE_MS,
+  SERVICE_RANGE_SPECS,
   TRAFFIC_COVERAGE,
   type AvailabilityReading,
+  type ChartDeploys,
+  type ChartPoint,
+  type ChartWindow,
   type OverviewEnv,
   type Reading,
+  type ServiceRange,
   type ServiceEnvBlock,
   type ServiceResponse,
   type StatusReading,
-  type TrafficPoint,
   type Unavailable,
 } from "@satlink/shared";
 
@@ -34,9 +39,6 @@ const HOUR = 3_600_000;
 const SHA_PROD = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 const SHA_DEV = "5be2d19c0ffee0123456789abcdef0123456789a";
 
-const hourStart = (now: Date, back: number): string =>
-  new Date(Math.floor(now.getTime() / HOUR) * HOUR - back * HOUR).toISOString();
-
 const value = <T>(v: T, now: Date, source: string): Reading<T> => ({
   kind: "value",
   value: v,
@@ -53,75 +55,110 @@ const gap = (source: string, reason: Unavailable["reason"] = "no_samples"): Unav
   stale: false,
 });
 
-// A realistic day for the combined chart (SATL-64), invented: bursty traffic, five quiet hours that
-// were measured (requests sampled, all zero, so no p95 and no 5xx row, as the collector writes
-// them), one hour with no sample at all, a deploy 7.5 h ago and one 5xx spike after it.
-const SPIKY_RATE = [
-  14.2, 0, 0, 0, 0, 0, 3.4, 18.6, 42.1, 65.8, 38.2, 120.5, 48.7, 55.3, 61.9, 88.4, 52.6, 47.1, 70.3,
-  96.7, 58.2, 41.5, 33.8, 24.6,
-];
-const SPIKY_5XX = [1, 0, 0, 0, 0, 0, 0, 0, 2, 1, 0, 3, 0, 0, 1, 14, 6, 2, 1, 0, 0, 2, 0, 0];
-const SPIKY_GAP = 12;
+// --- the chart (SATL-66) --------------------------------------------------------------------------
+// The window of a preset as the server counts it: `buckets` of `bucketSeconds` back from now on the
+// epoch grid, the last one still filling. Settled minutes are those older than the settle line.
+function chartWindowOf(range: ServiceRange, now: Date): ChartWindow & { first: number } {
+  const { bucketSeconds, buckets } = SERVICE_RANGE_SPECS[range];
+  const first = Math.floor(now.getTime() / 1000 / bucketSeconds) - buckets + 1;
+  return {
+    range,
+    bucketSeconds,
+    first,
+    from: new Date(first * bucketSeconds * 1000).toISOString(),
+    to: new Date((first + buckets) * bucketSeconds * 1000).toISOString(),
+  };
+}
 
-function spikySeries(env: "prod" | "dev", now: Date): TrafficPoint[] {
+const settledIn = (startMs: number, bucketSeconds: number, now: Date): number => {
+  const last = Math.floor((now.getTime() - SERVICE_CHART_SETTLE_MS - startMs) / 60_000);
+  return Math.max(0, Math.min(bucketSeconds / 60, last + 1));
+};
+
+/**
+ * Synthetic buckets for one profile. Every state the chart draws appears in the spiky profile: a
+ * leading gap (nothing before a router was seen), a gap in the middle, a measured-zero stretch, a
+ * router that appears (the rate steps up) and one that disappears (it steps down), an incomplete
+ * bucket with fewer minutes recorded than settled, and the pending tail the settle line always
+ * leaves. The other live profiles have a middle gap and one idle bucket.
+ */
+function chartPoints(
+  profile: Profile,
+  env: "prod" | "dev",
+  range: ServiceRange,
+  now: Date,
+): ChartPoint[] {
+  const win = chartWindowOf(range, now);
+  const { buckets } = SERVICE_RANGE_SPECS[range];
   const scale = env === "dev" ? 0.3 : 1;
+  const spiky = profile === "spiky";
   const none = { kind: "unavailable", reason: "no_samples" } as const;
-  return SPIKY_RATE.map((rate, i): TrafficPoint => {
-    const hour = hourStart(now, 23 - i);
-    if (i === SPIKY_GAP) return { hour, p95: none, requestRate: none, errors5xx: none };
-    const perMinute = Math.round(rate * scale * 10) / 10;
-    if (perMinute === 0) {
+  const pending = { kind: "unavailable", reason: "pending" } as const;
+  return Array.from({ length: buckets }, (_, i): ChartPoint => {
+    const startMs = (win.first + i) * win.bucketSeconds * 1000;
+    const at = new Date(startMs).toISOString();
+    const of = settledIn(startMs, win.bucketSeconds, now);
+    if (of === 0) return { at, p95: pending, requestRate: pending, errors5xx: pending };
+    const f = i / buckets;
+    const leadingGap = spiky && f < 0.06;
+    const middleGap = spiky ? Math.abs(f - 0.47) < 0.02 : i === Math.floor(buckets * 0.15);
+    if (leadingGap || middleGap) return { at, p95: none, requestRate: none, errors5xx: none };
+    const quiet = spiky ? f > 0.2 && f < 0.3 : i === Math.floor(buckets * 0.35);
+    if (quiet) {
       return {
-        hour,
+        at,
         p95: none,
-        requestRate: { kind: "value", perMinute, minutes: 60 },
+        requestRate: { kind: "value", perMinute: 0, minutes: of, of },
         errors5xx: none,
       };
     }
+    // Two routers: one from the start, one that appears at 60% and one that leaves at 80%.
+    const base = 22 + 14 * Math.sin(i / (buckets / 7.5)) + f * 20;
+    const rate =
+      Math.round((base + (spiky && f > 0.6 ? 30 : 0) - (spiky && f > 0.8 ? 18 : 0)) * scale * 10) /
+      10;
+    const bad = profile === "degraded" && f > 0.9;
+    const short = spiky && (i === Math.floor(buckets * 0.55) || i === Math.floor(buckets * 0.72));
+    const minutes = short ? Math.max(1, of - Math.ceil(of / 3)) : of;
+    // The bucket still filling carries only its settled minutes, so it reads "so far".
+    const errors = bad
+      ? 6 + (i % 5)
+      : spiky && i === Math.floor(buckets * 0.66)
+        ? 14
+        : i % 9 === 0
+          ? 1
+          : 0;
     return {
-      hour,
-      p95: { kind: "value", ms: 60 + ((i * 37) % 90), minutes: 60 },
-      requestRate: { kind: "value", perMinute, minutes: 60 },
-      errors5xx: { kind: "value", count: Math.round((SPIKY_5XX[i] ?? 0) * scale) },
+      at,
+      p95: {
+        kind: "value",
+        ms: Math.round((70 + 30 * Math.cos(i / 4) + (bad ? 260 : 0)) * scale + 20),
+        minutes,
+      },
+      requestRate: { kind: "value", perMinute: rate, minutes, of },
+      errors5xx: { kind: "value", count: Math.round(errors * scale) },
     };
   });
 }
 
-function series(profile: Profile, env: "prod" | "dev", now: Date): TrafficPoint[] {
-  if (profile === "spiky") return spikySeries(env, now);
-  const scale = env === "dev" ? 0.3 : 1;
-  return Array.from({ length: 24 }, (_, i): TrafficPoint => {
-    const hour = hourStart(now, 23 - i);
-    if (i === 3 || (profile === "degraded" && i > 19 && i < 22)) {
-      return {
-        hour,
-        p95: { kind: "unavailable", reason: "no_samples" },
-        requestRate: { kind: "unavailable", reason: "no_samples" },
-        errors5xx: { kind: "unavailable", reason: "no_samples" },
-      };
-    }
-    // An idle hour: a measured 0 requests per minute, with no p95 and no 5xx sample.
-    if (i === 8) {
-      return {
-        hour,
-        p95: { kind: "unavailable", reason: "no_samples" },
-        requestRate: { kind: "value", perMinute: 0, minutes: 60 },
-        errors5xx: { kind: "unavailable", reason: "no_samples" },
-      };
-    }
-    const rate = Math.round((22 + 14 * Math.sin(i / 3.2) + i * 0.8) * scale * 10) / 10;
-    const bad = profile === "degraded" && i >= 22;
-    return {
-      hour,
-      p95: {
-        kind: "value",
-        ms: Math.round((70 + 30 * Math.cos(i / 4) + (bad ? 260 : 0)) * scale + 20),
-        minutes: 60,
-      },
-      requestRate: { kind: "value", perMinute: rate, minutes: 60 },
-      errors5xx: { kind: "value", count: bad ? 40 + i : i === 14 ? 2 : 0 },
-    };
-  });
+/** What the ledger says of the chart's markers, by profile: every state the card words. */
+function chartDeploysOf(
+  name: string,
+  profile: Profile,
+  range: ServiceRange,
+  win: ChartWindow,
+  now: Date,
+): Reading<ChartDeploys> {
+  if (profile === "empty") return gap("ledger", "not_in_source");
+  if (profile === "degraded") return gap("ledger", "collector_error");
+  if (profile === "unprobed" || name === "svc-foxtrot") {
+    return value({ markers: [] }, now, "ledger");
+  }
+  // Reported 7.5 h and 2 d ago: the older one is on the 3 d chart and not on the shorter ones.
+  const claims = [now.getTime() - 7.5 * HOUR, now.getTime() - 2 * 24 * HOUR]
+    .filter((t) => t >= Date.parse(win.from) && t <= Date.parse(win.to))
+    .map((t) => ({ reportedAt: new Date(t).toISOString(), basis: "reported_claim" as const }));
+  return value({ markers: claims }, now, "ledger");
 }
 
 function availability(
@@ -201,10 +238,15 @@ function status(profile: Profile, now: Date): StatusReading {
   }
 }
 
-function block(profile: Profile, env: "prod" | "dev", name: string, now: Date): ServiceEnvBlock {
+function block(
+  profile: Profile,
+  env: "prod" | "dev",
+  name: string,
+  now: Date,
+  range: ServiceRange,
+): ServiceEnvBlock {
   const dev = env === "dev";
   const traffic = profile === "rich" || profile === "degraded" || profile === "spiky";
-  const points = series(profile, env, now);
   const degraded = profile === "degraded";
   return {
     env,
@@ -229,7 +271,9 @@ function block(profile: Profile, env: "prod" | "dev", name: string, now: Date): 
       requestRate: traffic
         ? value({ perMinute: dev ? 11.2 : 37.5, windowMinutes: 60 }, now, "traefik")
         : gap("traefik"),
-      series24h: traffic ? value(points, now, "traefik") : gap("traefik"),
+      chart: traffic
+        ? value(chartPoints(profile, env, range, now), now, "traefik")
+        : gap("traefik"),
       errorRate: traffic
         ? value(
             degraded
@@ -280,6 +324,7 @@ export function syntheticService(
   env: OverviewEnv,
   now: Date = new Date(),
   scenario: PeopleScenario = "default",
+  range: ServiceRange = "24h",
 ): ServiceResponse | null {
   // hasOwn: a plain lookup would find "constructor" and "__proto__" on the prototype.
   if (!Object.hasOwn(SERVICES, name)) return null;
@@ -288,12 +333,20 @@ export function syntheticService(
   const { profile, hasDev } = spec;
   const live = profile === "rich" || profile === "degraded" || profile === "spiky";
   const both = live && hasDev;
+  const window: ChartWindow = (({ range: r, from, to, bucketSeconds }) => ({
+    range: r,
+    from,
+    to,
+    bucketSeconds,
+  }))(chartWindowOf(range, now));
   return {
     generatedAt: now.toISOString(),
     name,
     env,
-    ...(env !== "dev" ? { prod: block(profile, "prod", name, now) } : {}),
-    ...(env !== "prod" && hasDev ? { dev: block(profile, "dev", name, now) } : {}),
+    ...(env !== "dev" ? { prod: block(profile, "prod", name, now, range) } : {}),
+    ...(env !== "prod" && hasDev ? { dev: block(profile, "dev", name, now, range) } : {}),
+    chartWindow: window,
+    chartDeploys: chartDeploysOf(name, profile, range, window, now),
     deploys:
       profile === "empty"
         ? gap("ledger", "collector_unavailable")

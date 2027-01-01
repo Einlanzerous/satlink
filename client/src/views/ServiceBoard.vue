@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { OVERVIEW_ENVS, type OverviewEnv } from "@satlink/shared";
+import { OVERVIEW_ENVS, type OverviewEnv, type ServiceRange } from "@satlink/shared";
 import { getService, type ApiResult } from "../api/client";
 import Card from "../components/Card.vue";
 import AccessDenied from "../components/AccessDenied.vue";
@@ -17,6 +17,7 @@ import ServicePracticesCard from "../components/service/ServicePracticesCard.vue
 import TrafficCard from "../components/service/TrafficCard.vue";
 import { useBoardFeedback } from "../composables/useBoardFeedback";
 import { usePolled } from "../composables/usePolled";
+import { chartState, serviceRangeOf } from "../lib/service";
 
 // The name comes from the URL, so it is a request parameter and nothing else: checked against
 // the shape of a service name before it is sent (encoded by getService), and never written into
@@ -35,15 +36,25 @@ const env = computed<OverviewEnv>({
   get: () => OVERVIEW_ENVS.find((e) => e === route.query.env) ?? "prod",
   set: (value) => void router.replace({ query: { ...route.query, env: value } }),
 });
+// The chart's range lives in the URL (?range=) too; anything else is 24 h. It is NOT in the polled
+// key: a range change reads again and keeps the page (the tiles, the cards and this control), and
+// only the plot waits for its own answer (lib/service.ts `chartState`).
+const range = computed<ServiceRange>({
+  get: () => serviceRangeOf(route.query.range),
+  set: (value) => void router.replace({ query: { ...route.query, range: value } }),
+});
 // Only prod is read (see DevNotice), so the name alone decides when the data is dropped.
 const key = computed(() => name.value ?? "");
 const unknownName: ApiResult<never> = { ok: false, error: "not_found" };
 const polled = usePolled(
   (signal) =>
-    name.value === null ? Promise.resolve(unknownName) : getService(name.value, "prod", signal),
+    name.value === null
+      ? Promise.resolve(unknownName)
+      : getService(name.value, "prod", range.value, signal),
   key,
 );
-const { data, error, notice, updatedAt, checkedAt, refresh } = polled;
+const { data, error, notice, updatedAt, checkedAt, refresh, reread } = polled;
+watch(range, reread);
 const { renderFailed, failure, recovered } = useBoardFeedback(polled, key);
 // The note stands over kept data, and alone for a lapsed sign-in with none to keep. With no data
 // otherwise, the card below says it.
@@ -100,6 +111,11 @@ const shown = computed(() =>
     </Card>
     <Card v-else-if="data === null || renderFailed" class="state" title="No service to show">
       <p role="alert">{{ failure }} Nothing is shown rather than a guess. Retrying every 30 s.</p>
+      <p v-if="range !== '24h'">
+        <RouterLink :to="{ query: { ...route.query, range: '24h' } }"
+          >Show the last 24 h</RouterLink
+        >
+      </p>
       <ReloadButton />
     </Card>
     <div v-else-if="data !== null" class="data">
@@ -122,10 +138,13 @@ const shown = computed(() =>
         <div class="wide">
           <TrafficCard
             v-if="data.prod !== undefined"
+            v-model:range="range"
             class="traffic"
             :block="data.prod"
-            :deploys="data.deploys"
-            title="Requests and errors, last 24 h"
+            :chart-deploys="data.chartDeploys"
+            :chart-window="data.chartWindow"
+            :state="chartState(data, range, notice !== 'none')"
+            :failure="failure"
           />
           <PeopleCard class="people" :service="data.name" />
         </div>

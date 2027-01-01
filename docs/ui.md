@@ -264,13 +264,25 @@ what both boards say about a failing read.
   is the grey chip. Coverage is rounded down too.
 - **Other figures.** p95 (in ms, s or min) and request rate (Traefik-routed only, the API's coverage text in
   the tooltip). The error rate is the 5xx share of requests; without requests there is no rate, never 0%.
+- **The chart's range (SATL-217).** The Traffic card header carries a `1 h | 3 h | 24 h | 3 d` control beside the
+  title ("Requests and errors, last 24 h"), the box's `RangeToggle` made options-driven (equal-width
+  segments, 36 px). The choice is `?range=` in the URL (default 24 h; a reload keeps it) and is not part of
+  the polled key: a change reads again at once and keeps the data, the poll clock, the counts and any notice.
+  Only the plot follows the range (and the deploy band); the tiles and the WebSocket block do not. The plot is
+  drawn only for a response whose `chartWindow.range` is the chosen one (`answersRange`): while another range
+  answers, or the read for it fails, the plot area says "Loading the last 3 d…" or "The last 3 d has not
+  loaded." and the control, its focus and the tiles stay. Buckets are drawn by state: pending is blank, a gap is
+  shaded, a measured zero is on the baseline, an incomplete bucket (minutes missing) is hatched and a bucket
+  still filling says "so far". Ticks are local 10 min, 30 min, 6 h and 12 h steps (1 h, 3 h, 24 h, 3 d), with the
+  date at midnight on 3 d. The design (`Service.dc.html`) draws no control; `Box.dc.html`'s header segmented
+  control is the model, at the built 36 px.
 - **The 24 h plot (SATL-64).** One plot, "Requests and errors", 180 px tall, in plain SVG: requests per minute
   as a line over a light area, 5xx as a red line, light gridlines, a deploy band, x ticks every six hours
   ending in "now", in 12-hour am/pm form ("2a", "8a", "2p", "8p"; midnight is "12a", noon "12p"; `formatTick` in `lib/format.ts`; the tooltips and the text table read "2:03 pm" via `formatTime12`). This is a deliberate departure from the design's "15:00"-style ticks (SATL-65): the owner reads am/pm, and two characters still fit at 360 px where "02:00" collided (SATL-64). Local time handling is unchanged; other boards keep 24-hour `formatTime`. Requests are per minute and 5xx are per hour, so they do not share a scale: requests read on
   the left axis, 5xx on the right axis in the error colour, each titled with its unit and its own peak. An hour
   with no requests sample is a shaded gap (both lines break; the band has a dashed edge as well as a fill). An
   hour whose requests were measured and were all zero is a measured zero on the baseline: 5xx is a subset of
-  requests, so it is provably 0 too (`hourlyTraffic` in `lib/service.ts`; the collector's rows are unchanged).
+  requests, so it is provably 0 too (`bucketTraffic` in `lib/service.ts`; the collector's rows are unchanged).
   Requests above zero with no 5xx row prove nothing, so the 5xx line breaks there and nothing is hatched. A
   scale is never set by one outlier (`axisScale`: a value over ten times the next-largest is clipped, drawn
   with a chevron and still named in the peak label); axis labels read "1.2k", latencies read ms, s or min
@@ -362,6 +374,9 @@ a bigger version of the Overview's card.
 The boards and the Service board's practices card share these rules (`composables/usePolled.ts`,
 `lib/connection.ts`). No design draws these states: the owner waived the design for them.
 
+- **A range change** (Service board) reads again at once, aborting a read in flight, and is no failure: the
+  data, its time, the failure count and a shown notice stay as they were, and a state is lowered only by a
+  successful read. The plot waits for its own range's answer; nothing else does.
 - **Reads.** A success waits the poll interval (30 s; Practices and the card 5 min). A failed read is
   retried after 2 s, 5 s, 10 s and then every 30 s until one succeeds, on every reader. A hidden tab
   holds no timer.

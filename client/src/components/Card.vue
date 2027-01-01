@@ -4,7 +4,11 @@ defineProps<{ title?: string }>();
 
 <template>
   <section class="card">
-    <h2 v-if="title" class="card-title">{{ title }}</h2>
+    <header v-if="title && $slots.action" class="card-head">
+      <h2 class="card-title">{{ title }}</h2>
+      <slot name="action" />
+    </header>
+    <h2 v-else-if="title" class="card-title">{{ title }}</h2>
     <slot />
   </section>
 </template>
@@ -19,6 +23,15 @@ defineProps<{ title?: string }>();
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+/* A title with a control beside it: the control wraps under the title when the card is narrow. */
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
 }
 
 .card-title {

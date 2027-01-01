@@ -67,30 +67,74 @@ export type AvailabilityReading = Reading<AvailabilityValue> | Unprobed;
 
 export type Availability = Record<AvailabilityWindow, AvailabilityReading>;
 
-/** One hour of a metric: a value, or a gap (never 0 for "nothing observed"). */
-export type PointReading<T> =
-  ({ kind: "value" } & T) | { kind: "unavailable"; reason: "no_samples" };
+/** The ranges the chart offers (SATL-66 row 1), oldest-first in the control. */
+export const SERVICE_RANGES = ["1h", "3h", "24h", "3d"] as const;
+export type ServiceRange = (typeof SERVICE_RANGES)[number];
+export const DEFAULT_SERVICE_RANGE: ServiceRange = "24h";
 
-export interface TrafficPoint {
-  /** Start of the UTC hour. */
-  hour: string;
-  /** The worst per-minute p95 of the hour (percentiles do not compose, so no hourly p95 is claimed). */
-  p95: PointReading<{ ms: number; minutes: number }>;
-  /** Mean requests per minute over the hour's minutes (summed across the service's routers). */
-  requestRate: PointReading<{ perMinute: number; minutes: number }>;
+/** The chart grain of each range: `buckets` of `bucketSeconds`, the last one still filling (as BOX_RANGE_SPECS). */
+export const SERVICE_RANGE_SPECS: Record<ServiceRange, { bucketSeconds: number; buckets: number }> =
+  {
+    "1h": { bucketSeconds: 60, buckets: 60 },
+    "3h": { bucketSeconds: 120, buckets: 90 },
+    "24h": { bucketSeconds: 900, buckets: 96 },
+    "3d": { bucketSeconds: 3600, buckets: 72 },
+  };
+
+/**
+ * The chart reads only minutes whose start is at least this old. It covers a normally running
+ * collector (the run that stores a minute starts by 3 min 6 s after it begins and may spend its
+ * 50 s collect timeout), not a worst case: a slow write, a quiet log or a catch-up after downtime
+ * still store a minute later, and it then shows as a gap that fills. A unit test holds this above
+ * the collector's own figure.
+ */
+export const SERVICE_CHART_SETTLE_MS = 5 * 60_000;
+
+/**
+ * One metric of one chart bucket: a value, or nothing. `no_samples` is a gap, `pending` is a
+ * bucket with no settled minute yet; neither is ever a 0.
+ */
+export type BucketReading<T> =
+  ({ kind: "value" } & T) | { kind: "unavailable"; reason: "no_samples" | "pending" };
+
+export interface ChartPoint {
+  /** Start of the bucket (UTC). */
+  at: string;
+  /** The worst per-minute p95 of the bucket's settled minutes; percentiles do not compose. */
+  p95: BucketReading<{ ms: number; minutes: number }>;
   /**
-   * 5xx responses in the hour. The collector writes `errors_5xx` only for a minute that had a
-   * request, so an hour with none (idle, or a gap) is a gap here, never 0.
+   * Requests of all the service's routers in the bucket over the minutes observed (the largest
+   * count of `requests` samples of any one router). `of` is the bucket's settled minutes, so
+   * `minutes < of` is an incomplete bucket.
    */
-  errors5xx: PointReading<{ count: number }>;
+  requestRate: BucketReading<{ perMinute: number; minutes: number; of: number }>;
+  /**
+   * 5xx responses in the bucket. The collector writes `errors_5xx` only for a minute that had a
+   * request: a gap here is a provable zero when the requests sum to 0 and "not recorded" when
+   * they do not.
+   */
+  errors5xx: BucketReading<{ count: number }>;
+}
+
+/** The chart's window, from the validated range: the first bucket's start and the last bucket's end. */
+export interface ChartWindow {
+  range: ServiceRange;
+  from: string;
+  to: string;
+  bucketSeconds: number;
+}
+
+export interface ChartDeploys {
+  /** Markers inside the chart window, each the reporter's own claim. */
+  markers: Array<{ reportedAt: string; basis: typeof DEPLOY_MARKER_BASIS }>;
 }
 
 export interface Traffic {
+  /** The chart: buckets of the selected range, oldest first, the last one still filling. */
+  chart: Reading<ChartPoint[]>;
   /** Worst per-minute p95 over the last hour of data, as on the Overview. */
   p95: Reading<{ ms: number; windowMinutes: number }>;
   requestRate: Reading<{ perMinute: number; windowMinutes: number }>;
-  /** 24 hourly points, oldest first, the last is the current partial hour. */
-  series24h: Reading<TrafficPoint[]>;
   /**
    * 5xx over requests for the 24 h, as a percentage. `unavailable` when there were no requests or
    * no `errors_5xx` samples: no traffic is not a 0% error rate.
@@ -197,6 +241,10 @@ export interface ServiceResponse {
   dev?: ServiceEnvBlock;
   /** From the ledger, whatever `env` is. Only when the ledger collector is available. */
   deploys: Reading<DeployMarkers>;
+  /** The chart's own deploy markers: the ledger's claims inside `chartWindow`, failing independently of `traffic.chart`. */
+  chartDeploys: Reading<ChartDeploys>;
+  /** The window the chart's buckets and markers are for, whatever either reading's kind. */
+  chartWindow: ChartWindow;
   comparison: Reading<Comparison>;
   delivery: Reading<DeliveryPanel>;
   /**

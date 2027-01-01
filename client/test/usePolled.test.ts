@@ -445,3 +445,53 @@ describe("old data", () => {
     expect(polled.notice.value).toBe("signin");
   });
 });
+
+describe("reread", () => {
+  test("aborts the read in flight and reads at once, keeping data, updatedAt, the failure counts and the notice", async () => {
+    const { calls, polled } = setup();
+    calls[0]!.resolve(ok("A"));
+    await vi.advanceTimersByTimeAsync(0);
+    const since = polled.updatedAt.value;
+    // four failed polls: flagged
+    for (const delay of [0, 2_000, 5_000, 10_000]) {
+      await vi.advanceTimersByTimeAsync(delay === 0 ? POLL_INTERVAL_MS : delay);
+      calls.at(-1)!.resolve(fail("server"));
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(polled.notice.value).toBe("flagged");
+    await vi.advanceTimersByTimeAsync(20_000);
+    const open = calls.at(-1)!;
+    const before = calls.length;
+    polled.reread();
+    expect(open.signal.aborted).toBe(true);
+    expect(calls).toHaveLength(before + 1);
+    // everything the view holds is kept while the new read is open
+    expect(polled.data.value).toBe("A");
+    expect(polled.updatedAt.value).toBe(since);
+    expect(polled.notice.value).toBe("flagged");
+    expect(polled.flaggedError.value).toBe("server");
+    // the aborted read's late answer is dropped; the new read's is taken
+    open.resolve(ok("LATE"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(polled.data.value).toBe("A");
+    calls.at(-1)!.resolve(ok("B"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(polled.data.value).toBe("B");
+    expect(polled.notice.value).toBe("none");
+  });
+
+  test("a failed reread counts as one more failure, a change of key still drops the data", async () => {
+    const { key, calls, polled } = setup();
+    calls[0]!.resolve(ok("A"));
+    await vi.advanceTimersByTimeAsync(0);
+    polled.reread();
+    calls.at(-1)!.resolve(fail());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(polled.data.value).toBe("A");
+    expect(polled.notice.value).toBe("none");
+    key.value = "b";
+    await nextTick();
+    expect(polled.data.value).toBeNull();
+    expect(polled.updatedAt.value).toBeNull();
+  });
+});

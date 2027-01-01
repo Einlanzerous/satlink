@@ -1,4 +1,4 @@
-import { PROBE_METRIC } from "@satlink/shared";
+import { PROBE_METRIC, type ServiceRange } from "@satlink/shared";
 import { sql } from "drizzle-orm";
 import { METRICS as LEDGER_METRIC } from "../collector/collectors/ledger/matrix.js";
 import {
@@ -11,7 +11,8 @@ import {
 } from "../overview/read.js";
 import { routersFeeding, type RouterAliases } from "../overview/router-aliases.js";
 import { DAY_MS, HOUR_MS, METRIC, type Db } from "../store/types.js";
-import type { ProbeHistory, ServiceSnapshot, TrafficHour } from "./types.js";
+import { chartGrid, settleLine } from "./chart.js";
+import type { ChartRow, ProbeHistory, ServiceSnapshot, TrafficHour } from "./types.js";
 
 // Store reads of one service. Every value that reaches SQL is a bound parameter, and the subjects
 // are the probe's own target names (the route only accepts a name from that list), never request
@@ -81,7 +82,7 @@ async function readProbeHistory(
 }
 
 /** Per router, metric and UTC hour over the 24 h: the series' points are built from it. */
-async function readTrafficHours(
+export async function readTrafficHours(
   db: Db,
   now: Date,
   targets: readonly string[],
@@ -117,17 +118,65 @@ async function readTrafficHours(
   }));
 }
 
-/** The service's reported deploy times (a claim the ledger stores once per run). */
-async function readReportedDeploys(
+/**
+ * The service's routers by chart bucket over the range's window, settled minutes only: a sample
+ * newer than the settle line is in no bucket. One time-range scan filtered by router name, grouped
+ * by subject, metric and bucket; a bucket with no row has no point until the assembler makes it a
+ * gap or pending, so no zero is made in SQL.
+ */
+export async function readChartRows(
+  db: Db,
+  now: Date,
+  range: ServiceRange,
+  targets: readonly string[],
+): Promise<ChartRow[]> {
+  const grid = chartGrid(range, now);
+  const rows = await db.execute<{
+    target: string;
+    metric: string;
+    bucket: number;
+    n: number;
+    max: number;
+    sum: number;
+    last_ms: number;
+  }>(sql`
+    SELECT split_part(subject, '@', 1) AS target, metric,
+           floor(extract(epoch FROM ts) / ${grid.bucketSeconds})::float8 AS bucket,
+           count(*)::int AS n, max(value) AS max, sum(value) AS sum,
+           (extract(epoch FROM max(ts)) * 1000)::float8 AS last_ms
+    FROM samples
+    WHERE ts >= ${grid.from}::timestamptz AND ts <= ${iso(settleLine(now))}::timestamptz
+      AND metric IN (${list([METRIC.requests, METRIC.latencyP95Ms, METRIC.errors5xx])})
+      AND split_part(subject, '@', 1) IN (${list(targets)})
+    GROUP BY subject, metric, 3, 1
+  `);
+  return rows.map((r) => ({
+    target: r.target,
+    metric: r.metric,
+    bucket: Number(r.bucket),
+    n: r.n,
+    max: r.max,
+    sum: r.sum,
+    last: new Date(r.last_ms),
+  }));
+}
+
+/**
+ * The service's reported deploy times (a claim the ledger stores once per run), from the earlier
+ * of the chart window's start and 24 h ago: the window's markers and the 24 h figures read one set.
+ */
+export async function readReportedDeploys(
   db: Db,
   now: Date,
   name: string,
+  range: ServiceRange,
 ): Promise<ServiceSnapshot["reportedDeploys"]> {
+  const from = Math.min(Date.parse(chartGrid(range, now).from), now.getTime() - READ_WINDOW_MS);
   const rows = await db.execute<{ value: number; seen_ms: number }>(sql`
     SELECT value, (extract(epoch FROM max(ts)) * 1000)::float8 AS seen_ms
     FROM samples
     WHERE subject = ${name} AND metric = ${LEDGER_METRIC.lastReportedDeployTs}
-      AND ts >= ${iso(new Date(now.getTime() - READ_WINDOW_MS))}::timestamptz
+      AND ts >= ${iso(new Date(from))}::timestamptz
     GROUP BY value ORDER BY value
   `);
   return rows.map((r) => ({ reportedAtS: r.value, seen: new Date(r.seen_ms) }));
@@ -140,19 +189,24 @@ export async function readServiceSnapshot(
   name: string,
   targets: ServiceSnapshot["targets"],
   aliases: RouterAliases,
-): Promise<Omit<ServiceSnapshot, "now" | "statuses" | "name" | "targets" | "routerAliases">> {
+  range: ServiceRange,
+): Promise<
+  Omit<ServiceSnapshot, "now" | "statuses" | "name" | "targets" | "routerAliases" | "range">
+> {
   const names = [targets.prod, targets.dev].filter((t): t is string => t !== undefined);
   const routers = routersFeeding(names, aliases);
   const from = new Date(now.getTime() - READ_WINDOW_MS);
-  const [latest, probeHistory, traffic, trafficHours, ledger, reportedDeploys] = await Promise.all([
-    // The service's own name too: the people series are stored under `argosy` / `lyceum`, which a
-    // service seen only through a `-dev` target would otherwise not read.
-    readLatest(db, from, [...new Set([...names, name])]),
-    readProbeHistory(db, now, names),
-    readTraffic(db, from, routers),
-    readTrafficHours(db, now, routers),
-    readLedger(db, from),
-    readReportedDeploys(db, now, name),
-  ]);
-  return { latest, probeHistory, traffic, trafficHours, ledger, reportedDeploys };
+  const [latest, probeHistory, traffic, trafficHours, chartRows, ledger, reportedDeploys] =
+    await Promise.all([
+      // The service's own name too: the people series are stored under `argosy` / `lyceum`, which a
+      // service seen only through a `-dev` target would otherwise not read.
+      readLatest(db, from, [...new Set([...names, name])]),
+      readProbeHistory(db, now, names),
+      readTraffic(db, from, routers),
+      readTrafficHours(db, now, routers),
+      readChartRows(db, now, range, routers),
+      readLedger(db, from),
+      readReportedDeploys(db, now, name, range),
+    ]);
+  return { latest, probeHistory, traffic, trafficHours, chartRows, ledger, reportedDeploys };
 }
