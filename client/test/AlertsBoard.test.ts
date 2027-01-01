@@ -183,7 +183,7 @@ describe("warnings (SATL-201)", () => {
     expect(open.get("[data-problems]").text()).toContain("DRYDOCK_READ_TOKEN token was refused");
     expect(open.get("[data-problems]").text()).toContain("1 more not named");
     expect(open.get("[data-reading]").text()).toContain("As of");
-    expect(open.get("[data-kind='detected']").text()).toContain("WARNING: svc-foxtrot is up");
+    expect(open.get("[data-kind='detected']").text()).toContain("🟡 svc-foxtrot drydock warning");
   });
 
   test("a retired watch is not worded as a fix", async () => {
@@ -354,12 +354,13 @@ describe("incident cards and their posts (SATL-215)", () => {
     const preview = incident(w, "svc-bravo").get("[data-kind='detected'] [data-preview]");
     expect(preview.findAll("span").map((s) => s.text())).toEqual([
       "🔴 svc-bravo is DOWN",
-      expect.stringMatching(/^Unreachable \(connect error\) · since \d\d:\d\d$/),
-      "https://satlink.example/alerts#incident-00000000-0000-4000-8000-000000000001",
+      expect.stringMatching(
+        /^Unreachable \(connect error\) · since [A-Z][a-z]{2} \d{1,2} \d\d:\d\d$/,
+      ),
     ]);
-    // Today's single-line posts draw the same way; nothing is parsed or reformatted.
+    // A second incident draws the same way; nothing is parsed or reformatted.
     const echo = incident(w, "svc-echo").get("[data-kind='detected'] [data-preview]");
-    expect(echo.text()).toContain("DOWN: svc-echo is failing: unreachable (timeout).");
+    expect(echo.text()).toContain("🔴 svc-echo is DOWN");
   });
 
   test("markdown in a post is shown as sent, because Catenary does not render it", async () => {

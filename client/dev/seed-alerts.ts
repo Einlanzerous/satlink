@@ -23,49 +23,52 @@ export type AlertsScenario = (typeof ALERTS_SCENARIOS)[number];
 
 const MIN = 60_000;
 
-const hhmm = (iso: string) => {
-  const d = new Date(iso);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+// The post texts mirror server/src/alerts/judge.ts, features.ts and clock-text.ts (SATL-214,
+// SATL-220): Chicago time, a short date, no link. Mirrored, not imported: the client never reaches
+// into the server package. A change to those builders means a change here.
+const ZONE = "America/Chicago";
+const chicago = (iso: string, opts: Intl.DateTimeFormatOptions): Record<string, string> =>
+  Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone: ZONE, ...opts })
+      .formatToParts(new Date(iso))
+      .map((p) => [p.type, p.value]),
+  );
+const localTime = (iso: string) => {
+  const p = chicago(iso, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  return `${p.hour}:${p.minute}`;
 };
-/** The shape SATL-214 will post: state first, cause and local time, a link. Never a real host. */
-const downNew = (
-  id: string,
-  subject: string,
-  openedAt: string,
-  at: string,
-  post: PostState,
-  cause: string,
-): AlertEvent => ({
-  kind: "detected",
-  at,
-  text: `🔴 ${subject} is DOWN\n${cause} · since ${hhmm(openedAt)}\nhttps://satlink.example/alerts#incident-${id}`,
-  post,
-});
-const upNew = (
-  id: string,
-  subject: string,
-  openedAt: string,
-  at: string,
-  minutes: number,
-  post: PostState,
-): AlertEvent => ({
-  kind: "resolved",
-  at,
-  text: `🟢 ${subject} RECOVERED · down ${minutes} min\n${hhmm(openedAt)} → ${hhmm(at)}\nhttps://satlink.example/alerts#incident-${id}`,
-  post,
-});
+const localDay = (iso: string) => {
+  const p = chicago(iso, { year: "numeric", month: "2-digit", day: "2-digit" });
+  return `${p.year}-${p.month}-${p.day}`;
+};
+const localStamp = (iso: string) => {
+  const p = chicago(iso, { month: "short", day: "numeric" });
+  return `${p.month} ${p.day} ${localTime(iso)}`;
+};
+const localSpan = (from: string, to: string) =>
+  localDay(from) === localDay(to)
+    ? `${localStamp(from)} → ${localTime(to)}`
+    : `${localStamp(from)} → ${localStamp(to)}`;
+const minutesBetween = (from: string, to: string) =>
+  Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / MIN));
 
 const posted = (at: string): PostState => ({ kind: "posted", at });
-const down = (subject: string, at: string, post: PostState, cause = "unhealthy"): AlertEvent => ({
+const down = (
+  subject: string,
+  openedAt: string,
+  at: string,
+  post: PostState,
+  cause = "unhealthy",
+): AlertEvent => ({
   kind: "detected",
   at,
-  text: `DOWN: ${subject} is failing: ${cause}. Failing since at least ${at.slice(0, 10)} ${at.slice(11, 16)} UTC.`,
+  text: `🔴 ${subject} is DOWN\n${cause} · since ${localStamp(openedAt)}`,
   post,
 });
-const up = (subject: string, at: string, minutes: number, post: PostState): AlertEvent => ({
+const up = (subject: string, openedAt: string, at: string, post: PostState): AlertEvent => ({
   kind: "resolved",
   at,
-  text: `RECOVERED: ${subject} is healthy again. Down about ${minutes} min, ending ${at.slice(0, 10)} ${at.slice(11, 16)} UTC.`,
+  text: `🟢 ${subject} RECOVERED · down ${minutesBetween(openedAt, at)} min\n${localSpan(openedAt, at)}`,
   post,
 });
 
@@ -79,16 +82,7 @@ function incidents(now: Date): AlertIncident[] {
       state: "open",
       openedAt: ago(34),
       resolvedAt: null,
-      events: [
-        downNew(
-          "00000000-0000-4000-8000-000000000001",
-          "svc-bravo",
-          ago(34),
-          ago(31),
-          posted(ago(30)),
-          "Unreachable (connect error)",
-        ),
-      ],
+      events: [down("svc-bravo", ago(34), ago(31), posted(ago(30)), "Unreachable (connect error)")],
     },
     {
       id: "00000000-0000-4000-8000-000000000002",
@@ -98,15 +92,8 @@ function incidents(now: Date): AlertIncident[] {
       openedAt: ago(200),
       resolvedAt: ago(150),
       events: [
-        downNew(
-          "00000000-0000-4000-8000-000000000002",
-          "svc-delta",
-          ago(200),
-          ago(197),
-          posted(ago(196)),
-          "Container healthcheck unhealthy",
-        ),
-        upNew("00000000-0000-4000-8000-000000000002", "svc-delta", ago(200), ago(150), 50, {
+        down("svc-delta", ago(200), ago(197), posted(ago(196)), "Container healthcheck unhealthy"),
+        up("svc-delta", ago(200), ago(150), {
           kind: "owed",
           failures: 3,
           lastFailedAt: ago(2),
@@ -121,8 +108,14 @@ function incidents(now: Date): AlertIncident[] {
       openedAt: ago(2_900),
       resolvedAt: ago(2_850),
       events: [
-        down("svc-echo", ago(2_897), { kind: "gave_up", at: ago(1_457) }, "unreachable (timeout)"),
-        up("svc-echo", ago(2_850), 50, posted(ago(2_849))),
+        down(
+          "svc-echo",
+          ago(2_900),
+          ago(2_897),
+          { kind: "gave_up", at: ago(1_457) },
+          "unreachable (timeout)",
+        ),
+        up("svc-echo", ago(2_900), ago(2_850), posted(ago(2_849))),
       ],
     },
     {
@@ -133,8 +126,8 @@ function incidents(now: Date): AlertIncident[] {
       openedAt: ago(7_300),
       resolvedAt: ago(7_291),
       events: [
-        down("svc-alpha", ago(7_297), posted(ago(7_296))),
-        up("svc-alpha", ago(7_291), 9, posted(ago(7_290))),
+        down("svc-alpha", ago(7_300), ago(7_297), posted(ago(7_296))),
+        up("svc-alpha", ago(7_300), ago(7_291), posted(ago(7_290))),
       ],
     },
     {
@@ -145,8 +138,8 @@ function incidents(now: Date): AlertIncident[] {
       openedAt: ago(26_000),
       resolvedAt: ago(25_997),
       events: [
-        down("svc-charlie", ago(25_999), posted(ago(25_998))),
-        up("svc-charlie", ago(25_997), 3, posted(ago(25_996))),
+        down("svc-charlie", ago(26_000), ago(25_999), posted(ago(25_998))),
+        up("svc-charlie", ago(26_000), ago(25_997), posted(ago(25_996))),
       ],
     },
   ];
@@ -160,8 +153,8 @@ const WARN_PROBLEMS = [
 /** Invented service and feature names, the shape of a real warning without any real value. */
 function warnings(now: Date): AlertWarning[] {
   const ago = (m: number) => new Date(now.getTime() - m * MIN).toISOString();
-  const opened = (at: string) =>
-    `WARNING: svc-foxtrot is up, but its drydock feature reports a problem: DRYDOCK_BASE_URL unreachable, DRYDOCK_READ_TOKEN token_refused. Since at least ${at.slice(0, 10)} ${at.slice(11, 16)} UTC.`;
+  const opened = (service: string, at: string) =>
+    `🟡 ${service} drydock warning\nDRYDOCK_BASE_URL unreachable, DRYDOCK_READ_TOKEN token_refused, and 1 more not named · since ${localStamp(at)}`;
   return [
     {
       id: "00000000-0000-4000-8000-0000000000a1",
@@ -183,7 +176,7 @@ function warnings(now: Date): AlertWarning[] {
         {
           kind: "detected",
           at: ago(39),
-          text: opened(ago(42)),
+          text: opened("svc-foxtrot", ago(42)),
           post: posted(ago(38)),
         },
       ],
@@ -201,13 +194,14 @@ function warnings(now: Date): AlertWarning[] {
         {
           kind: "detected",
           at: ago(897),
-          text: opened(ago(900)).replace("svc-foxtrot", "svc-golf"),
+          text: opened("svc-golf", ago(900)),
           post: posted(ago(896)),
         },
         {
           kind: "resolved",
           at: ago(880),
-          text: `CLEARED: svc-golf's drydock feature is fine again. Warned about 20 min, from ${ago(900).slice(0, 16).replace("T", " ")} UTC to ${ago(880).slice(0, 16).replace("T", " ")} UTC.`,
+          text: `🟢 svc-golf drydock cleared · warned ${minutesBetween(ago(900), ago(880))} min
+${localSpan(ago(900), ago(880))}`,
           post: posted(ago(879)),
         },
       ],
@@ -225,7 +219,7 @@ function warnings(now: Date): AlertWarning[] {
         {
           kind: "detected",
           at: ago(2_997),
-          text: opened(ago(3_000)).replace("svc-foxtrot", "svc-hotel"),
+          text: opened("svc-hotel", ago(3_000)),
           post: posted(ago(2_996)),
         },
         {
