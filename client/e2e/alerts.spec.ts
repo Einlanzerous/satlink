@@ -253,3 +253,23 @@ test("the Posted chip links to the Catenary thread, reachable by keyboard with a
   expect(ring.style).not.toBe("none");
   expect(ring.width).toBeGreaterThan(0);
 });
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`${colorScheme}: the pill, the step marker and its word are one color`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await open(page, "configured");
+    const css = (selector: string, property: string) =>
+      page
+        .locator(selector)
+        .first()
+        .evaluate((el, p) => getComputedStyle(el).getPropertyValue(p), property);
+    for (const [pill, step] of [
+      [".pill.up", ".step.resolved"],
+      [".pill.down", ".step.detected"],
+    ]) {
+      const color = await css(pill!, "color");
+      expect(await css(`${step} .marker`, "background-color")).toBe(color);
+      expect(await css(`${step} .what`, "color")).toBe(color);
+    }
+  });
+}

@@ -118,7 +118,13 @@ const bar = (i: AlertIncident) => timeBar(i);
         <ol class="steps">
           <template v-for="s in [downStep(i), upStep(i)]" :key="s?.kind">
             <li v-if="s" class="step" :class="s.kind" :data-kind="s.kind">
-              <span class="marker" aria-hidden="true">{{ s.marker }}</span>
+              <span class="marker" aria-hidden="true">
+                <!-- Drawn, not a ▼/▲ character: a font sets those off-center. Set between its
+                centroid and its box center, which is where a triangle looks centered. -->
+                <svg viewBox="0 0 24 24" width="24" height="24">
+                  <path :d="s.marker === '▼' ? 'M7 8.25h10l-5 9z' : 'M7 15.75h10l-5-9z'" />
+                </svg>
+              </span>
               <div class="body">
                 <div class="line">
                   <span class="what">{{ s.label }}</span>
@@ -398,18 +404,24 @@ p {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
   box-sizing: border-box;
 }
 
+.marker svg {
+  display: block;
+  fill: currentcolor;
+}
+
+/* The pill's own two colors, swapped, so the pill, the marker and the word are one green (or red). */
+
 .step.detected .marker {
-  background: var(--state-bad);
-  color: var(--surface);
+  background: var(--chip-bad-fg);
+  color: var(--chip-bad-bg);
 }
 
 .step.resolved .marker {
-  background: var(--state-ok);
-  color: var(--surface);
+  background: var(--chip-ok-fg);
+  color: var(--chip-ok-bg);
 }
 
 .step.waiting .marker {
