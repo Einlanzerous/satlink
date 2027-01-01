@@ -65,6 +65,7 @@ function fakeStore() {
     newestSamples: async (subject: string, metric: string, limit: number) =>
       (history.get(`${subject}/${metric}`) ?? []).slice(0, limit),
     openIncidents: async () => incidents.filter((i) => i.resolvedAt === null),
+    lastResolved: async () => new Map<string, Date>(),
     open: async (i: { subject: string; signal: string; since: Date; message: string }) => {
       if (incidents.some((x) => x.subject === i.subject && x.resolvedAt === null)) return false;
       incidents.push({

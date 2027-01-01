@@ -65,7 +65,20 @@ export interface OwedPost {
 export const GAVE_UP = "gave up: not delivered within the retry window";
 
 export interface AlertStore {
-  newestSamples(subject: string, metric: string, limit: number): Promise<JudgedSample[]>;
+  /** Newest first; with `since`, only samples at or after it (a bounded read for a series that needs a lookback). */
+  newestSamples(
+    subject: string,
+    metric: string,
+    limit: number,
+    since?: Date,
+  ): Promise<JudgedSample[]>;
+  /**
+   * The newest `resolved_at` per subject among incidents resolved at or after `since` (SATL-196).
+   * Open incidents and older ones are left out: the restart reading counts only restarts after a
+   * subject's RECOVERED and looks back no further than `since`. A warning's subject
+   * (`<service>/<feature>`) is its own key. A failed read throws; it is never "no RECOVERED".
+   */
+  lastResolved(since: Date): Promise<Map<string, Date>>;
   /** The unresolved incidents, at most one per subject; outages and warnings together. */
   openIncidents(): Promise<Incident[]>;
   /**
@@ -176,13 +189,30 @@ export function dbAlertStore(db: Db): AlertStore {
     });
 
   return {
-    newestSamples: (subject, metric, limit) =>
+    newestSamples: (subject, metric, limit, since) =>
       db
         .select({ ts: samples.ts, value: samples.value, labels: samples.labels })
         .from(samples)
-        .where(and(eq(samples.subject, subject), eq(samples.metric, metric)))
+        .where(
+          and(
+            eq(samples.subject, subject),
+            eq(samples.metric, metric),
+            since ? gte(samples.ts, since) : undefined,
+          ),
+        )
         .orderBy(desc(samples.ts))
         .limit(limit),
+
+    async lastResolved(since) {
+      const rows = await db
+        .select({ subject: incidents.subject, at: max(incidents.resolvedAt) })
+        .from(incidents)
+        .where(gte(incidents.resolvedAt, since))
+        .groupBy(incidents.subject);
+      const out = new Map<string, Date>();
+      for (const r of rows) if (r.at) out.set(r.subject, r.at);
+      return out;
+    },
 
     openIncidents: () => db.select().from(incidents).where(isNull(incidents.resolvedAt)),
 
