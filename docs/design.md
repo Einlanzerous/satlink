@@ -377,10 +377,11 @@ yet, so a post is seen when a client is open.
   build without the field, a stale or missing reading, a hole over 2 minutes) is unknown and neither opens nor
   resolves, as for an outage.
   The message words are fixed and carry only allowlisted setting names and the four problem words, read back
-  through the probe's filter: `WARNING: switchyard is up, but its drydock feature reports a problem: DRYDOCK_BASE_URL
-unreachable. Since at least ...` (more than 8 or dropped problems end `, and N more not named`; `warn` with nothing
-  nameable reads `a problem it did not name`), `CLEARED: ... is fine again. Warned about N min ...`, and
-  `CLOSED: ... warning is no longer watched; it was not confirmed fixed.` Never `DOWN` or `RECOVERED`.
+  through the probe's filter (SATL-214, plain text, local time): `🟡 switchyard drydock warning` then
+  `DRYDOCK_BASE_URL unreachable · since Dec 31 14:27` (more than 8 or dropped problems end `, and N more not named`;
+  `warn` with nothing nameable reads `a problem it did not name`), `🟢 switchyard drydock cleared · warned N min` then
+  `Dec 31 14:27 → 14:38`, and `CLOSED: ... warning is no longer watched; it was not confirmed fixed.` (unchanged:
+  the store recognizes a retirement by that prefix). Never 🔴 or `RECOVERED`.
   **Retiring a watch:** removing an entry from `features.json` closes its open warning on the next tick with a
   `resolved` event whose text starts `CLOSED:` (`RETIRED_PREFIX`), because no route writes and the log is
   append-only. A `CLOSED` is not a recovery: the store sets `retired` on that event (`eventLog`), and any reader

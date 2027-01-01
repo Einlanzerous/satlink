@@ -152,7 +152,10 @@ describe("GET /api/alerts: the log", () => {
     await store.resolve(old.id, "RECOVERED: svc-old is healthy again.");
     const posts = await store.owedPosts();
     // Posted: the detected event of the old incident. Failed twice: its resolved event.
-    await store.recordPostOk(posts.find((p) => p.incidentId === old.id && p.kind === "detected")!);
+    await store.recordPostOk(
+      posts.find((p) => p.incidentId === old.id && p.kind === "detected")!,
+      null,
+    );
     const resolved = posts.find((p) => p.incidentId === old.id && p.kind === "resolved")!;
     await store.recordPostFailed(resolved, "catenary send failed: HTTP 502");
     await store.recordPostFailed(resolved, "catenary send failed: HTTP 502");

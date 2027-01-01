@@ -13,6 +13,7 @@ import {
   PROBE_STATE_CODES,
 } from "@satlink/shared";
 
+import { localSpan, localStamp } from "./clock-text.js";
 import type { Source, Watched } from "./watch.js";
 import watchFile from "./watch.json";
 
@@ -102,12 +103,12 @@ function detailOf(source: Judged, s: JudgedSample): string {
   if (source === "feature") return "";
   if (source === "state") {
     return s.value === CONTAINER_STATE_CODES.absent
-      ? "its container is gone (not listed by a fresh, complete Docker export)"
-      : `its container is not running (${typeof s.labels?.state === "string" ? s.labels.state : "stopped"})`;
+      ? "Container gone"
+      : `Container not running (${typeof s.labels?.state === "string" ? s.labels.state : "stopped"})`;
   }
-  if (source === "container") return "its container healthcheck is unhealthy";
+  if (source === "container") return "Container healthcheck unhealthy";
   const state =
-    source === "probe" && s.value === PROBE_STATE_CODES.unhealthy ? "unhealthy" : "unreachable";
+    source === "probe" && s.value === PROBE_STATE_CODES.unhealthy ? "Unhealthy" : "Unreachable";
   const cause = s.labels?.cause;
   return typeof cause === "string" ? `${state} (${cause})` : state;
 }
@@ -167,15 +168,12 @@ export function judge(readings: readonly SourceSamples[], now: Date): Verdict {
   return up.reduce((last, v) => (v.since > last.since ? v : last));
 }
 
-const utc = (d: Date): string => `${d.toISOString().slice(0, 16).replace("T", " ")} UTC`;
-
 export const downMessage = (w: Watched, since: Date, detail: string): string =>
-  `DOWN: ${w.subject} is failing: ${detail}. Failing since at least ${utc(since)}.`;
+  `🔴 ${w.subject} is DOWN\n${detail} · since ${localStamp(since)}`;
 
-export function recoveredMessage(w: Watched, downSince: Date, upSince: Date): string {
-  const minutes = Math.max(1, Math.round((upSince.getTime() - downSince.getTime()) / 60_000));
-  return (
-    `RECOVERED: ${w.subject} is healthy again. Down about ${minutes} min, ` +
-    `from ${utc(downSince)} to ${utc(upSince)}.`
-  );
-}
+/** Whole minutes between two instants, at least 1: "down 0 min" would read as no outage. */
+export const minutesBetween = (from: Date, to: Date): number =>
+  Math.max(1, Math.round((to.getTime() - from.getTime()) / 60_000));
+
+export const recoveredMessage = (w: Watched, downSince: Date, upSince: Date): string =>
+  `🟢 ${w.subject} RECOVERED · down ${minutesBetween(downSince, upSince)} min\n${localSpan(downSince, upSince)}`;

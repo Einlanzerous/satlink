@@ -24,8 +24,10 @@ const { db } = database;
 const wipe = () =>
   db.execute(sql`TRUNCATE samples, incident_events, incidents, alert_state CASCADE`);
 
-// A stand-in Catenary that dedups on client_id, as the real one does.
+// A stand-in Catenary that dedups on client_id, as the real one does: a replay answers with the
+// original message, and it gives each message a UUID id, as its `messages.id` is.
 const messages = new Map<string, string>();
+const stored = new Map<string, { id: string; replyTo: string | null }>();
 let status = 200;
 const catenary = Bun.serve({
   port: 0,
@@ -35,9 +37,19 @@ const catenary = Bun.serve({
     if (new URL(req.url).pathname === "/conversations/direct") {
       return Response.json({ id: "6f1c2f64-1f0f-4c1e-9b5d-0a1b2c3d4e5f" });
     }
-    const body = (await req.json()) as { client_id: string; text: string };
-    messages.set(body.client_id, body.text);
-    return Response.json({});
+    const body = (await req.json()) as {
+      client_id: string;
+      text: string;
+      reply_to_message_id?: string;
+    };
+    if (!stored.has(body.client_id)) {
+      messages.set(body.client_id, body.text);
+      stored.set(body.client_id, {
+        id: crypto.randomUUID(),
+        replyTo: body.reply_to_message_id ?? null,
+      });
+    }
+    return Response.json({ id: stored.get(body.client_id)!.id });
   },
 });
 const ENV = {
@@ -53,6 +65,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await wipe();
   messages.clear();
+  stored.clear();
   status = 200;
 });
 afterEach(() => {
@@ -172,8 +185,8 @@ describe("the incident tables", () => {
     expect(await store.lastPostOk()).toBeNull();
     await store.recordPostFailed(owed!, "catenary send failed: HTTP 503");
     expect(await store.owedPosts()).toHaveLength(1);
-    await store.recordPostOk(owed!);
-    await store.recordPostOk(owed!);
+    await store.recordPostOk(owed!, null);
+    await store.recordPostOk(owed!, "e1f2a3b4-0000-4000-8000-000000000001");
     expect(await store.owedPosts()).toEqual([]);
     expect(await kinds()).toEqual(["detected", "post_failed", "post_ok"]);
     expect(await store.lastPostOk()).toBeInstanceOf(Date);
@@ -200,17 +213,108 @@ describe("the evaluator and poster over the real store", () => {
     clock.now = () => new Date(Date.now() + 60_000);
     expect(await post()).toMatchObject({ status: "ok", note: "1 posted" });
     expect(await post()).toEqual({ status: "ok", samplesWritten: 0 });
-    expect([...messages.values()]).toEqual([expect.stringMatching(/^DOWN: lyceum /)]);
+    expect([...messages.values()]).toEqual([expect.stringMatching(/^🔴 lyceum is DOWN\n/)]);
     expect(await kinds()).toEqual(["detected", "post_failed", "post_ok"]);
 
     await probe(db, "lyceum", UP, UP);
     await evaluate();
     await post();
     await post();
-    expect([...messages.values()][1]).toMatch(/^RECOVERED: lyceum /);
+    expect([...messages.values()][1]).toMatch(/^🟢 lyceum RECOVERED · down /);
     expect(messages.size).toBe(2);
     const store = dbAlertStore(db);
     expect((await store.recentIncidents(10)).map((i) => i.state)).toEqual(["resolved"]);
+  });
+
+  test("the DOWN's Catenary id is stored on its post_ok, and the first success stands", async () => {
+    await probe(db, "lyceum", GONE, GONE, GONE);
+    await evaluate();
+    const store = dbAlertStore(db);
+    const [incident] = await store.openIncidents();
+    expect(await store.downMessageId(incident!.id)).toBeNull();
+    await post();
+    const down = stored.get(clientIdFor(incident!.id, "detected"))!;
+    expect(await store.downMessageId(incident!.id)).toBe(down.id);
+    const [row] = await rows<{ message_id: string }>(
+      sql`SELECT message_id FROM incident_events WHERE kind = 'post_ok'`,
+    );
+    expect(row!.message_id).toBe(down.id);
+    // Not the first success: a second post_ok for the event changes nothing.
+    const [owed] = [{ incidentId: incident!.id, clientId: clientIdFor(incident!.id, "detected") }];
+    await store.recordPostOk(owed as never, "e1f2a3b4-0000-4000-8000-000000000002");
+    expect(await store.downMessageId(incident!.id)).toBe(down.id);
+  });
+
+  test("a 2xx answer with no usable id is posted with a null id and not retried", async () => {
+    const store = dbAlertStore(db);
+    await probe(db, "lyceum", GONE, GONE, GONE);
+    await evaluate();
+    const bare = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: (req) =>
+        new URL(req.url).pathname === "/conversations/direct"
+          ? Response.json({ id: "6f1c2f64-1f0f-4c1e-9b5d-0a1b2c3d4e5f" })
+          : Response.json({}),
+    });
+    try {
+      const env = { ...ENV, CATENARY_URL: `http://127.0.0.1:${bare.port}` };
+      expect(await post(db, env)).toMatchObject({ status: "ok", note: "1 posted" });
+      expect(await kinds()).toEqual(["detected", "post_ok"]);
+      expect(await post(db, env)).toEqual({ status: "ok", samplesWritten: 0 });
+      const [incident] = await store.openIncidents();
+      expect(await store.downMessageId(incident!.id)).toBeNull();
+    } finally {
+      await bare.stop(true);
+    }
+  });
+
+  test("a recovery is a reply to its DOWN, in the same run as the DOWN", async () => {
+    // Both events are owed when the poster first runs: the DOWN's id does not exist until it is sent.
+    await probe(db, "lyceum", GONE, GONE, GONE);
+    await evaluate();
+    await probe(db, "lyceum", UP, UP);
+    await evaluate();
+    expect(await kinds()).toEqual(["detected", "resolved"]);
+    expect(await post()).toMatchObject({ status: "ok", note: "2 posted" });
+    const [incident] = await dbAlertStore(db).recentIncidents(1);
+    const down = stored.get(clientIdFor(incident!.id, "detected"))!;
+    const up = stored.get(clientIdFor(incident!.id, "resolved"))!;
+    expect(down.replyTo).toBeNull();
+    expect(up.replyTo).toBe(down.id);
+  });
+
+  test("a recovery with no stored DOWN id is sent as a plain message", async () => {
+    await probe(db, "lyceum", GONE, GONE, GONE);
+    await evaluate();
+    await post();
+    // As if posted before ids were kept.
+    await db.execute(sql`UPDATE incident_events SET message_id = NULL WHERE kind = 'post_ok'`);
+    await probe(db, "lyceum", UP, UP);
+    await evaluate();
+    await post();
+    const [incident] = await dbAlertStore(db).recentIncidents(1);
+    expect(stored.get(clientIdFor(incident!.id, "resolved"))!.replyTo).toBeNull();
+    expect(messages.size).toBe(2);
+  });
+
+  test("a DOWN replayed after a crash stores the original message's id, with the same text and client_id", async () => {
+    await probe(db, "lyceum", GONE, GONE, GONE);
+    await evaluate();
+    const store = dbAlertStore(db);
+    const [incident] = await store.openIncidents();
+    const [owed] = await store.owedPosts();
+    // Catenary took it, and Satlink stopped before recording it.
+    const sentOnce = await fetch(`${ENV.CATENARY_URL}/conversations/c/messages`, {
+      method: "POST",
+      body: JSON.stringify({ client_id: owed!.clientId, text: owed!.text }),
+    });
+    const original = ((await sentOnce.json()) as { id: string }).id;
+    expect(await kinds()).toEqual(["detected"]);
+    await post();
+    expect(messages.size).toBe(1);
+    expect(messages.get(owed!.clientId)).toBe(owed!.text);
+    expect(await store.downMessageId(incident!.id)).toBe(original);
   });
 
   test("a hung Catenary does not stop evaluation, and unconfigured records but posts nothing", async () => {
@@ -347,6 +451,14 @@ describe("the cutover from a populated alert_state (migration 0005)", () => {
   test("nothing is re-posted, nothing still down is lost and nothing owed is dropped", async () => {
     await runMigrations(cutoverUrl);
 
+    // Rows that existed before the column did keep a null message_id.
+    const carried = await rows<{ n: string; withId: string }>(
+      sql`SELECT count(*) AS n, count(message_id) AS "withId" FROM incident_events`,
+      cdb,
+    );
+    expect(Number(carried[0]!.n)).toBeGreaterThan(0);
+    expect(Number(carried[0]!.withId)).toBe(0);
+
     const incidents = await rows<{
       subject: string;
       state: string;
@@ -387,7 +499,7 @@ describe("the cutover from a populated alert_state (migration 0005)", () => {
     expect(await post(cdb)).toMatchObject({ status: "ok", note: "3 posted" });
     expect(messages.get(ID.downOwed)).toStartWith("DOWN: down-owed");
     expect(messages.get(ID.upOwed)).toStartWith("RECOVERED: up-owed");
-    expect([...messages.values()].filter((m) => m.startsWith("DOWN: fresh"))).toHaveLength(1);
+    expect([...messages.values()].filter((m) => m.startsWith("🔴 fresh is DOWN"))).toHaveLength(1);
     expect(messages.has(ID.downPosted)).toBe(false);
     expect(messages.has(ID.upPosted)).toBe(false);
     expect(messages.has(ID.stillDown)).toBe(false);

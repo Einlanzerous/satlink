@@ -79,7 +79,7 @@ describe("judge over several sources", () => {
 
   test("any source down is down", () => {
     const v = judge([http(UP, UP, UP), health(unhealthy, unhealthy, unhealthy)], now);
-    expect(v).toMatchObject({ kind: "down", detail: "its container healthcheck is unhealthy" });
+    expect(v).toMatchObject({ kind: "down", detail: "Container healthcheck unhealthy" });
   });
 
   test("up needs every source that applies", () => {
@@ -107,6 +107,7 @@ interface MemEvent {
   kind: "detected" | "resolved" | "post_ok" | "post_failed";
   clientId: string;
   detail: string;
+  messageId?: string | null;
 }
 
 /** An in-memory incident log with the same contract as the database store. */
@@ -180,15 +181,23 @@ function memoryStore() {
             lastFailedAt: failed.at(-1)?.ts ?? null,
           };
         }),
-    recordPostOk: async (p) => {
+    recordPostOk: async (p, messageId) => {
       events.push({
         incidentId: p.incidentId,
         ts: clock.now(),
         kind: "post_ok",
         clientId: p.clientId,
         detail: "posted",
+        messageId,
       });
     },
+    downMessageId: async (incidentId) =>
+      events.find(
+        (e) =>
+          e.kind === "post_ok" &&
+          e.incidentId === incidentId &&
+          e.clientId === clientIdFor(incidentId, "detected"),
+      )?.messageId ?? null,
     recordPostFailed: async (p, reason) => {
       events.push({
         incidentId: p.incidentId,
@@ -210,17 +219,24 @@ function harness(env: Record<string, string> = FULL_ENV) {
   const mem = memoryStore();
   const delivered = new Map<string, string>();
   const attempts: string[] = [];
+  /** What each attempt replied to, by client_id (null: a plain message). */
+  const replies = new Map<string, string | null>();
+  /** The id Catenary gave each delivered message. */
+  const messageIds = new Map<string, string>();
   let online = true;
   /** Answers `send` with this failure instead of delivering, while set. */
   let sendFails: { reason: string; status?: number } | null = null;
   const client: CatenaryClient = {
     openDirect: async () =>
       online ? { ok: true, value: "conv" } : { ok: false, reason: "catenary down" },
-    send: async (_c, clientId, text) => {
+    send: async (_c, clientId, text, replyTo) => {
       attempts.push(clientId);
+      replies.set(clientId, replyTo);
       if (sendFails) return { ok: false, ...sendFails };
       delivered.set(clientId, text);
-      return { ok: true, value: null };
+      // Catenary answers a replayed client_id with the original message.
+      if (!messageIds.has(clientId)) messageIds.set(clientId, `msg-${messageIds.size + 1}`);
+      return { ok: true, value: messageIds.get(clientId)! };
     },
   };
   const evaluate = createEvaluateTask({ store: mem.store, watched: [WEB], features: [] });
@@ -231,6 +247,8 @@ function harness(env: Record<string, string> = FULL_ENV) {
     ...mem,
     delivered,
     attempts,
+    replies,
+    messageIds,
     evaluate: () => evaluate.run(signal()),
     post: () => post.run(signal()),
     setOnline: (v: boolean) => (online = v),
@@ -327,11 +345,11 @@ describe("the post task", () => {
     const h = harness();
     for (const v of [UP, UP, SICK, SICK, SICK, SICK, SICK, SICK]) await h.check(v);
     expect([...h.delivered.values()]).toEqual([
-      "DOWN: lyceum is failing: unhealthy (http-503). Failing since at least 2026-12-13 19:02 UTC.",
+      "🔴 lyceum is DOWN\nUnhealthy (http-503) · since Dec 13 13:02",
     ]);
     for (const v of [UP, UP, UP, UP]) await h.check(v);
     expect([...h.delivered.values()][1]).toBe(
-      "RECOVERED: lyceum is healthy again. Down about 6 min, from 2026-12-13 19:02 UTC to 2026-12-13 19:08 UTC.",
+      "🟢 lyceum RECOVERED · down 6 min\nDec 13 13:02 → 13:08",
     );
     expect(h.attempts).toHaveLength(2);
     expect(new Set(h.attempts).size).toBe(2);
@@ -340,6 +358,45 @@ describe("the post task", () => {
     expect(clientIdFor(id, "detected")).toBe(clientIdFor(id, "detected"));
     expect(clientIdFor(id, "detected")).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+  });
+
+  test("a recovery is a reply to its DOWN, even when both are sent in the same run", async () => {
+    const h = harness();
+    // The evaluator alone: the DOWN and its recovery are both owed when the poster first runs.
+    for (const v of [GONE, GONE, GONE, UP, UP]) await h.sample(v);
+    expect(h.events.map((e) => e.kind)).toEqual(["detected", "resolved"]);
+    await h.post();
+    const id = h.incidents[0]!.id;
+    const down = h.messageIds.get(clientIdFor(id, "detected"))!;
+    expect(down).toBeTruthy();
+    // Fails if the target is loaded with the owed posts: no id exists then.
+    expect(h.replies.get(clientIdFor(id, "detected"))).toBeNull();
+    expect(h.replies.get(clientIdFor(id, "resolved"))).toBe(down);
+  });
+
+  test("a recovery whose DOWN has no stored id is sent as a plain message", async () => {
+    const h = harness();
+    for (const v of [GONE, GONE, GONE]) await h.check(v);
+    // Posted before ids were kept, or answered without one.
+    h.events.find((e) => e.kind === "post_ok")!.messageId = null;
+    for (const v of [UP, UP]) await h.check(v);
+    expect(h.delivered.size).toBe(2);
+    expect(h.replies.get(clientIdFor(h.incidents[0]!.id, "resolved"))).toBeNull();
+  });
+
+  test("a recovery that waits behind a failing DOWN goes as a reply once the DOWN is through", async () => {
+    const h = harness();
+    for (const v of [GONE, GONE, GONE]) await h.sample(v);
+    h.failSends({ reason: "catenary send failed: HTTP 400", status: 400 });
+    await expect(h.post()).rejects.toThrow();
+    for (const v of [UP, UP]) await h.sample(v);
+    h.failSends(null);
+    h.later(backoffMs(1) + 1);
+    await h.post();
+    const id = h.incidents[0]!.id;
+    expect(h.replies.get(clientIdFor(id, "resolved"))).toBe(
+      h.messageIds.get(clientIdFor(id, "detected")),
     );
   });
 
@@ -375,7 +432,7 @@ describe("the post task", () => {
     await h.sample(UP);
     h.later(20 * 60_000);
     await h.post();
-    expect([...h.delivered.values()].map((t) => t.split(":")[0])).toEqual(["DOWN", "RECOVERED"]);
+    expect([...h.delivered.values()].map((t) => t.slice(0, 2))).toEqual(["🔴", "🟢"]);
   });
 
   test("a failed event waits out a growing gap, then goes again with the same client_id", async () => {
@@ -459,7 +516,7 @@ describe("the post task", () => {
     expect(h.delivered.size).toBe(0);
     h.later(backoffMs(2));
     expect(await h.post()).toMatchObject({ note: "2 posted" });
-    expect([...h.delivered.values()].map((t) => t.split(":")[0])).toEqual(["DOWN", "RECOVERED"]);
+    expect([...h.delivered.values()].map((t) => t.slice(0, 2))).toEqual(["🔴", "🟢"]);
   });
 
   test("a hung Catenary does not delay evaluation", async () => {
@@ -467,7 +524,7 @@ describe("the post task", () => {
     let release: () => void = () => {};
     const hung: CatenaryClient = {
       openDirect: () => new Promise(() => {}),
-      send: () => new Promise((resolve) => (release = () => resolve({ ok: true, value: null }))),
+      send: () => new Promise((resolve) => (release = () => resolve({ ok: true, value: "m" }))),
     };
     const post = createPostTask({ env: FULL_ENV, store: mem.store, client: hung });
     const evaluate = createEvaluateTask({ store: mem.store, watched: [WEB], features: [] });
@@ -520,7 +577,7 @@ describe("the Catenary client", () => {
   test("opens the direct conversation and sends client_id and text with the bearer", async () => {
     const { c, calls } = client(() => Response.json({ id: CONV }));
     expect(await c.openDirect("someone", signal())).toEqual({ ok: true, value: CONV });
-    expect(await c.send(CONV, "cid", "hello", signal())).toEqual({ ok: true, value: null });
+    expect(await c.send(CONV, "cid", "hello", null, signal())).toEqual({ ok: true, value: CONV });
     expect(calls.map((x) => [x.url, JSON.parse(x.init.body as string)])).toEqual([
       ["http://catenary:4012/conversations/direct", { handle: "someone" }],
       [`http://catenary:4012/conversations/${CONV}/messages`, { client_id: "cid", text: "hello" }],
@@ -532,15 +589,32 @@ describe("the Catenary client", () => {
     }
   });
 
+  test("a reply names its target; the message id comes back, or null when the answer has none", async () => {
+    const TARGET = "0b5f3a38-6a0e-4d53-8c0e-6d2e1f0a9b11";
+    const { c, calls } = client(() => Response.json({ id: CONV }));
+    await c.send(CONV, "cid", "hello", TARGET, signal());
+    await c.send(CONV, "cid", "hello", null, signal());
+    expect(calls.map((x) => JSON.parse(x.init.body as string))).toEqual([
+      { client_id: "cid", text: "hello", reply_to_message_id: TARGET },
+      { client_id: "cid", text: "hello" },
+    ]);
+    for (const body of [{}, { id: 4 }, { id: "not-a-uuid" }]) {
+      const odd = client(() => Response.json(body));
+      expect(await odd.c.send(CONV, "cid", "x", null, signal())).toEqual({ ok: true, value: null });
+    }
+    const empty = client(() => new Response(null, { status: 204 }));
+    expect(await empty.c.send(CONV, "cid", "x", null, signal())).toEqual({ ok: true, value: null });
+  });
+
   test("a failure is a fixed phrase: no body, token or error text", async () => {
     const refused = client(() => new Response("secret detail", { status: 401 }));
-    expect(await refused.c.send(CONV, "cid", "x", signal())).toEqual({
+    expect(await refused.c.send(CONV, "cid", "x", null, signal())).toEqual({
       ok: false,
       reason: "catenary send failed: HTTP 401",
       status: 401,
     });
     const redirected = client(() => new Response(null, { status: 302 }));
-    expect(await redirected.c.send(CONV, "cid", "x", signal())).toMatchObject({ ok: false });
+    expect(await redirected.c.send(CONV, "cid", "x", null, signal())).toMatchObject({ ok: false });
     const thrown = client(() => {
       throw new Error("Bearer test-token is not a legal header");
     });
@@ -648,7 +722,7 @@ describe("a container's running state (SATL-181)", () => {
       ],
       at(2),
     );
-    expect(off).toMatchObject({ kind: "down", detail: "its container is not running (exited)" });
+    expect(off).toMatchObject({ kind: "down", detail: "Container not running (exited)" });
   });
 });
 
@@ -717,7 +791,7 @@ describe("the evaluator reads a container's health and its running state", () =>
     ] as const)
       await tick(s, h);
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toContain("DOWN: traefik is failing: its container is gone");
+    expect(sent[0]).toBe("🔴 traefik is DOWN\nContainer gone · since Dec 13 13:05");
     expect(mem.incidents).toMatchObject([{ subject: "traefik", signal: "state" }]);
     for (const [s, h] of [
       [C.running, H.starting],
@@ -726,6 +800,6 @@ describe("the evaluator reads a container's health and its running state", () =>
     ] as const)
       await tick(s, h);
     expect(sent).toHaveLength(2);
-    expect(sent[1]).toContain("RECOVERED: traefik is healthy again");
+    expect(sent[1]).toStartWith("🟢 traefik RECOVERED · down ");
   });
 });

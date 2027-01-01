@@ -71,7 +71,15 @@ export interface AlertStore {
   resolve(incidentId: string, message: string): Promise<boolean>;
   /** `detected` and `resolved` events with neither a `post_ok` nor a give-up, oldest first. */
   owedPosts(): Promise<OwedPost[]>;
-  recordPostOk(post: OwedPost): Promise<void>;
+  /** `messageId` is Catenary's id for the message, or null when its answer carried none. */
+  recordPostOk(post: OwedPost, messageId: string | null): Promise<void>;
+  /**
+   * The Catenary id of an incident's posted `detected` event, or null when it has none: still
+   * owed, given up, posted before ids were kept, or answered without one. Read at the moment a
+   * recovery is sent, never with `owedPosts`: a DOWN and its recovery can be owed in one run, and
+   * the id does not exist until the DOWN has been sent.
+   */
+  downMessageId(incidentId: string): Promise<string | null>;
   recordPostFailed(post: OwedPost, reason: string): Promise<void>;
   /**
    * Open incidents first, then the most recently opened others (for the Alerts page, SATL-185), of
@@ -122,13 +130,19 @@ const inGroup = (group: IncidentGroup) =>
   group === "warnings" ? isWarning : sql`NOT ${isWarning}`;
 
 export function dbAlertStore(db: Db): AlertStore {
-  const logPost = (post: OwedPost, kind: "post_ok" | "post_failed", detail: string) =>
+  const logPost = (
+    post: OwedPost,
+    kind: "post_ok" | "post_failed",
+    detail: string,
+    messageId: string | null = null,
+  ) =>
     db.insert(incidentEvents).values({
       incidentId: post.incidentId,
       ts: clock.now(),
       kind,
       clientId: post.clientId,
       detail,
+      messageId,
     });
 
   return {
@@ -239,9 +253,24 @@ export function dbAlertStore(db: Db): AlertStore {
       }));
     },
 
-    async recordPostOk(post) {
+    async recordPostOk(post, messageId) {
       // The unique (client_id, kind) index makes a second success for one event a no-op.
-      await logPost(post, "post_ok", "posted").onConflictDoNothing();
+      await logPost(post, "post_ok", "posted", messageId).onConflictDoNothing();
+    },
+
+    async downMessageId(incidentId) {
+      const [row] = await db
+        .select({ messageId: incidentEvents.messageId })
+        .from(incidentEvents)
+        .where(
+          and(
+            eq(incidentEvents.incidentId, incidentId),
+            eq(incidentEvents.kind, "post_ok"),
+            eq(incidentEvents.clientId, clientIdFor(incidentId, "detected")),
+          ),
+        )
+        .limit(1);
+      return row?.messageId ?? null;
     },
 
     async recordPostFailed(post, reason) {

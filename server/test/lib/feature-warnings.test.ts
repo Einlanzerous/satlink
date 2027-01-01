@@ -133,10 +133,10 @@ describe("the evaluator's feature source", () => {
     m.feed(...series(0, WARN, OK, OK));
     await tick(m.store);
     expect(m.incidents[0]!.resolvedAt).not.toBeNull();
-    expect(m.incidents[0]!.events[1]).toStartWith("CLEARED:");
+    expect(m.incidents[0]!.events[1]).toStartWith("🟢 switchyard drydock cleared");
   });
 
-  test("removing the entry closes the open warning as CLOSED, never CLEARED", async () => {
+  test("removing the entry closes the open warning as CLOSED, never as cleared", async () => {
     const m = fakeStore();
     m.feed(...series(0, WARN, WARN, WARN));
     await tick(m.store);
@@ -145,7 +145,7 @@ describe("the evaluator's feature source", () => {
     expect(m.incidents[0]!.resolvedAt).not.toBeNull();
     expect(m.incidents[0]!.events[1]).toBe(closedMessage("switchyard", "drydock"));
     expect(m.incidents[0]!.events[1]).toStartWith(RETIRED_PREFIX);
-    expect(m.incidents[0]!.events[1]).not.toContain("CLEARED");
+    expect(m.incidents[0]!.events[1]).not.toContain("cleared");
   });
 
   test("an outage incident for the service is untouched by the retire path", async () => {
@@ -161,7 +161,7 @@ describe("the three texts", () => {
   const warn = (l: Record<string, unknown> | null) =>
     warningMessage(E, new Date("2026-12-30T03:40:00Z"), l);
 
-  test("WARNING says the service is up and names only allowlisted settings and words", () => {
+  test("the warning names the service and feature, and only allowlisted settings and words", () => {
     const m = warn(
       labels([
         { setting: "DRYDOCK_BASE_URL", problem: "unreachable" },
@@ -169,10 +169,10 @@ describe("the three texts", () => {
       ]),
     );
     expect(m).toBe(
-      "WARNING: switchyard is up, but its drydock feature reports a problem: DRYDOCK_BASE_URL unreachable, DRYDOCK_READ_TOKEN token_refused. Since at least 2026-12-30 03:40 UTC.",
+      "🟡 switchyard drydock warning\nDRYDOCK_BASE_URL unreachable, DRYDOCK_READ_TOKEN token_refused · since Dec 29 21:40",
     );
-    expect(m).toContain(" up,");
-    expect(m).not.toMatch(/^(DOWN|RECOVERED):/);
+    // A warning is never drawn as an outage or its recovery.
+    expect(m).not.toMatch(/DOWN|RECOVERED|🔴/);
   });
 
   test("more above 0 appends the count; nothing kept reads a problem it did not name", () => {
@@ -209,11 +209,11 @@ describe("the three texts", () => {
     expect(warn(labels(full, 99)).length).toBeLessThan(1000);
   });
 
-  test("CLEARED and CLOSED words", () => {
+  test("cleared and CLOSED words", () => {
     const a = new Date("2026-12-30T03:40:00Z");
     const b = new Date("2026-12-30T03:52:00Z");
     expect(clearedMessage(E, a, b)).toBe(
-      "CLEARED: switchyard's drydock feature is fine again. Warned about 12 min, from 2026-12-30 03:40 UTC to 2026-12-30 03:52 UTC.",
+      "🟢 switchyard drydock cleared · warned 12 min\nDec 29 21:40 → 21:52",
     );
     expect(closedMessage("switchyard", "drydock")).toBe(
       "CLOSED: switchyard's drydock warning is no longer watched; it was not confirmed fixed.",
