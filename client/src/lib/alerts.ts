@@ -582,7 +582,7 @@ export function watchedTile(r: AlertsResponse): SummaryTile {
     tone: "neutral",
     label: "Watched",
     headline: `${clear} of ${total} clear`,
-    detail: `No open incident · last sweep ${formatTime(e.asOf)}`,
+    detail: `Detection running · last sweep ${formatTime(e.asOf)}`,
     unknown: false,
   };
 }
