@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.24.0](https://github.com/Einlanzerous/satlink/compare/v0.23.1...v0.24.0) (2027-01-01)
+
+
+### Features
+
+* **alerts:** emoji state and a reply for recovery in alert posts (SATL-214) ([#165](https://github.com/Einlanzerous/satlink/issues/165)) ([f921be4](https://github.com/Einlanzerous/satlink/commit/f921be4afa4a1c1bb3657bc9857323e6860a3db2))
+* **alerts:** summary strip, coloured incident steps, post previews and time bar (SATL-215) ([#164](https://github.com/Einlanzerous/satlink/issues/164)) ([dcf8406](https://github.com/Einlanzerous/satlink/commit/dcf8406d436b75bbfaa4a453f7154e98abcbd51b))
+
 ## [0.23.1](https://github.com/Einlanzerous/satlink/compare/v0.23.0...v0.23.1) (2026-12-31)
 
 
