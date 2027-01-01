@@ -251,7 +251,7 @@ describe("the words", () => {
   });
 
   test("each known signal has its own words and an unknown one is named, bounded", () => {
-    for (const s of ["probe", "reach", "container", "state", "migrated"]) {
+    for (const s of ["probe", "reach", "container", "state", "restarts", "migrated"]) {
       expect(signalText(s)).not.toContain("does not know");
     }
     expect(signalText("x".repeat(100))).toContain(`"${"x".repeat(32)}…"`);
