@@ -58,7 +58,7 @@ const down = (
   openedAt: string,
   at: string,
   post: PostState,
-  cause = "unhealthy",
+  cause = "Unhealthy",
 ): AlertEvent => ({
   kind: "detected",
   at,
@@ -113,7 +113,7 @@ function incidents(now: Date): AlertIncident[] {
           ago(2_900),
           ago(2_897),
           { kind: "gave_up", at: ago(1_457) },
-          "unreachable (timeout)",
+          "Unreachable (timeout)",
         ),
         up("svc-echo", ago(2_900), ago(2_850), posted(ago(2_849))),
       ],
