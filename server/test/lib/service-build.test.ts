@@ -1,8 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import { PROBE_STATE_CODES } from "@satlink/shared";
+import {
+  PROBE_STATE_CODES,
+  SERVICE_CHART_SETTLE_MS,
+  SERVICE_RANGES,
+  SERVICE_RANGE_SPECS,
+  type ChartPoint,
+  type ServiceRange,
+} from "@satlink/shared";
+import { JITTER_FRACTION } from "../../src/collector/scheduler";
+import { traefikCollector } from "../../src/collector/collectors/traefik/index";
+import { COMPLETE_LAG_MS, IDLE_CLOSE_MS } from "../../src/collector/collectors/traefik/rollup";
+import type { RollupStore } from "../../src/collector/collectors/traefik/state";
 import { latestKey } from "../../src/overview/shape";
 import { buildService } from "../../src/services/build";
-import type { ServiceSnapshot } from "../../src/services/types";
+import { chartGrid, settleLine } from "../../src/services/chart";
+import type { ChartRow, ServiceSnapshot, TrafficHour } from "../../src/services/types";
 import { collectorStatus } from "../support";
 
 const NOW = new Date("2026-06-01T12:30:00Z");
@@ -35,6 +47,8 @@ const snap = (over: Partial<ServiceSnapshot> = {}): ServiceSnapshot => ({
   traffic: [],
   routerAliases: new Map(),
   trafficHours: [],
+  range: "24h",
+  chartRows: [],
   ledger: null,
   reportedDeploys: [],
   ...over,
@@ -289,5 +303,573 @@ describe("buildService sections", () => {
       "prod",
     );
     expect(r.deploys).toMatchObject({ kind: "value", value: { markers: [] } });
+  });
+});
+
+// --- the chart (SATL-66 row 1) -------------------------------------------------------------------
+describe("the chart", () => {
+  const MIN = 60_000;
+  const at = (hhmm: string, s = 0, day = "2026-06-01") =>
+    new Date(`${day}T${hhmm}:${String(s).padStart(2, "0")}Z`);
+  // A minute's samples exist in the store from this long after the minute begins, as a normally
+  // running collector stores them: `COMPLETE_LAG_MS` + the longest wait for the next tick + the whole
+  // collect timeout. Not a bound: see the guard test.
+  const STORE_LAG_MS = COMPLETE_LAG_MS + 60_000 * (1 + JITTER_FRACTION) + 50_000;
+
+  type Sample = { target: string; metric: string; ts: Date; value: number };
+
+  /** What `readChartRows` does in SQL: settled minutes only, grouped by router, metric and bucket. */
+  const rowsOf = (samples: Sample[], range: ServiceRange, now: Date): ChartRow[] => {
+    const grid = chartGrid(range, now);
+    const groups = new Map<string, ChartRow>();
+    for (const x of samples) {
+      if (x.ts.getTime() < Date.parse(grid.from) || x.ts.getTime() > settleLine(now).getTime())
+        continue;
+      const bucket = Math.floor(x.ts.getTime() / 1000 / grid.bucketSeconds);
+      const key = `${x.target}|${x.metric}|${bucket}`;
+      const g = groups.get(key);
+      if (g) {
+        g.n += 1;
+        g.max = Math.max(g.max, x.value);
+        g.sum += x.value;
+        g.last = new Date(Math.max(g.last.getTime(), x.ts.getTime()));
+      } else
+        groups.set(key, {
+          target: x.target,
+          metric: x.metric,
+          bucket,
+          n: 1,
+          max: x.value,
+          sum: x.value,
+          last: x.ts,
+        });
+    }
+    return [...groups.values()];
+  };
+
+  /** One sample a minute from `from` up to (not including) `to`, for one router and metric. */
+  const minutes = (
+    target: string,
+    metric: string,
+    from: Date,
+    to: Date,
+    value: (m: Date) => number,
+  ): Sample[] => {
+    const out: Sample[] = [];
+    for (let t = from.getTime(); t < to.getTime(); t += MIN)
+      out.push({ target, metric, ts: new Date(t), value: value(new Date(t)) });
+    return out;
+  };
+
+  const traffic = (
+    samples: Sample[],
+    range: ServiceRange,
+    now: Date,
+    over: Partial<ServiceSnapshot> = {},
+  ) =>
+    buildService(snap({ now, range, chartRows: rowsOf(samples, range, now), ...over }), "prod")
+      .prod!.traffic;
+  const points = (t: { chart: unknown }) => (t.chart as { value: ChartPoint[] }).value;
+
+  /** Every minute a normal collector has stored by `now`, for the whole window. */
+  const stored = (
+    target: string,
+    range: ServiceRange,
+    now: Date,
+    req = 10,
+    skip: Date[] = [],
+  ): Sample[] => {
+    const from = new Date(Date.parse(chartGrid(range, now).from));
+    const until = new Date(now.getTime() - STORE_LAG_MS + MIN);
+    return [
+      ...minutes(target, "requests", from, until, () => req),
+      ...minutes(target, "errors_5xx", from, until, () => 1),
+      ...minutes(target, "latency_p95_ms", from, until, () => 40),
+    ].filter((x) => !skip.some((d) => d.getTime() === x.ts.getTime()));
+  };
+
+  test("the preset table gives exactly its buckets on the epoch grid, the last one filling", () => {
+    const now = at("14:12", 30);
+    const expected = {
+      "1h": [60, 60],
+      "3h": [90, 120],
+      "24h": [96, 900],
+      "3d": [72, 3600],
+    } as const;
+    for (const range of SERVICE_RANGES) {
+      const r = buildService(snap({ now, range }), "prod");
+      const [n, b] = expected[range];
+      expect(r.chartWindow).toMatchObject({ range, bucketSeconds: b });
+      const last = Math.floor(now.getTime() / 1000 / b) * b * 1000;
+      expect(Date.parse(r.chartWindow.to)).toBe(last + b * 1000);
+      expect(Date.parse(r.chartWindow.from)).toBe(last - (n - 1) * b * 1000);
+      expect(Date.parse(r.chartWindow.to) - Date.parse(r.chartWindow.from)).toBe(n * b * 1000);
+    }
+  });
+
+  test("a minute is settled five minutes after it begins: the known answer at 14:12:30", () => {
+    const now = at("14:12", 30);
+    const f = traffic(stored("alpha", "24h", now), "24h", now);
+    const pts = points(f);
+    const b1400 = pts.find((p) => p.at === "2026-06-01T14:00:00.000Z")!;
+    expect(b1400.requestRate).toMatchObject({ kind: "value", of: 8, minutes: 8, perMinute: 10 });
+    // the bucket after it (14:15) has no settled minute yet
+    expect(pts.at(-1)!.at).toBe("2026-06-01T14:00:00.000Z");
+    const one = points(traffic(stored("alpha", "1h", now), "1h", now));
+    expect(one.slice(-5).map((p) => p.at.slice(11, 16))).toEqual([
+      "14:08",
+      "14:09",
+      "14:10",
+      "14:11",
+      "14:12",
+    ]);
+    for (const p of one.slice(-5)) {
+      expect(p.requestRate).toEqual({ kind: "unavailable", reason: "pending" });
+      expect(p.p95).toEqual({ kind: "unavailable", reason: "pending" });
+      expect(p.errors5xx).toEqual({ kind: "unavailable", reason: "pending" });
+    }
+    expect(one.at(-6)!.requestRate).toMatchObject({ kind: "value", of: 1, minutes: 1 });
+  });
+
+  test("the settle time covers a normal run of the traefik collector, and says it is not a bound", () => {
+    // A normal run, not a worst case: `WRITE_DEADLINE_MS` (the write is not aborted at it) and a
+    // quiet log (`IDLE_CLOSE_MS`) are not covered, so a minute can still be stored after it settles.
+    const c = traefikCollector({ path: undefined, store: {} as RollupStore });
+    const normalRun = COMPLETE_LAG_MS + c.intervalMs * (1 + JITTER_FRACTION) + c.timeoutMs;
+    expect(normalRun).toBe(3 * MIN + 56_000);
+    expect(SERVICE_CHART_SETTLE_MS).toBeGreaterThanOrEqual(normalRun);
+  });
+
+  test("bucket states at every preset grain: gap, measured zero, not recorded, pending", () => {
+    const now = at("14:12", 30);
+    for (const range of SERVICE_RANGES) {
+      const { bucketSeconds: b } = SERVICE_RANGE_SPECS[range];
+      const grid = chartGrid(range, now);
+      const idxBefore = grid.first + grid.buckets - 8; // a finished bucket, well before the settle line
+      const start = new Date(idxBefore * b * 1000);
+      const end = new Date((idxBefore + 1) * b * 1000);
+      // requests 0 in every minute of the bucket, no other metric
+      const zero = minutes("alpha", "requests", start, end, () => 0);
+      const z = points(traffic(zero, range, now)).find((p) => p.at === start.toISOString())!;
+      expect(z.requestRate).toMatchObject({ kind: "value", perMinute: 0 });
+      expect(z.errors5xx).toEqual({ kind: "unavailable", reason: "no_samples" });
+      // requests above 0 and no 5xx row: not recorded (requests > 0, 5xx a gap)
+      const some = minutes("alpha", "requests", start, end, () => 3);
+      const n = points(traffic(some, range, now)).find((p) => p.at === start.toISOString())!;
+      expect(n.requestRate).toMatchObject({ kind: "value", perMinute: 3 });
+      expect(n.errors5xx).toEqual({ kind: "unavailable", reason: "no_samples" });
+      // settled minutes and no requests row at all: a gap, never 0
+      const g = points(traffic(zero, range, now)).find(
+        (p) => p.at === new Date((idxBefore - 1) * b * 1000).toISOString(),
+      )!;
+      expect(g.requestRate).toEqual({ kind: "unavailable", reason: "no_samples" });
+      // the bucket still filling has no settled minute only when it began less than 5 min ago; the
+      // coarse ones are partial ("so far"), never pending once a minute has settled
+      const tail = points(traffic(zero, range, now)).at(-1)!;
+      const lastOf = tail.requestRate.kind === "value" ? tail.requestRate.of : 0;
+      expect(lastOf).toBeLessThanOrEqual(b / 60);
+      for (const p of points(traffic(zero, range, now))) {
+        if (p.requestRate.kind === "value")
+          expect(p.requestRate.minutes).toBeLessThanOrEqual(p.requestRate.of);
+      }
+    }
+  });
+
+  test("the rate is summed requests over observed minutes, not a sum of per-router means", () => {
+    const now = at("14:12", 30);
+    // 3 d grain: the 12:00 bucket. Router A 10/min for the hour, router B 60/min for its last 10 minutes.
+    const s = [
+      ...minutes("a", "requests", at("12:00"), at("13:00"), () => 10),
+      ...minutes("b", "requests", at("12:50"), at("13:00"), () => 60),
+    ];
+    const t = buildService(
+      snap({
+        now,
+        range: "3d",
+        routerAliases: new Map([["b", "alpha"]]),
+        chartRows: rowsOf(
+          s.map((x) => ({ ...x, target: x.target === "a" ? "alpha" : x.target })),
+          "3d",
+          now,
+        ),
+      }),
+      "prod",
+    ).prod!.traffic;
+    const p = points(t).find((x) => x.at === "2026-06-01T12:00:00.000Z")!;
+    expect(p.requestRate).toMatchObject({ kind: "value", perMinute: 20, minutes: 60, of: 60 });
+  });
+
+  test("normal run and late storage, at each grain, mid-bucket and just after a boundary", () => {
+    for (const now of [at("14:12", 30), at("14:15", 30)]) {
+      for (const range of SERVICE_RANGES) {
+        const pts = points(traffic(stored("alpha", range, now), range, now));
+        for (const p of pts) {
+          if (p.requestRate.kind === "value") {
+            expect(p.requestRate.minutes).toBe(p.requestRate.of);
+          } else {
+            expect(p.requestRate).toEqual({ kind: "unavailable", reason: "pending" });
+          }
+        }
+      }
+    }
+    // Removing one settled minute makes its bucket incomplete (filling or finished), putting it back
+    // makes it whole, and removing an unsettled minute changes nothing.
+    const now = at("14:12", 30);
+    for (const range of SERVICE_RANGES) {
+      const { bucketSeconds: b } = SERVICE_RANGE_SPECS[range];
+      const lost = at("14:03");
+      const bucketAt = new Date(Math.floor(lost.getTime() / 1000 / b) * b * 1000).toISOString();
+      const whole = points(traffic(stored("alpha", range, now), range, now)).find(
+        (p) => p.at === bucketAt,
+      )!;
+      const holed = points(traffic(stored("alpha", range, now, 10, [lost]), range, now)).find(
+        (p) => p.at === bucketAt,
+      )!;
+      if (b === 60)
+        expect(holed.requestRate).toEqual({ kind: "unavailable", reason: "no_samples" });
+      else if (whole.requestRate.kind === "value" && holed.requestRate.kind === "value") {
+        expect(holed.requestRate.of).toBe(whole.requestRate.of);
+        expect(holed.requestRate.minutes).toBe(whole.requestRate.of - 1);
+      } else throw new Error("expected values");
+      const unsettled = points(traffic(stored("alpha", range, now, 10, [at("14:10")]), range, now));
+      expect(unsettled).toEqual(points(traffic(stored("alpha", range, now), range, now)));
+    }
+  });
+
+  test("a quiet log: shaded gaps while it is silent, measured zeros once a line resumes", () => {
+    // Last line 14:00:30: the clock closes minutes for IDLE_CLOSE_MS after it, less the lag.
+    const lastStored =
+      Math.floor((at("14:00", 30).getTime() + IDLE_CLOSE_MS - COMPLETE_LAG_MS) / MIN) * MIN;
+    expect(new Date(lastStored).toISOString()).toBe("2026-06-01T14:08:00.000Z");
+    const silent = [
+      ...minutes("alpha", "requests", at("13:00"), new Date(lastStored + MIN), () => 5),
+    ];
+    const now = at("14:25", 30);
+    const one = points(traffic(silent, "1h", now));
+    const state = (hhmm: string, pts = one) =>
+      pts.find((p) => p.at.slice(11, 16) === hhmm)!.requestRate;
+    for (let m = 9; m <= 20; m++) {
+      expect(state(`14:${String(m).padStart(2, "0")}`)).toEqual({
+        kind: "unavailable",
+        reason: "no_samples",
+      });
+    }
+    for (let m = 21; m <= 25; m++) {
+      expect(state(`14:${String(m).padStart(2, "0")}`)).toEqual({
+        kind: "unavailable",
+        reason: "pending",
+      });
+    }
+    // A line at 14:26:10 (silence over 20 min): zeros for 14:09, 14:10 and 14:16 to 14:25.
+    const later = at("14:35", 30);
+    const resumed = [
+      ...silent,
+      ...[9, 10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25].map((m) => ({
+        target: "alpha",
+        metric: "requests",
+        ts: at(`14:${String(m).padStart(2, "0")}`),
+        value: 0,
+      })),
+    ];
+    const two = points(traffic(resumed, "1h", later));
+    for (const m of [9, 10, 16, 20, 25]) {
+      expect(state(`14:${String(m).padStart(2, "0")}`, two)).toMatchObject({
+        kind: "value",
+        perMinute: 0,
+      });
+    }
+    for (let m = 11; m <= 15; m++) {
+      expect(state(`14:${String(m).padStart(2, "0")}`, two)).toEqual({
+        kind: "unavailable",
+        reason: "no_samples",
+      });
+    }
+    // A line at 14:15:10 (silence of 15 min): zeros for all of 14:09 to 14:14.
+    const short = [
+      ...silent,
+      ...[9, 10, 11, 12, 13, 14].map((m) => ({
+        target: "alpha",
+        metric: "requests",
+        ts: at(`14:${String(m).padStart(2, "0")}`),
+        value: 0,
+      })),
+    ];
+    const three = points(traffic(short, "1h", at("14:25", 30)));
+    for (let m = 9; m <= 14; m++) {
+      expect(state(`14:${String(m).padStart(2, "0")}`, three)).toMatchObject({
+        kind: "value",
+        perMinute: 0,
+      });
+    }
+  });
+
+  test("observed minutes: gaps, a router that appears or disappears, and a first seen at 10:37", () => {
+    const now = at("12:12", 30);
+    const a = (from: string, to: string, t = "alpha") =>
+      minutes(t, "requests", at(from), at(to), () => 10);
+    const bucket = (s: Sample[], hhmm: string) =>
+      points(traffic(s, "3d", now, { routerAliases: new Map([["beta-router", "alpha"]]) })).find(
+        (p) => p.at.slice(11, 16) === hhmm && p.at.startsWith("2026-06-01"),
+      )!;
+    // A leading gap: nothing before 10:37; the only router reads 23 of 60, and gaps before it.
+    const lead = [...a("10:37", "12:00")];
+    expect(bucket(lead, "10:00").requestRate).toMatchObject({ kind: "value", minutes: 23, of: 60 });
+    expect(bucket(lead, "09:00").requestRate).toEqual({
+      kind: "unavailable",
+      reason: "no_samples",
+    });
+    expect(bucket(lead, "11:00").requestRate).toMatchObject({ kind: "value", minutes: 60, of: 60 });
+    // a second router that covers the whole hour makes it 60 of 60, whenever the first appeared
+    const two = [...a("10:37", "12:00"), ...a("10:00", "12:00", "beta-router")];
+    expect(bucket(two, "10:00").requestRate).toMatchObject({ minutes: 60, of: 60 });
+    // a minute missing for every router is missing in its bucket
+    const hole = [...a("11:00", "11:20"), ...a("11:21", "12:00")];
+    expect(bucket(hole, "11:00").requestRate).toMatchObject({ minutes: 59, of: 60 });
+    // trailing gap: the settled part is a gap, the bucket with no settled minute is pending
+    const tail = [...a("11:00", "11:30")];
+    expect(bucket(tail, "11:00").requestRate).toMatchObject({ minutes: 30, of: 60 });
+    expect(bucket(tail, "12:00").requestRate).toMatchObject({
+      kind: "unavailable",
+      reason: "no_samples",
+    });
+  });
+
+  test("the chart's points do not depend on the collector's health; its reading carries main's provenance", () => {
+    const now = at("14:12", 30);
+    const s = stored("alpha", "24h", now);
+    const ok = buildService(
+      snap({ now, range: "24h", chartRows: rowsOf(s, "24h", now), trafficHours: [hourRow(now)] }),
+      "prod",
+    ).prod!.traffic;
+    const failed = buildService(
+      snap({
+        now,
+        range: "24h",
+        chartRows: rowsOf(s, "24h", now),
+        trafficHours: [hourRow(now)],
+        statuses: new Map([
+          ["traefik-rollup", collectorStatus("traefik-rollup", { run: "error" })],
+        ]),
+      }),
+      "prod",
+    ).prod!.traffic;
+    const stale = buildService(
+      snap({
+        now,
+        range: "24h",
+        chartRows: rowsOf(s, "24h", now),
+        trafficHours: [hourRow(now)],
+        statuses: new Map([["traefik-rollup", collectorStatus("traefik-rollup", { stale: true })]]),
+      }),
+      "prod",
+    ).prod!.traffic;
+    expect(points(failed)).toEqual(points(ok));
+    expect(points(stale)).toEqual(points(ok));
+    for (const t of [ok, failed, stale]) {
+      expect(t.chart).toMatchObject({
+        kind: "value",
+        asOf: (t.series24h as { asOf: string }).asOf,
+        stale: (t.series24h as { stale: boolean }).stale,
+      });
+    }
+  });
+
+  const hourRow = (now: Date): TrafficHour => ({
+    target: "alpha",
+    metric: "requests",
+    hourIdx: Math.floor(now.getTime() / 3_600_000),
+    n: 60,
+    max: 10,
+    sum: 600,
+    last: new Date(now.getTime() - 3 * MIN),
+  });
+
+  test("the chart's reading, state by state", () => {
+    const now = at("14:12", 30);
+    const base = (over: Partial<ServiceSnapshot>) =>
+      buildService(snap({ now, ...over }), "prod").prod!.traffic;
+    expect(base({ statuses: statuses("probe", "docker", "ledger") }).chart).toMatchObject({
+      kind: "not_wired",
+    });
+    // no rows, the gate closed: the gate's reading
+    expect(
+      base({
+        statuses: new Map([
+          ["traefik-rollup", collectorStatus("traefik-rollup", { run: "never" })],
+        ]),
+      }).chart,
+    ).toMatchObject({ kind: "unavailable", reason: "collector_not_run" });
+    // no rows, the gate open
+    expect(base({}).chart).toMatchObject({ kind: "unavailable", reason: "not_in_source" });
+    // rows in the 24 h read but none in a 1 h window: a value whose buckets are all gap or pending
+    const only24 = base({ range: "1h", trafficHours: [hourRow(now)] });
+    expect(only24.chart).toMatchObject({ kind: "value" });
+    for (const p of points(only24)) {
+      expect(p.requestRate.kind).toBe("unavailable");
+    }
+    expect(
+      points(only24).some(
+        (p) => p.requestRate.kind === "unavailable" && p.requestRate.reason === "no_samples",
+      ),
+    ).toBe(true);
+    // rows in the 3 d window but none in the 24 h read: a value, while errorRate and wsUpgrades are main's
+    const only3d = base({
+      range: "3d",
+      chartRows: rowsOf(
+        minutes(
+          "alpha",
+          "requests",
+          at("10:00", 0, "2026-05-30"),
+          at("11:00", 0, "2026-05-30"),
+          () => 2,
+        ),
+        "3d",
+        now,
+      ),
+    });
+    expect(only3d.chart).toMatchObject({ kind: "value" });
+    expect(only3d.errorRate).toMatchObject({ kind: "unavailable", reason: "not_in_source" });
+    expect(only3d.wsUpgrades).toMatchObject({ kind: "unavailable", reason: "not_in_source" });
+  });
+
+  test("nothing but the chart changes between presets", () => {
+    const now = at("14:12", 30);
+    const mk = (range: ServiceRange) =>
+      buildService(
+        snap({
+          now,
+          range,
+          trafficHours: [hourRow(now)],
+          chartRows: rowsOf(stored("alpha", range, now), range, now),
+          ledger: {
+            ts: new Date(now.getTime() - MIN),
+            rows: [
+              {
+                subject: "alpha:prod",
+                metric: "delivery_state",
+                value: 1,
+                labels: { service: "alpha", env: "prod" },
+              },
+            ],
+          },
+          reportedDeploys: [
+            {
+              reportedAtS: Math.floor(now.getTime() / 1000) - 5 * 3600,
+              seen: new Date(now.getTime() - MIN),
+            },
+          ],
+        }),
+        "both",
+      );
+    const base = mk("24h");
+    for (const range of SERVICE_RANGES) {
+      const r = mk(range);
+      const t = r.prod!.traffic;
+      expect({
+        p95: t.p95,
+        rate: t.requestRate,
+        err: t.errorRate,
+        ws: t.wsUpgrades,
+        cov: t.coverage,
+      }).toEqual({
+        p95: base.prod!.traffic.p95,
+        rate: base.prod!.traffic.requestRate,
+        err: base.prod!.traffic.errorRate,
+        ws: base.prod!.traffic.wsUpgrades,
+        cov: base.prod!.traffic.coverage,
+      });
+      expect(r.prod!.availability).toEqual(base.prod!.availability);
+      expect(r.prod!.restarts).toEqual(base.prod!.restarts);
+      expect(r.prod!.uptime).toEqual(base.prod!.uptime);
+      expect(r.deploys).toEqual(base.deploys);
+      expect(r.comparison).toEqual(base.comparison);
+      expect(r.delivery).toEqual(base.delivery);
+      expect(r.people).toEqual(base.people);
+      expect(t.series24h).toEqual(base.prod!.traffic.series24h);
+    }
+  });
+
+  describe("chartDeploys", () => {
+    const now = at("14:12", 30);
+    const ts = new Date(now.getTime() - MIN);
+    const ledger = (service = "alpha"): ServiceSnapshot["ledger"] => ({
+      ts,
+      rows: [
+        {
+          subject: `${service}:prod`,
+          metric: "delivery_state",
+          value: 1,
+          labels: { service, env: "prod" },
+        },
+      ],
+    });
+    const claim = (ageMs: number, seenMs = MIN) => ({
+      reportedAtS: Math.floor((now.getTime() - ageMs) / 1000),
+      seen: new Date(now.getTime() - seenMs),
+    });
+    const build = (range: ServiceRange, over: Partial<ServiceSnapshot>) =>
+      buildService(snap({ now, range, ...over }), "prod");
+
+    test("every state deploys has is a state chartDeploys has", () => {
+      const statusesNoLedger = statuses("probe", "docker", "traefik-rollup");
+      expect(build("3d", { statuses: statusesNoLedger }).chartDeploys).toMatchObject({
+        kind: "not_wired",
+      });
+      const failed = new Map([
+        ...statuses("probe", "docker", "traefik-rollup"),
+        ["ledger", collectorStatus("ledger", { run: "error" })] as const,
+      ]);
+      expect(build("3d", { statuses: failed }).chartDeploys).toMatchObject({
+        kind: "unavailable",
+        reason: "collector_error",
+      });
+      expect(build("3d", {}).chartDeploys).toMatchObject({
+        kind: "unavailable",
+        reason: "no_samples",
+      });
+      expect(build("3d", { ledger: ledger() }).chartDeploys).toMatchObject({
+        kind: "unavailable",
+        reason: "no_samples",
+      });
+      expect(
+        build("3d", { ledger: ledger("other"), reportedDeploys: [claim(3600_000)] }).chartDeploys,
+      ).toMatchObject({
+        kind: "unavailable",
+        reason: "not_in_source",
+      });
+    });
+
+    test("a claim 2 d old is a marker on 3 d and not on 24 h; the 24 h readings do not move", () => {
+      const old = claim(2 * 86_400_000, 2 * 86_400_000);
+      const three = build("3d", { ledger: ledger(), reportedDeploys: [old] });
+      const day = build("24h", { ledger: ledger(), reportedDeploys: [old] });
+      expect(three.chartDeploys).toMatchObject({
+        kind: "value",
+        value: { markers: [{ basis: "reported_claim" }] },
+      });
+      expect(day.chartDeploys).toMatchObject({ kind: "value", value: { markers: [] } });
+      // last seen 2 d ago: the 24 h figures read as if the claim had not been read
+      for (const r of [three, day]) {
+        expect(r.deploys).toMatchObject({ kind: "unavailable", reason: "no_samples" });
+        expect(r.comparison.kind === "value" ? r.comparison : null).toBeNull();
+      }
+    });
+
+    test("a future claim is not a marker, and claims outside the window give a value with no marker", () => {
+      const future = { reportedAtS: Math.floor(now.getTime() / 1000) + 3600, seen: ts };
+      expect(
+        build("3d", { ledger: ledger(), reportedDeploys: [future] }).chartDeploys,
+      ).toMatchObject({ kind: "value", value: { markers: [] } });
+      const outside = claim(10 * 86_400_000, MIN);
+      expect(
+        build("3d", { ledger: ledger(), reportedDeploys: [outside] }).chartDeploys,
+      ).toMatchObject({ kind: "value", value: { markers: [] } });
+    });
+
+    test("a deploy 5 h old is a marker on 1 h only if inside: it is outside, and the window is named", () => {
+      const r = build("1h", { ledger: ledger(), reportedDeploys: [claim(5 * 3600_000)] });
+      expect(r.chartDeploys).toMatchObject({ value: { markers: [] } });
+      expect(r.deploys).toMatchObject({ value: { markers: [{ basis: "reported_claim" }] } });
+    });
   });
 });

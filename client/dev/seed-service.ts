@@ -229,6 +229,7 @@ function block(profile: Profile, env: "prod" | "dev", name: string, now: Date): 
       requestRate: traffic
         ? value({ perMinute: dev ? 11.2 : 37.5, windowMinutes: 60 }, now, "traefik")
         : gap("traefik"),
+      chart: gap("traefik"),
       series24h: traffic ? value(points, now, "traefik") : gap("traefik"),
       errorRate: traffic
         ? value(
@@ -294,6 +295,13 @@ export function syntheticService(
     env,
     ...(env !== "dev" ? { prod: block(profile, "prod", name, now) } : {}),
     ...(env !== "prod" && hasDev ? { dev: block(profile, "dev", name, now) } : {}),
+    chartWindow: {
+      range: "24h",
+      from: new Date(now.getTime() - 24 * HOUR).toISOString(),
+      to: now.toISOString(),
+      bucketSeconds: 900,
+    },
+    chartDeploys: gap("ledger"),
     deploys:
       profile === "empty"
         ? gap("ledger", "collector_unavailable")

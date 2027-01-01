@@ -282,6 +282,8 @@ describe("the Service drill-down", () => {
     traffic: [],
     routerAliases: ALIASES,
     trafficHours: [],
+    range: "24h",
+    chartRows: [],
     ledger: null,
     reportedDeploys: [],
     ...over,

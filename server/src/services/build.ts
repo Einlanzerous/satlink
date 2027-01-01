@@ -8,6 +8,7 @@ import {
   PROBE_METRIC,
   TRAFFIC_COVERAGE,
   type Availability,
+  type ChartDeploys,
   type AvailabilityReading,
   type AvailabilityWindow,
   type Comparison,
@@ -40,6 +41,7 @@ import {
 import { attributedTo, hourOf, latestKey, stateOfCode } from "../overview/shape.js";
 import type { LatestSample } from "../overview/types.js";
 import { DAY_MS, HOUR_MS, METRIC } from "../store/types.js";
+import { assembleChart, chartGrid } from "./chart.js";
 import type { ProbeHistory, ServiceSnapshot, TrafficHour } from "./types.js";
 
 const HOURS = 24;
@@ -128,6 +130,7 @@ export function buildService(s: ServiceSnapshot, env: OverviewEnv): ServiceRespo
   const traefikHistory = historyGate(COLLECTOR.traefik);
   const ledger = gate(COLLECTOR.ledger);
   const nowHour = hourOf(s.now);
+  const grid = chartGrid(s.range, s.now);
 
   // --- availability --------------------------------------------------------------------------
   const availabilityOf = (target: string, window: AvailabilityWindow): AvailabilityReading => {
@@ -204,17 +207,34 @@ export function buildService(s: ServiceSnapshot, env: OverviewEnv): ServiceRespo
       rows.filter((r) => r.metric === metric && r.hourIdx === hourIdx);
 
     let series24h: Traffic["series24h"];
+    let chart: Traffic["chart"];
     let errorRate: Traffic["errorRate"];
     let wsUpgrades: Traffic["wsUpgrades"];
     const observed = rows.filter(
       (r) => r.metric === METRIC.requests || r.metric === METRIC.latencyP95Ms,
     );
-    if (!traefikHistory.open) series24h = errorRate = wsUpgrades = traefikHistory.reading;
-    else if (observed.length === 0) {
-      series24h =
-        errorRate =
-        wsUpgrades =
-          traefik.open ? noSamples(traefikHistory, "not_in_source") : traefik.reading;
+    // Rows of the chart's own window count as rows for the chart's reading only: the 24 h figures
+    // stay what they are on a 24 h read, so a 3 d window with rows cannot change them.
+    const chartRows = s.chartRows.filter((r) => attributedTo(r.target, s.routerAliases) === target);
+    const chartObserved = chartRows.filter(
+      (r) => r.metric === METRIC.requests || r.metric === METRIC.latencyP95Ms,
+    );
+    const newest = (rs: ReadonlyArray<{ last: Date }>) =>
+      new Date(Math.max(...rs.map((r) => r.last.getTime())));
+    if (!traefikHistory.open) {
+      series24h = errorRate = wsUpgrades = chart = traefikHistory.reading;
+    } else if (observed.length === 0) {
+      const none = traefik.open ? noSamples(traefikHistory, "not_in_source") : traefik.reading;
+      series24h = errorRate = wsUpgrades = none;
+      // Rows only in the chart's window (3 d, a router silent for the last day) draw the chart.
+      chart =
+        chartObserved.length === 0
+          ? none
+          : {
+              kind: "value",
+              ...provenance(traefikHistory, newest(chartObserved), s.now),
+              value: assembleChart(chartRows, grid, s.now),
+            };
     } else {
       const prov = provenance(
         traefikHistory,
@@ -253,6 +273,8 @@ export function buildService(s: ServiceSnapshot, env: OverviewEnv): ServiceRespo
         };
       });
       series24h = { kind: "value", ...prov, value: points };
+      // The mark is the retained 24 h read's newest sample, as `series24h`'s is.
+      chart = { kind: "value", ...prov, value: assembleChart(chartRows, grid, s.now) };
       const total = (metric: string) =>
         rows.filter((r) => r.metric === metric).reduce((acc, r) => acc + r.sum, 0);
       const requests = total(METRIC.requests);
@@ -287,7 +309,7 @@ export function buildService(s: ServiceSnapshot, env: OverviewEnv): ServiceRespo
         },
       };
     }
-    return { ...current, series24h, errorRate, wsUpgrades, coverage: TRAFFIC_COVERAGE };
+    return { ...current, series24h, chart, errorRate, wsUpgrades, coverage: TRAFFIC_COVERAGE };
   };
 
   // --- one environment ---------------------------------------------------------------------------
@@ -339,9 +361,12 @@ export function buildService(s: ServiceSnapshot, env: OverviewEnv): ServiceRespo
     return read(ledger, s.ledger);
   };
 
-  const claims = s.reportedDeploys
+  // The read reaches back as far as the chart's window; the 24 h figures use only the claims the
+  // ledger saw in the last 24 h, which are exactly the rows they read before the chart had a range.
+  const allClaims = s.reportedDeploys
     .map((d) => ({ at: isoOrNull(d.reportedAtS * 1000), atMs: d.reportedAtS * 1000, seen: d.seen }))
     .filter((d): d is { at: string; atMs: number; seen: Date } => d.at !== null);
+  const claims = allClaims.filter((d) => d.seen.getTime() >= s.now.getTime() - HOURS * HOUR_MS);
   const newestClaim = claims.at(-1);
 
   const deploys = fromLedger<DeployMarkers>((g) =>
@@ -361,6 +386,27 @@ export function buildService(s: ServiceSnapshot, env: OverviewEnv): ServiceRespo
           },
         },
   );
+
+  // The chart's markers: the same claims over the chart's window, with their own states.
+  const chartDeploys = fromLedger<ChartDeploys>((g) => {
+    const newestSeen = allClaims.at(-1);
+    return !newestSeen
+      ? noSamples(g)
+      : {
+          kind: "value",
+          ...provenance(g, newestSeen.seen, s.now),
+          value: {
+            markers: allClaims
+              .filter(
+                (d) =>
+                  d.atMs >= Date.parse(grid.from) &&
+                  d.atMs <= Date.parse(grid.to) &&
+                  d.atMs <= s.now.getTime(),
+              )
+              .map((d) => ({ reportedAt: d.at, basis: DEPLOY_MARKER_BASIS })),
+          },
+        };
+  });
 
   // A reporter's future-dated claim is not a deploy yet, here as in the markers.
   const lastClaim = claims.filter((d) => d.atMs <= s.now.getTime()).at(-1);
@@ -487,6 +533,13 @@ export function buildService(s: ServiceSnapshot, env: OverviewEnv): ServiceRespo
     env,
     ...blocks,
     deploys,
+    chartDeploys,
+    chartWindow: {
+      range: grid.range,
+      from: grid.from,
+      to: grid.to,
+      bucketSeconds: grid.bucketSeconds,
+    },
     comparison,
     delivery,
     people: peopleReading(),

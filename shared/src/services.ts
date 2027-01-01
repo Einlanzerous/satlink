@@ -148,6 +148,8 @@ export interface ChartDeploys {
 }
 
 export interface Traffic {
+  /** The chart: buckets of the selected range, oldest first, the last one still filling. */
+  chart: Reading<ChartPoint[]>;
   /** Worst per-minute p95 over the last hour of data, as on the Overview. */
   p95: Reading<{ ms: number; windowMinutes: number }>;
   requestRate: Reading<{ perMinute: number; windowMinutes: number }>;
@@ -259,6 +261,10 @@ export interface ServiceResponse {
   dev?: ServiceEnvBlock;
   /** From the ledger, whatever `env` is. Only when the ledger collector is available. */
   deploys: Reading<DeployMarkers>;
+  /** The chart's own deploy markers: the ledger's claims inside `chartWindow`, failing independently of `traffic.chart`. */
+  chartDeploys: Reading<ChartDeploys>;
+  /** The window the chart's buckets and markers are for, whatever either reading's kind. */
+  chartWindow: ChartWindow;
   comparison: Reading<Comparison>;
   delivery: Reading<DeliveryPanel>;
   /**
