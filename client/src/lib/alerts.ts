@@ -26,6 +26,7 @@ const KNOWN_SIGNALS = {
   reach: "its reachability check",
   container: "its container healthcheck",
   state: "its container's run state",
+  restarts: "its container's restart count",
   migrated: "the earlier alert log (carried over)",
 } as const;
 type KnownSignal = keyof typeof KNOWN_SIGNALS;

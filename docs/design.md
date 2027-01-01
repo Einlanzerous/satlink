@@ -308,10 +308,49 @@ wakes a phone for a new message, so a post reaches it as a Catenary notification
   (SATL-195) checks daily, on a hosted runner and never on a pull request, that `watch.json` and
   `repos.json` match construct-server's `main` compose, and opens one issue naming what is missing.
   A service is down when any of these readings is, and recovered only when all that apply are
-  healthy. The container source is two readings (SATL-181): the healthcheck (`unhealthy` is down) and the running state
-  (`container_state`, from Docker's `State.Status`): `exited`, `dead`, `created` and `absent` are
-  down, `running` is up, and `restarting`, `paused` and `removing` say nothing. A container looping
-  in `starting` or `restarting` posts nothing (SATL-196).
+  healthy. The container source is three readings: the healthcheck (`unhealthy` is down), the running state
+  (SATL-181; `container_state`, from Docker's `State.Status`): `exited`, `dead`, `created` and `absent` are
+  down, `running` is up, and `restarting`, `paused` and `removing` say nothing; and the restart count
+  (SATL-196, `restarts`), below. A container looping in `starting` or `restarting` alternates states that
+  say nothing, so the count is what sees it.
+- **The restart reading** (SATL-196, `judgeRestarts` in `alerts/judge.ts`). Option A of the thresholds ruling:
+  **3 separate restarts within 15 minutes are down; 10 minutes without a restart close an incident that a loop
+  held open.** From the stored `container_restart_count` samples of the last 30 minutes (the constants `RESTART_K`,
+  `RESTART_G_MS`, `RESTART_W_MS`, `RESTART_Q_MS` and the lookback of twice the window):
+  a _rise_ is a sample whose count is higher than the one before it under the same `container_id`; a new id or a
+  lower count is a _reset_ and never a rise, and a count that jumps by 9 is one rise. Rises are _counted_ oldest
+  first, each at least 2.5 minutes after the last counted one, so a dependency blip (about 9 restarts in a
+  minute) counts once. The _burst_ is the rises after the newest reset and after the subject's newest RECOVERED
+  (`AlertStore.lastResolved`, one read per run; the time is in the `incidents` table, so a restart of Satlink
+  forgets nothing). Opening is the only `down`: K counted rises of the burst within W of the newest sample, with
+  `since` the first and the posted N the sum of the growth of those rises (never newest minus oldest, which a
+  redeploy inside the window makes negative). Holding never returns `down`: while an incident is open that a loop
+  holds (its signal is `restarts`, or the lookback holds K counted rises whatever opened it) the reading is
+  unknown until Q after the newest rise or reset, and until the samples in the lookback span Q, so a hole is not
+  quiet. Otherwise it is `up` on 2 fresh samples. **It joins `judge()` only when it has something to say**: a
+  `down`, or a hold. A probed or reached service whose container has health `none` therefore resolves on its
+  probe alone, at the time and with the end time it had before, and a silent docker collector cannot block it.
+  With no count sample in the lookback the reading has no say, except over an incident it opened (then it is
+  unknown and the incident cannot resolve); nothing turns a missing count into 0.
+- **Where the rule is tested.** `server/test/lib/restart-loop-model.ts` is a seeded model (jittered 60 s ticks,
+  100 seeds per case, moby's restart backoff) that runs the real `judge()` with `task.ts`'s open and resolve
+  conditions; the tests name each case of the plan's results table. The ablations of the plan (each part of
+  the rule removed) were run once as evidence and are not in the code.
+- **What the restart reading cannot do.** A loop of 9 minutes or more between crashes opens nothing, and
+  8 minutes almost never. Time to post is that of the third counted restart: 6 to 8 minutes for a fast
+  loop, about 13 at a 4-minute period, about 22 at 7. RECOVERED is late on purpose, 10 to 13 minutes after the
+  last restart or the recreate that fixed it, and "Down about N min" includes them. A dependency that is down
+  for 6 minutes or more opens a DOWN for each service that crash-loops on it (true while it lasts), and on a
+  container-only service a 3-minute blip followed by one unrelated crash 2 to 12 minutes later opens one. A
+  loop that follows a RECOVERED is counted from that RECOVERED. An outage already open when a loop starts
+  posts RECOVERED and then DOWN; an incident another reading opened over a loop of 5 to 7 minutes forgets it
+  when 15 minutes of samples are missing. Until the run-state readings exist (SATL-213) a container stopped
+  after looping reads as fixed. Every limit is about this reading: a probed service also posts through its
+  probe after 3 bad samples.
+- **`starting` has no rule of its own** (SATL-196 ruling). A container whose health stays `starting` opens
+  nothing: after `start_period`, `retries` failed checks make it `unhealthy`, which is already down, and a
+  loop puts health back to `starting` at every start, which the restart count catches. The longest compose
+  `start_period` is 15 minutes (`amber`, SATL-192); every other is 120 s or less.
 - **Absent is a measurement only from a complete, fresh export.** `absent` (a watched container the
   export does not list: removed) is written by the `docker` collector in the same run that read the
   file, and only when the file passed the freshness rule (`generatedAt` under 90 s old) and the
@@ -329,7 +368,9 @@ wakes a phone for a new message, so a post reaches it as a Catenary notification
   as down either: the samples that would say so cannot be written. That is a documented limit, not worked around. A Catenary outage is reported once it is back.
 - **Thresholds.** 3 failing samples in a row are down and 2 healthy ones are recovered, so a deploy's
   restart posts nothing. A stale sample, a hole over 2 minutes, `unprobed` or a failed source collector
-  is unknown and changes nothing: absence is never down and never recovered.
+  is unknown and changes nothing: absence is never down and never recovered. The restart reading
+  has its own thresholds (above) and cuts at the subject's newest RECOVERED: restarts sampled at or before it
+  do not count towards a new DOWN, so one crash after a RECOVERED cannot post.
 - **Two tasks, one log** (SATL-40). `alerts-evaluate` (every 60 s) judges each watched service from its stored
   samples and opens or resolves an incident; `alerts-post` (every 30 s) sends what the log says is owed. They
   share only the database, so a hung Catenary never delays detection, and neither is a collector (invariant 12).

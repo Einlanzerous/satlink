@@ -206,8 +206,10 @@ and the run is `unavailable` if the file is stale or unreadable, so the alerts s
 unknown after two minutes. A watched container is one whose watch entry has the `container` source
 (`alerts/watch.json`).
 
-Limits: a container in a restart loop alternates `restarting` and `running` and is not down (follow-up
-SATL-196). Postgres fully down cannot post, as Satlink's own state is on it.
+Limits: a container in a restart loop alternates `restarting` and `running`, which say nothing; the alerts
+see it through `container_restart_count` (SATL-196, `docs/design.md` "Alerts"): 3 separate restarts in 15 minutes
+post a DOWN, and a loop of 9 minutes or more between crashes posts nothing. A `starting` health that never
+settles has no rule of its own. Postgres fully down cannot post, as Satlink's own state is on it.
 
 ## Container memory (SATL-45)
 

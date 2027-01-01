@@ -10,6 +10,8 @@ import { createCatenaryClient, type CatenaryClient } from "./catenary.js";
 import {
   METRIC_OF,
   READINGS_OF,
+  RESTART_LOOKBACK_MS,
+  RESTART_SAMPLE_CAP,
   SAMPLES_NEEDED,
   WATCHED,
   downMessage,
@@ -70,6 +72,10 @@ export function createEvaluateTask(deps: EvaluateDeps): Task {
     holdSlotUntilSettled: true,
     async run(signal): Promise<TaskOutcome> {
       const open = new Map((await store.openIncidents()).map((i) => [i.subject, i]));
+      // One read for every subject. It throws when the database does: a failed read is never "no
+      // RECOVERED", which would let restarts from before one count again.
+      const lookbackFrom = new Date(clock.now().getTime() - RESTART_LOOKBACK_MS);
+      const resolved = await store.lastResolved(lookbackFrom);
       let changed = 0;
       for (const w of watched) {
         signal.throwIfAborted();
@@ -78,11 +84,22 @@ export function createEvaluateTask(deps: EvaluateDeps): Task {
             .flatMap((s) => READINGS_OF[s])
             .map(async (source) => ({
               source,
-              samples: await store.newestSamples(w.subject, METRIC_OF[source], SAMPLES_NEEDED),
+              samples:
+                source === "restarts"
+                  ? await store.newestSamples(
+                      w.subject,
+                      METRIC_OF[source],
+                      RESTART_SAMPLE_CAP,
+                      lookbackFrom,
+                    )
+                  : await store.newestSamples(w.subject, METRIC_OF[source], SAMPLES_NEEDED),
             })),
         );
-        const verdict = judge(readings, clock.now());
         const incident = open.get(w.subject);
+        const verdict = judge(readings, clock.now(), {
+          openSignal: incident?.signal ?? null,
+          resolvedAt: resolved.get(w.subject) ?? null,
+        });
         if (verdict.kind === "down" && !incident) {
           const message = downMessage(w, verdict.since, verdict.detail);
           if (

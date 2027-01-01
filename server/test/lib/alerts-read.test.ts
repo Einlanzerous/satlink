@@ -189,7 +189,9 @@ describe("the rules in force", () => {
     expect(rules.map((r) => r.severity)).toEqual(["err", "warn"]);
     expect(rules[1]!.when).toContain("3 checks in a row");
     expect(rules[0]!.when).toContain("3 checks in a row");
+    expect(rules[0]!.when).toContain("3 separate times within 15 minutes");
     expect(rules[0]!.how).toContain("2 good checks");
+    expect(rules[0]!.how).toContain("10 minutes without a restart");
     expect(rules[0]!.how).toContain("24 hours");
   });
 });

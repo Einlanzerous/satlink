@@ -119,6 +119,16 @@ function memoryStore() {
   const store: AlertStore = {
     newestSamples: async (_s, _m, limit) => history.slice(0, limit),
     openIncidents: async () => incidents.filter((i) => i.resolvedAt === null),
+    // Not a contract test: the query is proven against the database in integration/alerts.test.ts.
+    lastResolved: async (since) => {
+      const out = new Map<string, Date>();
+      for (const i of incidents) {
+        if (!i.resolvedAt || i.resolvedAt < since) continue;
+        const had = out.get(i.subject);
+        if (!had || had < i.resolvedAt) out.set(i.subject, i.resolvedAt);
+      }
+      return out;
+    },
     // Not a contract test: the grouping is proven against the database in integration/alerts.test.ts.
     openIncidentGroups: async () => {
       throw new Error("not used by the memory store");

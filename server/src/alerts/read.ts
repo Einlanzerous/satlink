@@ -29,7 +29,15 @@ import {
   warningParts,
   type FeatureEntry,
 } from "./features.js";
-import { DOWN_AFTER, UP_AFTER, WATCHED, type JudgedSample } from "./judge.js";
+import {
+  DOWN_AFTER,
+  RESTART_K,
+  RESTART_Q_MS,
+  RESTART_W_MS,
+  UP_AFTER,
+  WATCHED,
+  type JudgedSample,
+} from "./judge.js";
 import type { EventLog, Incident, LoggedEvent, OutageSpanRow } from "./store.js";
 import type { AlertStore } from "./store.js";
 import { EVALUATE_TASK, POST_TASK, RETRY_WINDOW_MS } from "./task.js";
@@ -119,10 +127,12 @@ export function rulesInForce(): AlertRule[] {
       severity: "err",
       when:
         `One of the ${WATCHED.length} watched services fails ${DOWN_AFTER} checks in a row ` +
-        "(its health probe, its reachability check, its container healthcheck or its container's run state).",
+        "(its health probe, its reachability check, its container healthcheck or its container's run state), " +
+        `or its container restarts ${RESTART_K} separate times within ${RESTART_W_MS / 60_000} minutes (its restart count).`,
       goesTo: "Catenary, as a direct message from the satlink bot",
       how:
-        `Posted once when it opens and once after ${UP_AFTER} good checks in a row. A failed post is ` +
+        `Posted once when it opens and once after ${UP_AFTER} good checks in a row; an outage that a restart loop held open ` +
+        `closes after ${RESTART_Q_MS / 60_000} minutes without a restart. A failed post is ` +
         `retried with the same message id for ${RETRY_WINDOW_MS / 3_600_000} hours. Nothing pages.`,
     },
     {
