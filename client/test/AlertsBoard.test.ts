@@ -330,6 +330,10 @@ describe("the summary strip (SATL-215)", () => {
   test("watched is clear-of-total, with the last sweep, and never says healthy", async () => {
     const w = await board(syntheticAlerts("configured", NOW));
     expect(tile(w, "watched")).toContain("47 of 48 clear");
+    // An incident is open here, so the tile must not say there is none (SATL-222).
+    expect(tile(w, "open")).toContain("1 down");
+    expect(tile(w, "watched")).toContain("Detection running · last sweep");
+    expect(tile(w, "watched")).not.toContain("No open incident");
     expect(tile(w, "watched")).toContain("last sweep");
     expect(tile(w, "watched")).not.toContain("healthy");
   });
