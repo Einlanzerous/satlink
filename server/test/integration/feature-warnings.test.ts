@@ -43,8 +43,12 @@ const store = dbAlertStore(db);
 const wipe = () =>
   db.execute(sql`TRUNCATE samples, incident_events, incidents, alert_state CASCADE`);
 
-const attempts: { clientId: string; text: string; ok: boolean }[] = [];
+const attempts: { clientId: string; text: string; ok: boolean; replyTo: string | null }[] = [];
 const delivered = new Map<string, string>();
+/** The id this Catenary gave each delivered message (a UUID, as the real one does). */
+const messageIds = new Map<string, string>();
+/** The first word of each delivered post's first line, which names its state in any time zone. */
+const states = () => [...delivered.values()].map((t) => t.split(" ")[0]);
 let catenaryStatus = 200;
 const catenary = Bun.serve({
   port: 0,
@@ -53,11 +57,21 @@ const catenary = Bun.serve({
     if (new URL(req.url).pathname === "/conversations/direct") {
       return Response.json({ id: "6f1c2f64-1f0f-4c1e-9b5d-0a1b2c3d4e5f" });
     }
-    const body = (await req.json()) as { client_id: string; text: string };
-    attempts.push({ clientId: body.client_id, text: body.text, ok: catenaryStatus === 200 });
+    const body = (await req.json()) as {
+      client_id: string;
+      text: string;
+      reply_to_message_id?: string;
+    };
+    attempts.push({
+      clientId: body.client_id,
+      text: body.text,
+      ok: catenaryStatus === 200,
+      replyTo: body.reply_to_message_id ?? null,
+    });
     if (catenaryStatus !== 200) return new Response(null, { status: catenaryStatus });
     delivered.set(body.client_id, body.text);
-    return Response.json({});
+    if (!messageIds.has(body.client_id)) messageIds.set(body.client_id, crypto.randomUUID());
+    return Response.json({ id: messageIds.get(body.client_id) });
   },
 });
 const ENV = {
@@ -75,6 +89,7 @@ beforeEach(async () => {
   await wipe();
   attempts.length = 0;
   delivered.clear();
+  messageIds.clear();
   catenaryStatus = 200;
 });
 afterEach(() => {
@@ -186,21 +201,22 @@ describe("a warning on a service that is up", () => {
     expect([...delivered.values()]).toHaveLength(1);
     const [warning] = [...delivered.values()];
     expect(warning).toStartWith(
-      "WARNING: switchyard is up, but its drydock feature reports a problem: DRYDOCK_BASE_URL unreachable.",
+      "🟡 switchyard drydock warning\nDRYDOCK_BASE_URL unreachable · since ",
     );
 
     await minute(13, FINE_BODY);
     await minute(14, FINE_BODY);
     await minute(15, FINE_BODY);
     expect([...delivered.values()]).toHaveLength(2);
-    expect([...delivered.values()][1]).toStartWith(
-      "CLEARED: switchyard's drydock feature is fine again.",
-    );
+    expect([...delivered.values()][1]).toStartWith("🟢 switchyard drydock cleared · warned ");
+    // The clearing answers its warning, whose id came back from its own send.
+    const [warnId, clearId] = [...delivered.keys()];
+    expect(attempts.find((a) => a.clientId === clearId)!.replyTo).toBe(messageIds.get(warnId!)!);
 
     const ids = [...delivered.keys()];
     expect(new Set(ids).size).toBe(2);
     // The failed first attempt and its retry carry one id.
-    const first = attempts.filter((a) => a.text.startsWith("WARNING:"));
+    const first = attempts.filter((a) => a.text.startsWith("🟡"));
     expect(first.length).toBeGreaterThanOrEqual(2);
     expect(new Set(first.map((a) => a.clientId)).size).toBe(1);
     expect(first.some((a) => !a.ok)).toBe(true);
@@ -221,19 +237,15 @@ describe("a warning on a service that is up", () => {
   test("an outage opens beside an open warning and resolves on its own; the warning only on its own ok samples", async () => {
     for (const m of [0, 1, 2]) await minute(m, WARN_BODY);
     for (const m of [3, 4, 5]) await minute(m, DOWN);
-    expect([...delivered.values()].map((t) => t.split(":")[0])).toEqual(["WARNING", "DOWN"]);
+    expect(states()).toEqual(["🟡", "🔴"]);
     for (const m of [6, 7]) await minute(m, WARN_BODY);
-    expect([...delivered.values()].map((t) => t.split(":")[0])).toEqual([
-      "WARNING",
-      "DOWN",
-      "RECOVERED",
-    ]);
+    expect(states()).toEqual(["🟡", "🔴", "🟢"]);
     const state = Object.fromEntries((await incidentsOf()).map((i) => [i.subject, i.state]));
     expect(state).toEqual({ switchyard: "resolved", "switchyard/drydock": "detected" });
     await minute(8, FINE_BODY);
     await minute(9, FINE_BODY);
     expect((await incidentsOf()).every((i) => i.state === "resolved")).toBe(true);
-    expect([...delivered.values()].at(-1)).toStartWith("CLEARED:");
+    expect([...delivered.values()].at(-1)).toStartWith("🟢 switchyard drydock cleared");
   });
 
   test("the database refuses a second unresolved warning for the same subject", async () => {
@@ -246,16 +258,16 @@ describe("a warning on a service that is up", () => {
     ).rejects.toThrow();
   });
 
-  test("removing the entry closes the warning with CLOSED and one post, never CLEARED", async () => {
+  test("removing the entry closes the warning with CLOSED and one post, never cleared", async () => {
     for (const m of [0, 1, 2]) await minute(m, WARN_BODY);
     await minute(3, FINE_BODY, { features: [] });
     await quiet(4, { features: [] });
-    expect([...delivered.values()].map((t) => t.split(":")[0])).toEqual(["WARNING", "CLOSED"]);
+    expect([...delivered.values()].map((t) => t.split(" ")[0])).toEqual(["🟡", "CLOSED:"]);
     const log = await events();
     expect(log.filter((e) => e.kind === "resolved").map((e) => e.detail)).toEqual([
       closedMessage("switchyard", "drydock"),
     ]);
-    expect(log.some((e) => e.detail.startsWith("CLEARED:"))).toBe(false);
+    expect(log.some((e) => e.detail.includes(" cleared · "))).toBe(false);
     // A reader tells the retirement from a fix by a flag, not by text.
     const [incident] = await store.recentIncidents(5, "warnings");
     const logged = await store.eventLog([incident!.id]);
@@ -331,7 +343,7 @@ describe("warnings are not outages in the reads", () => {
       subject: "switchyard/drydock",
       signal: "feature:drydock",
       since: at(-3),
-      message: "WARNING: x",
+      message: "🟡 x",
     });
     const groups = await store.openIncidentGroups();
     expect(groups.outages.map((i) => i.subject)).toEqual(["lyceum"]);
@@ -343,7 +355,7 @@ describe("warnings are not outages in the reads", () => {
     // A resolved warning is still a warning, and the evaluator still sees both.
     expect(await store.openIncidents()).toHaveLength(2);
     const [w] = groups.warnings;
-    await store.resolve(w!.id, "CLEARED: x");
+    await store.resolve(w!.id, "🟢 x cleared");
     expect((await store.openIncidentGroups()).warnings).toEqual([]);
     expect((await store.recentIncidents(10, "warnings")).map((i) => i.state)).toEqual(["resolved"]);
   });
@@ -392,7 +404,7 @@ describe("warnings are not outages in the reads", () => {
       },
     });
     expect(w!.openedAt).toBe(at(0).toISOString());
-    expect(w!.events[0]!.text).toStartWith("WARNING: switchyard is up");
+    expect(w!.events[0]!.text).toStartWith("🟡 switchyard drydock warning");
     expect(warnings.watched).toEqual([
       {
         service: "switchyard",

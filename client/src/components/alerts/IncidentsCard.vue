@@ -222,5 +222,7 @@ p {
   line-height: 1.5;
   color: var(--text-muted);
   overflow-wrap: anywhere;
+  /* A post is two lines (SATL-214): keep the line break, collapse the rest. */
+  white-space: pre-line;
 }
 </style>

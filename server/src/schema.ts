@@ -215,6 +215,8 @@ export const incidentEvents = pgTable(
     kind: text("kind").$type<IncidentEventKind>().notNull(),
     clientId: uuid("client_id").notNull(),
     detail: text("detail").notNull(),
+    /** Catenary's id for the message, on a `post_ok` row; null when it gave none or before SATL-214. */
+    messageId: uuid("message_id"),
   },
   (t) => [
     index("incident_events_incident_idx").on(t.incidentId, t.ts),

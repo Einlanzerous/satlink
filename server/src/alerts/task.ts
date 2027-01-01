@@ -251,9 +251,18 @@ export function createPostTask(deps: PostDeps): Task {
         signal.throwIfAborted();
         // Its predecessor in this incident failed this tick: keep the order.
         if (blocked.has(post.incidentId)) continue;
-        const sent = await client.send(conversation.value, post.clientId, post.text, signal);
+        // Read now, not with the owed posts: this run may have just sent the DOWN it answers.
+        const replyTo =
+          post.kind === "resolved" ? await store.downMessageId(post.incidentId) : null;
+        const sent = await client.send(
+          conversation.value,
+          post.clientId,
+          post.text,
+          replyTo,
+          signal,
+        );
         if (sent.ok) {
-          await store.recordPostOk(post);
+          await store.recordPostOk(post, sent.value);
           posted += 1;
           continue;
         }

@@ -10,7 +10,8 @@ import {
   type FeatureEntry,
   type FeatureProblem,
 } from "../collector/collectors/probe-docker/feature.js";
-import { judgeSource, type JudgedSample } from "./judge.js";
+import { localSpan, localStamp } from "./clock-text.js";
+import { judgeSource, minutesBetween, type JudgedSample } from "./judge.js";
 import featuresFile from "./features.json";
 
 export type { FeatureEntry };
@@ -35,8 +36,6 @@ export const RETIRED_PREFIX = "CLOSED:";
 export function judgeFeature(samples: readonly JudgedSample[], now: Date) {
   return judgeSource("feature", samples, now);
 }
-
-const utc = (d: Date): string => `${d.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
 /**
  * The problems of a stored warn sample, read back through the probe's filter so a row from any other
@@ -88,16 +87,10 @@ export const warningMessage = (
   since: Date,
   labels: Record<string, unknown> | null,
 ): string =>
-  `WARNING: ${e.service} is up, but its ${e.feature} feature reports a problem: ` +
-  `${describeProblems(labels, e)}. Since at least ${utc(since)}.`;
+  `🟡 ${e.service} ${e.feature} warning\n${describeProblems(labels, e)} · since ${localStamp(since)}`;
 
-export function clearedMessage(e: FeatureEntry, warnedSince: Date, okSince: Date): string {
-  const minutes = Math.max(1, Math.round((okSince.getTime() - warnedSince.getTime()) / 60_000));
-  return (
-    `CLEARED: ${e.service}'s ${e.feature} feature is fine again. Warned about ${minutes} min, ` +
-    `from ${utc(warnedSince)} to ${utc(okSince)}.`
-  );
-}
+export const clearedMessage = (e: FeatureEntry, warnedSince: Date, okSince: Date): string =>
+  `🟢 ${e.service} ${e.feature} cleared · warned ${minutesBetween(warnedSince, okSince)} min\n${localSpan(warnedSince, okSince)}`;
 
 /** A retired watch: the warning is closed because nobody watches it any more, not because it is fixed. */
 export const closedMessage = (service: string, feature: string): string =>
