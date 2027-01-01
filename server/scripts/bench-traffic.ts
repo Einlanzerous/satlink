@@ -77,7 +77,8 @@ async function seed(): Promise<void> {
                END
         FROM generate_series(${from.toISOString()}::timestamptz, ${to.toISOString()}::timestamptz, interval '1 minute') AS t(ts),
              bench_series s
-        WHERE s.kind = 'dense' OR random() < 0.02
+        -- sparse: about one minute in fifty, chosen by the row itself (a qual on s alone is evaluated once per series)
+        WHERE s.kind = 'dense' OR (hashtext(s.subject || t.ts::text) & 2147483647) % 50 = 0
         ORDER BY t.ts, s.subject, s.metric
       `);
       process.stdout.write(`seeded day ${days - d}/${days}\r`);
