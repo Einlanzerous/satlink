@@ -525,6 +525,10 @@ p {
   font-family: var(--font-mono);
 }
 
+.name .muted {
+  margin-left: 0.3em;
+}
+
 .muted {
   color: var(--text-muted);
 }
