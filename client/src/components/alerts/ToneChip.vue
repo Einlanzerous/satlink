@@ -12,11 +12,22 @@ defineProps<{
   unknown?: boolean;
   column?: "severity" | "status";
   plain?: boolean;
+  /** Makes the chip a link (SATL-221); `name` is its accessible name and starts with the label. */
+  href?: string | null;
+  name?: string | null;
 }>();
 </script>
 
 <template>
-  <span class="chip" :class="[tone, column, { unknown, plain }]">{{ label }}</span>
+  <a
+    v-if="href"
+    class="chip link"
+    :class="[tone, column, { unknown, plain }]"
+    :href="href"
+    :aria-label="name ?? label"
+    >{{ label }}</a
+  >
+  <span v-else class="chip" :class="[tone, column, { unknown, plain }]">{{ label }}</span>
 </template>
 
 <style scoped>
@@ -75,6 +86,22 @@ defineProps<{
 .neutral {
   background: var(--chip-neutral-bg);
   color: var(--chip-neutral-fg);
+}
+
+/* Same look as the plain chip: the design draws the link as the chip itself, underlined on hover. */
+.link {
+  color: var(--chip-info-fg);
+  text-decoration: none;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+/* The global :focus-visible ring (base.css) stays; this keeps it from being clipped by the chip. */
+.link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .unknown {

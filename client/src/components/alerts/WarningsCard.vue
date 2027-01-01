@@ -96,6 +96,8 @@ const mark = (m: WarningMark) => ({ tone: m.tone, label: m.label, unknown: m.unk
                 :tone="postMark(e.post).tone"
                 :label="postMark(e.post).label"
                 :unknown="postMark(e.post).label === 'Waiting to post'"
+                :href="postMark(e.post).href"
+                :name="postMark(e.post).hrefName"
               />
               <span class="detail">{{ postMark(e.post).detail }}</span>
             </div>

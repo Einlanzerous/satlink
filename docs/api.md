@@ -174,14 +174,14 @@ or a read past 8 s is `503 {"error":"alerts unavailable"}`; built once per 10 s,
   nothing is sent) or `{kind: "configured", lastPostOkAt, poster}`, where `lastPostOkAt` is the newest successful post
   or null (never posted) and `poster` is a reading of `{owed}` (events not yet delivered) from the `alerts-post`
   run. `directPush`, `offBoxHeartbeat` and `switchyardFiling` are `not_wired` with their tickets. The destination is a
-  direct conversation, and nothing that identifies it (URL, token, handle, conversation id) is ever in the response.
+  direct conversation. Nothing that identifies it (internal URL, token, handle, message id or a bare conversation id) is ever in the response. The one exception (SATL-221) is `threadUrl` on a `posted` event, described under `incidents`.
 - `rules`: only the rules in force (today one, `err`), worded from the evaluator's own constants. A list, so a second
   group is another entry.
 - `incidents`: outages only (warnings are in `warnings`), at most 30, open first and then the most recent, each `{id, subject, signal, state: open|resolved,
 openedAt, resolvedAt, events}`. `signal` is the stored reading name as a string (`probe`, `reach`, `container`,
   `state`, `migrated`): the client names a value it does not know in words. `events` are the `detected` and `resolved`
-  events, oldest first, each with `text` (the message) and `post`: `posted {at}`, `owed {failures, lastFailedAt}` (not
-  delivered yet, retrying or unconfigured) or `gave_up {at}` (the 24 hour window ended). Dedup keys are not exposed.
+  events, oldest first, each with `text` (the message) and `post`: `posted {at, threadUrl}`, `owed {failures, lastFailedAt}` (not
+  delivered yet, retrying or unconfigured) or `gave_up {at}` (the 24 hour window ended). Dedup keys are not exposed. `threadUrl` (SATL-221) is `<CATENARY_PUBLIC_URL>/#/c/<conversation id>`, Catenary's only deep link, or null: it is null when `CATENARY_PUBLIC_URL` is unset or the post was recorded before the conversation id was kept (older rows stay null and get no link). It opens the thread, not the message: Catenary has no per-message link. It is the only place a conversation id appears, inside a finished URL at the public origin; the internal `CATENARY_URL`, the handle, the token and the message id never do, and the id is in no log line or error text. It is on `posted` only.
   `moreIncidents` is true when older ones exist.
 - `summary` (SATL-215): what the summary strip needs that the list cannot say. `watched` is how many services the
   evaluator watches, `recoveryChecks` the good checks in a row an open incident waits for, and `week` is

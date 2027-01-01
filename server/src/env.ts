@@ -179,6 +179,27 @@ const Env = z
     CATENARY_ALLOW_HTTP_HOST: blankAsUnset(singleHost()),
     SATLINK_CATENARY_BOT_TOKEN: blankAsUnset(z.string()),
     CATENARY_ALERT_HANDLE: blankAsUnset(z.string().trim()),
+    // Optional, no default (SATL-221): the origin a BROWSER reaches Catenary at, used only to build the
+    // "Posted" chip's link to the thread. Never CATENARY_URL, which is the internal address the bot
+    // token goes to. https, or http only for loopback (checked across fields, below); an origin and
+    // nothing else, because Catenary's deep link is a hash route. Unset means the chip stays text.
+    CATENARY_PUBLIC_URL: blankAsUnset(
+      z
+        .url({ protocol: /^https?$/, message: "must be an http(s) URL" })
+        .refine((v) => hasNoQueryOrFragment(v), { message: "must have no query or fragment" })
+        .refine(
+          // canParse first: a raw TypeError from `new URL` would carry the input into the boot log.
+          (v) => {
+            if (!URL.canParse(v)) return false;
+            const u = new URL(v);
+            return u.pathname === "/" && u.username === "" && u.password === "";
+          },
+          {
+            message: "must be an origin only: no path or userinfo",
+          },
+        )
+        .transform((v) => (URL.canParse(v) ? new URL(v).origin : v)),
+    ),
   })
   .superRefine((env, ctx) => {
     if (env.DOCKER_STATE_FILE !== undefined && env.DOCKER_API_BASE !== undefined) {
@@ -192,6 +213,24 @@ const Env = z
     checkCleartext(ctx, "ARGOSY_URL", env.ARGOSY_URL, env.ARGOSY_ALLOW_HTTP_HOST);
     checkCleartext(ctx, "LYCEUM_URL", env.LYCEUM_URL, env.LYCEUM_ALLOW_HTTP_HOST);
     checkCleartext(ctx, "CATENARY_URL", env.CATENARY_URL, env.CATENARY_ALLOW_HTTP_HOST);
+    // A link a browser follows: cleartext only to loopback, never to the internal host the allow-list
+    // names, and never at the same host as the bot's own address.
+    checkCleartext(ctx, "CATENARY_PUBLIC_URL", env.CATENARY_PUBLIC_URL, undefined, true);
+    if (env.CATENARY_PUBLIC_URL !== undefined && env.CATENARY_URL !== undefined) {
+      const internal = new URL(env.CATENARY_URL);
+      const external = new URL(env.CATENARY_PUBLIC_URL);
+      if (
+        external.hostname === internal.hostname &&
+        external.port === internal.port &&
+        !LOOPBACK.has(external.hostname)
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["CATENARY_PUBLIC_URL"],
+          message: "must not be the address CATENARY_URL points at: that one is internal",
+        });
+      }
+    }
   });
 
 export type Env = z.infer<typeof Env>;
@@ -206,6 +245,8 @@ function checkCleartext(
   urlVar: string,
   raw: string | undefined,
   allowedRaw: string | undefined,
+  // No allow-list variable exists for this URL: the message must not name one.
+  loopbackOnly = false,
 ): void {
   if (raw === undefined || !URL.canParse(raw)) return;
   const u = new URL(raw);
@@ -214,6 +255,14 @@ function checkCleartext(
   if (LOOPBACK.has(host)) return;
   const allowVar = urlVar.replace(/_URL$/, "_ALLOW_HTTP_HOST");
   const allowed = allowedRaw?.toLowerCase();
+  if (loopbackOnly) {
+    ctx.addIssue({
+      code: "custom",
+      path: [urlVar],
+      message: "http is allowed only for localhost, 127.0.0.1 or ::1; use https",
+    });
+    return;
+  }
   if (allowed !== undefined && host === allowed) return;
   ctx.addIssue({
     code: "custom",

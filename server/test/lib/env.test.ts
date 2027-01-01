@@ -231,3 +231,57 @@ describe("CATENARY_URL (SATL-39): the bot token travels only where the other bea
     expect(env.CATENARY_ALERT_HANDLE).toBeUndefined();
   });
 });
+
+describe("CATENARY_PUBLIC_URL (SATL-221)", () => {
+  const parse = (over: Record<string, string>) =>
+    parseEnv({ ...ACCESS_ENV, DATABASE_URL: URL, ...over });
+
+  test("unset or blank is unset, so the chip stays plain text", () => {
+    expect(parse({}).CATENARY_PUBLIC_URL).toBeUndefined();
+    expect(parse({ CATENARY_PUBLIC_URL: " " }).CATENARY_PUBLIC_URL).toBeUndefined();
+  });
+
+  test("an https origin is kept as an origin, a trailing slash dropped", () => {
+    expect(parse({ CATENARY_PUBLIC_URL: "https://chat.example.com/" }).CATENARY_PUBLIC_URL).toBe(
+      "https://chat.example.com",
+    );
+  });
+
+  test("a path, userinfo, query, fragment or non-http scheme is refused", () => {
+    for (const bad of [
+      "https://chat.example.com/app",
+      "https://u:p@chat.example.com",
+      "https://chat.example.com/?x=1",
+      "https://chat.example.com/#/c/1",
+      "javascript:alert(1)",
+      "not a url",
+    ]) {
+      expect(() => parse({ CATENARY_PUBLIC_URL: bad })).toThrow(/CATENARY_PUBLIC_URL/);
+    }
+  });
+
+  test("cleartext http is loopback only: the internal allow-list host never opens it", () => {
+    expect(parse({ CATENARY_PUBLIC_URL: "http://localhost:4012" }).CATENARY_PUBLIC_URL).toBe(
+      "http://localhost:4012",
+    );
+    expect(() => parse({ CATENARY_PUBLIC_URL: "http://chat.example.com" })).toThrow(
+      /CATENARY_PUBLIC_URL/,
+    );
+    expect(() =>
+      parse({
+        CATENARY_URL: "http://catenary:4012",
+        CATENARY_ALLOW_HTTP_HOST: "catenary",
+        CATENARY_PUBLIC_URL: "http://catenary:4012",
+      }),
+    ).toThrow(/CATENARY_PUBLIC_URL/);
+  });
+
+  test("it must not be the address the bot talks to", () => {
+    expect(() =>
+      parse({
+        CATENARY_URL: "https://internal.example.com",
+        CATENARY_PUBLIC_URL: "https://internal.example.com",
+      }),
+    ).toThrow(/internal/);
+  });
+});

@@ -44,19 +44,45 @@ export interface PostMark {
   /** The chip's words, glyph first: the glyph and the words carry it as well as the colour. */
   label: string;
   detail: string;
+  /** Where the chip goes: the Catenary thread (SATL-221), or null for a chip that is only words. */
+  href: string | null;
+  /** The link's accessible name: it starts with the visible label and says what it opens. */
+  hrefName: string | null;
+}
+
+/** Only a web link is followed: a value from the server is never put in an `href` unchecked. */
+function webLink(raw: string | null): string | null {
+  if (raw === null || !URL.canParse(raw)) return null;
+  const { protocol } = new URL(raw);
+  return protocol === "https:" || protocol === "http:" ? raw : null;
 }
 
 /** What became of one message. Exhaustive: a new state is a compile error. */
 export function postMark(post: PostState): PostMark {
   switch (post.kind) {
-    case "posted":
-      // Not green: that a message went out says nothing about the service's health. Not a link
-      // either: Catenary has no permalink to a message, and Satlink does not store the conversation.
-      return { tone: "info", label: `✓ Posted ${formatTime(post.at)}`, detail: "" };
+    case "posted": {
+      // Not green: that a message went out says nothing about the service's health. A link to the
+      // thread, not to the message: Catenary has no permalink to one, so the name does not claim it.
+      const label = `✓ Posted ${formatTime(post.at)}`;
+      const href = webLink(post.threadUrl);
+      return {
+        tone: "info",
+        label,
+        detail: "",
+        href,
+        hrefName: href === null ? null : `${label}, opens the Catenary thread`,
+      };
+    }
     case "owed": {
       // Nothing has been tried yet (or nothing is configured to try): waiting, not failing.
       if (post.failures === 0) {
-        return { tone: "warn", label: "Waiting to post", detail: "Not sent yet." };
+        return {
+          tone: "warn",
+          label: "Waiting to post",
+          detail: "Not sent yet.",
+          href: null,
+          hrefName: null,
+        };
       }
       return {
         tone: "bad",
@@ -64,6 +90,8 @@ export function postMark(post: PostState): PostMark {
         detail: `${post.failures} ${post.failures === 1 ? "try" : "tries"} failed${
           post.lastFailedAt === null ? "" : `, the last at ${formatTime(post.lastFailedAt)}`
         }.`,
+        href: null,
+        hrefName: null,
       };
     }
     case "gave_up":
@@ -71,6 +99,8 @@ export function postMark(post: PostState): PostMark {
         tone: "bad",
         label: "✕ Never posted",
         detail: `Retried for 24 hours and dropped at ${formatTime(post.at)}.`,
+        href: null,
+        hrefName: null,
       };
     default:
       return assertNever(post);

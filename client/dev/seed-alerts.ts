@@ -52,7 +52,11 @@ const localSpan = (from: string, to: string) =>
 const minutesBetween = (from: string, to: string) =>
   Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / MIN));
 
-const posted = (at: string): PostState => ({ kind: "posted", at });
+const posted = (at: string): PostState => ({
+  kind: "posted",
+  at,
+  threadUrl: "https://catenary.example.com/#/c/00000000-0000-4000-8000-0000000000c1",
+});
 const down = (
   subject: string,
   openedAt: string,

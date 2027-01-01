@@ -176,15 +176,14 @@ Overview's Open alerts tile reads the same evaluator reading and links here.
   service large, `since HH:MM · N min`, and a dashed "Recovery: waiting for N healthy checks in a row" step; a resolved
   one shows RECOVERED, `HH:MM → HH:MM · down N min` and a time bar with the down span marked. Down and Recovered are
   steps with ▼/▲ markers. Under each step is the exact stored text, plain (neither Catenary client renders markdown, so
-  none is interpreted here), and a chip: `✓ Posted HH:MM` (not a link: Catenary has no message permalink and Satlink does
-  not store the conversation id), `✕ Not posted · retrying`, `✕ Never posted` or "Waiting to post". Resolved incidents
+  none is interpreted here), and a chip: `✓ Posted HH:MM` (a link to the Catenary thread when the response carries a `threadUrl`, SATL-221; it opens the thread and not the message, because Catenary has no message permalink, so its accessible name says "opens the Catenary thread"; same tab, with a visible focus ring; plain text without one), `✕ Not posted · retrying`, `✕ Never posted` or "Waiting to post". Resolved incidents
   older than 24 hours fold behind "Show N older incidents", except the newest one and any with an undelivered post. A card
   has `id="incident-<uuid>"`, and `/alerts#incident-<uuid>` scrolls to it (opening the fold if needed): that is the link a
   post can carry. Times are the browser's local time.
 - Departures from the design: no "Send a test page" or "Quiet hours" button (no non-GET route exists); Direct push,
   Off-box heartbeat and Switchyard filing are drawn not wired, and the Switchyard panel is left out; only the rules in
   force are listed; the Catenary thread panel is Satlink's own incident list in Satlink's theme (not a copy of the
-  conversation, no Acknowledge or Open incident buttons, no "Open in Catenary" link); the channel is the bot's direct
+  conversation, no Acknowledge or Open incident buttons, no "Open in Catenary" button; the only link is the Posted chip's); the channel is the bot's direct
   message, not `#ops`; the page heading is the menu entry's board title.
 - **Warnings group** (SATL-201, `components/alerts/WarningsCard.vue`, under the incidents card): a service that is up
   with an optional feature reporting a problem (SATL-193) is listed apart from the outages and is not in the

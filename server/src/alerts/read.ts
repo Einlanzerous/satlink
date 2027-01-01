@@ -48,10 +48,13 @@ export const WARNING_STALE_MS = 5 * 60_000;
 
 export type AlertsEnv = Pick<
   Env,
-  "CATENARY_URL" | "SATLINK_CATENARY_BOT_TOKEN" | "CATENARY_ALERT_HANDLE"
+  "CATENARY_URL" | "SATLINK_CATENARY_BOT_TOKEN" | "CATENARY_ALERT_HANDLE" | "CATENARY_PUBLIC_URL"
 >;
 
-/** Neither the URL, the token nor the handle ever reaches the response; only whether all three are set. */
+/**
+ * Neither the URL, the token nor the handle ever reaches the response; only whether all three are set.
+ * The one thing that does is `threadUrl`, built from the public origin (SATL-221).
+ */
 export function catenaryConfigured(env: AlertsEnv): boolean {
   return Boolean(env.CATENARY_URL && env.SATLINK_CATENARY_BOT_TOKEN && env.CATENARY_ALERT_HANDLE);
 }
@@ -80,8 +83,27 @@ function taskReading<T>(
   };
 }
 
-function postState(e: LoggedEvent): PostState {
-  if (e.postedAt) return { kind: "posted", at: e.postedAt.toISOString() };
+/**
+ * The one link the response carries toward Catenary (SATL-221): the public origin plus the thread's
+ * hash route, built here so the response holds a ready-made URL and never the conversation id, the
+ * handle, the token or the internal address on their own. Null when either half is missing.
+ */
+export function threadUrl(
+  publicUrl: string | undefined,
+  conversationId: string | null,
+): string | null {
+  if (!publicUrl || !conversationId) return null;
+  return `${publicUrl}/#/c/${encodeURIComponent(conversationId)}`;
+}
+
+function postState(e: LoggedEvent, publicUrl: string | undefined): PostState {
+  if (e.postedAt) {
+    return {
+      kind: "posted",
+      at: e.postedAt.toISOString(),
+      threadUrl: threadUrl(publicUrl, e.conversationId),
+    };
+  }
   if (e.gaveUpAt) return { kind: "gave_up", at: e.gaveUpAt.toISOString() };
   return {
     kind: "owed",
@@ -120,6 +142,8 @@ export interface AlertsInput {
   now: Date;
   statuses: ReadonlyMap<string, CollectorStatus>;
   configured: boolean;
+  /** `CATENARY_PUBLIC_URL`: the origin a browser reaches Catenary at, or unset. */
+  catenaryPublicUrl?: string | undefined;
   /** Open ones first; may hold one more than `INCIDENTS_SHOWN`. */
   incidents: readonly Incident[];
   log: EventLog;
@@ -173,7 +197,12 @@ export function buildAlerts(i: AlertsInput): AlertsResponse {
   const retiredIds = new Set(i.log.filter((e) => e.retired).map((e) => e.incidentId));
   for (const e of i.log) {
     const list = byIncident.get(e.incidentId) ?? [];
-    list.push({ kind: e.kind, at: e.ts.toISOString(), text: e.text, post: postState(e) });
+    list.push({
+      kind: e.kind,
+      at: e.ts.toISOString(),
+      text: e.text,
+      post: postState(e, i.catenaryPublicUrl),
+    });
     byIncident.set(e.incidentId, list);
   }
   const incidents: AlertIncident[] = shown.map((x) => ({
@@ -317,6 +346,7 @@ export function createAlerts(deps: AlertsDeps): AlertsSource {
         now,
         statuses: new Map(list.map((c) => [c.name, c])),
         configured: catenaryConfigured(deps.env),
+        catenaryPublicUrl: deps.env.CATENARY_PUBLIC_URL,
         incidents,
         log,
         lastPostOk,

@@ -35,6 +35,8 @@ const MIN = 60_000;
 const realNow = clock.now;
 const realLog = console.log;
 
+const CONVERSATION = "6f1c2f64-1f0f-4c1e-9b5d-0a1b2c3d4e5f";
+const PUBLIC = "https://catenary.example.com";
 const SECRETS = {
   CATENARY_URL: "http://catenary-secret-host:4012",
   SATLINK_CATENARY_BOT_TOKEN: "tok-secret-value",
@@ -140,6 +142,53 @@ describe("GET /api/alerts: the gate", () => {
 });
 
 describe("GET /api/alerts: the log", () => {
+  test("a posted event links to the thread only with the public origin and a stored id (SATL-221)", async () => {
+    const inc = await down("svc-a", 20);
+    const posts = await store.owedPosts();
+    await store.recordPostOk(posts[0]!, "e1f2a3b4-0000-4000-8000-000000000001", CONVERSATION);
+    const withOrigin = { ...SECRETS, CATENARY_PUBLIC_URL: PUBLIC };
+    const link = `${PUBLIC}/#/c/${CONVERSATION}`;
+
+    const linked = await alertsOf(running, withOrigin);
+    expect(linked.body.incidents[0]!.events[0]!.post).toMatchObject({
+      kind: "posted",
+      threadUrl: link,
+    });
+
+    // The origin unset: the same row, no link.
+    const unset = await alertsOf(running, SECRETS);
+    expect(unset.body.incidents[0]!.events[0]!.post).toMatchObject({
+      kind: "posted",
+      threadUrl: null,
+    });
+
+    // A row posted before the id was kept: no link, even with the origin set.
+    await db.execute(sql`UPDATE incident_events SET conversation_id = NULL WHERE kind = 'post_ok'`);
+    const old = await alertsOf(running, withOrigin);
+    expect(old.body.incidents[0]!.events[0]!.post).toMatchObject({
+      kind: "posted",
+      threadUrl: null,
+    });
+    expect(inc.id).toBe(old.body.incidents[0]!.id);
+  });
+
+  test("failed and pending posts carry no link even when an id is stored on the incident's other rows (SATL-221)", async () => {
+    await down("svc-pending", 30);
+    await down("svc-failed", 20);
+    await down("svc-gone", 10);
+    const posts = await store.owedPosts();
+    const by = (s: string) => posts.find((p) => p.text.includes(s))!;
+    await store.recordPostFailed(by("svc-failed"), "catenary send failed: HTTP 502");
+    await store.recordPostFailed(by("svc-gone"), GAVE_UP);
+    const { body } = await alertsOf(running, { ...SECRETS, CATENARY_PUBLIC_URL: PUBLIC });
+    const kinds = Object.fromEntries(body.incidents.map((i) => [i.subject, i.events[0]!.post]));
+    expect(kinds["svc-pending"]).toMatchObject({ kind: "owed", failures: 0 });
+    expect(kinds["svc-failed"]).toMatchObject({ kind: "owed", failures: 1 });
+    expect(kinds["svc-gone"]).toMatchObject({ kind: "gave_up" });
+    for (const p of Object.values(kinds)) expect("threadUrl" in p).toBe(false);
+    expect(JSON.stringify(body)).not.toContain("/#/c/");
+  });
+
   test("an empty log is empty incidents and a measured 0, with the evaluator running", async () => {
     const { body } = await alertsOf();
     expect(body.incidents).toEqual([]);
@@ -155,6 +204,7 @@ describe("GET /api/alerts: the log", () => {
     await store.recordPostOk(
       posts.find((p) => p.incidentId === old.id && p.kind === "detected")!,
       null,
+      CONVERSATION,
     );
     const resolved = posts.find((p) => p.incidentId === old.id && p.kind === "resolved")!;
     await store.recordPostFailed(resolved, "catenary send failed: HTTP 502");
@@ -219,6 +269,28 @@ describe("GET /api/alerts: the log", () => {
       sql`SELECT client_id FROM incident_events`,
     );
     for (const r of stored) expect(raw).not.toContain(r.client_id);
+  });
+
+  test("the link is the only trace of the conversation: no internal URL, handle, token or message id (SATL-221)", async () => {
+    await down("svc-a", 5);
+    const [post] = await store.owedPosts();
+    const messageId = "e1f2a3b4-0000-4000-8000-000000000009";
+    await store.recordPostOk(post!, messageId, CONVERSATION);
+    const env = { ...SECRETS, CATENARY_PUBLIC_URL: PUBLIC };
+    const raw = await (
+      await appFor(running, env).request("/api/alerts", { headers: ASSERTION })
+    ).text();
+    const link = `${PUBLIC}/#/c/${CONVERSATION}`;
+    expect(raw).toContain(link);
+    // Take the one sanctioned link out, and nothing else names the conversation.
+    const rest = raw.replaceAll(link, "");
+    for (const secret of Object.values(SECRETS)) expect(rest).not.toContain(secret);
+    expect(rest).not.toContain("catenary-secret");
+    expect(rest).not.toContain(CONVERSATION);
+    expect(rest).not.toContain(messageId);
+    expect(rest).not.toMatch(/client_?id|conversation|Bearer/i);
+    // The internal address is not what the link is built from.
+    expect(link).not.toContain("catenary-secret");
   });
 
   test("unconfigured, incidents are still listed and the channel says it is not configured", async () => {

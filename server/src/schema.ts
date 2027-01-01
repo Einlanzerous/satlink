@@ -217,6 +217,8 @@ export const incidentEvents = pgTable(
     detail: text("detail").notNull(),
     /** Catenary's id for the message, on a `post_ok` row; null when it gave none or before SATL-214. */
     messageId: uuid("message_id"),
+    /** The conversation the message went to, on a `post_ok` row; null before SATL-221. Never in a log line or an error. */
+    conversationId: uuid("conversation_id"),
   },
   (t) => [
     index("incident_events_incident_idx").on(t.incidentId, t.ts),

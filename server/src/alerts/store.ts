@@ -89,8 +89,11 @@ export interface AlertStore {
   resolve(incidentId: string, message: string): Promise<boolean>;
   /** `detected` and `resolved` events with neither a `post_ok` nor a give-up, oldest first. */
   owedPosts(): Promise<OwedPost[]>;
-  /** `messageId` is Catenary's id for the message, or null when its answer carried none. */
-  recordPostOk(post: OwedPost, messageId: string | null): Promise<void>;
+  /**
+   * `messageId` is Catenary's id for the message, or null when its answer carried none.
+   * `conversationId` is the direct conversation it went to (SATL-221), kept so the page can link to the thread.
+   */
+  recordPostOk(post: OwedPost, messageId: string | null, conversationId: string): Promise<void>;
   /**
    * The Catenary id of an incident's posted `detected` event, or null when it has none: still
    * owed, given up, posted before ids were kept, or answered without one. Read at the moment a
@@ -123,6 +126,8 @@ export interface LoggedEvent {
   text: string;
   /** The newest `post_ok` for it, or null. */
   postedAt: Date | null;
+  /** The conversation the newest `post_ok` went to; null when unposted or posted before SATL-221. */
+  conversationId: string | null;
   failures: number;
   lastFailedAt: Date | null;
   /** The retries ended (`GAVE_UP`) at this time, or null. */
@@ -158,6 +163,7 @@ export function dbAlertStore(db: Db): AlertStore {
     kind: "post_ok" | "post_failed",
     detail: string,
     messageId: string | null = null,
+    conversationId: string | null = null,
   ) =>
     db.insert(incidentEvents).values({
       incidentId: post.incidentId,
@@ -166,6 +172,7 @@ export function dbAlertStore(db: Db): AlertStore {
       clientId: post.clientId,
       detail,
       messageId,
+      conversationId,
     });
 
   return {
@@ -276,9 +283,9 @@ export function dbAlertStore(db: Db): AlertStore {
       }));
     },
 
-    async recordPostOk(post, messageId) {
+    async recordPostOk(post, messageId, conversationId) {
       // The unique (client_id, kind) index makes a second success for one event a no-op.
-      await logPost(post, "post_ok", "posted", messageId).onConflictDoNothing();
+      await logPost(post, "post_ok", "posted", messageId, conversationId).onConflictDoNothing();
     },
 
     async downMessageId(incidentId) {
@@ -328,6 +335,8 @@ export function dbAlertStore(db: Db): AlertStore {
           detail: sql<boolean>`bool_or(${incidentEvents.detail} = ${GAVE_UP})`,
           n: count(),
           last: max(incidentEvents.ts),
+          // One success per client_id (unique index), so the max is that one row's value.
+          conversation: sql<string | null>`max(${incidentEvents.conversationId}::text)`,
         })
         .from(incidentEvents)
         .where(
@@ -337,11 +346,11 @@ export function dbAlertStore(db: Db): AlertStore {
           ),
         )
         .groupBy(incidentEvents.clientId, incidentEvents.kind);
-      const ok = new Map<string, Date>();
+      const ok = new Map<string, { at: Date; conversation: string | null }>();
       const failed = new Map<string, { n: number; last: Date | null; gaveUp: boolean }>();
       for (const p of posts) {
         if (p.kind === "post_ok") {
-          if (p.last) ok.set(p.clientId, p.last);
+          if (p.last) ok.set(p.clientId, { at: p.last, conversation: p.conversation });
         } else {
           failed.set(p.clientId, { n: Number(p.n), last: p.last, gaveUp: p.detail });
         }
@@ -353,7 +362,8 @@ export function dbAlertStore(db: Db): AlertStore {
           kind: e.kind as PostableKind,
           ts: e.ts,
           text: e.detail,
-          postedAt: ok.get(e.clientId) ?? null,
+          postedAt: ok.get(e.clientId)?.at ?? null,
+          conversationId: ok.get(e.clientId)?.conversation ?? null,
           // A give-up row is the end of the retries, not a failed attempt.
           failures: f ? Math.max(0, f.n - (f.gaveUp ? 1 : 0)) : 0,
           lastFailedAt: f?.last ?? null,

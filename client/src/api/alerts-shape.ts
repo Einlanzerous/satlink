@@ -11,7 +11,7 @@ const nullableTime = (x: unknown): boolean => x === null || time(x);
 
 const post = (p: unknown): boolean =>
   rec(p) &&
-  ((p.kind === "posted" && time(p.at)) ||
+  ((p.kind === "posted" && time(p.at) && (p.threadUrl === null || str(p.threadUrl))) ||
     (p.kind === "owed" && num(p.failures) && nullableTime(p.lastFailedAt)) ||
     (p.kind === "gave_up" && time(p.at)));
 

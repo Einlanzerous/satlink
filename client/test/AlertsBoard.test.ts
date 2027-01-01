@@ -260,8 +260,10 @@ describe("the words", () => {
 
   test("each post state has its own mark", () => {
     const at = NOW.toISOString();
-    expect(postMark({ kind: "posted", at }).tone).toBe("info");
-    expect(postMark({ kind: "posted", at }).label).toMatch(/^✓ Posted (\d+ \w+ )?\d\d:\d\d$/);
+    expect(postMark({ kind: "posted", at, threadUrl: null }).tone).toBe("info");
+    expect(postMark({ kind: "posted", at, threadUrl: null }).label).toMatch(
+      /^✓ Posted (\d+ \w+ )?\d\d:\d\d$/,
+    );
     expect(postMark({ kind: "owed", failures: 0, lastFailedAt: null }).detail).toBe(
       "Not sent yet.",
     );
@@ -434,7 +436,7 @@ describe("folding older incidents (SATL-215)", () => {
     resolvedAt: at(endedHoursAgo),
     events: [{ kind: "resolved", at: at(endedHoursAgo), text: "x", post }],
   });
-  const ok: PostState = { kind: "posted", at: at(1) };
+  const ok: PostState = { kind: "posted", at: at(1), threadUrl: null };
 
   test("open and recent stay, the newest resolved stays, the rest fold", () => {
     const list = [
@@ -459,5 +461,54 @@ describe("folding older incidents (SATL-215)", () => {
     const s = splitIncidents([resolved("newest", 40, ok), resolved("lost", 200, gone)], now);
     expect(s.full.map((i) => i.id)).toEqual(["newest", "lost"]);
     expect(s.older).toEqual([]);
+  });
+});
+
+describe("the Posted chip's link (SATL-221)", () => {
+  const at = NOW.toISOString();
+  const thread = "https://catenary.example.com/#/c/00000000-0000-4000-8000-0000000000c1";
+
+  test("a thread link makes the chip a link whose name does not claim the message", () => {
+    const m = postMark({ kind: "posted", at, threadUrl: thread });
+    expect(m.href).toBe(thread);
+    expect(m.hrefName?.startsWith(m.label)).toBe(true);
+    expect(m.hrefName).toContain("opens the Catenary thread");
+    expect(m.hrefName).not.toMatch(/message|post\b/i);
+  });
+
+  test("no link, a non-web link, or an unparseable one stays words", () => {
+    for (const threadUrl of [null, "javascript:alert(1)", "data:text/html,x", "not a url"]) {
+      const m = postMark({ kind: "posted", at, threadUrl });
+      expect(m.href).toBeNull();
+      expect(m.hrefName).toBeNull();
+    }
+    expect(postMark({ kind: "owed", failures: 2, lastFailedAt: at }).href).toBeNull();
+    expect(postMark({ kind: "gave_up", at }).href).toBeNull();
+  });
+
+  test("the board draws an anchor for a linked post and a span for an unlinked one", async () => {
+    const body = syntheticAlerts("configured", NOW);
+    const w = await board(body);
+    const links = w.findAll("a[href^='https://catenary.example.com/#/c/']");
+    expect(links.length).toBeGreaterThan(0);
+    for (const a of links) {
+      expect(a.attributes("aria-label")).toContain("opens the Catenary thread");
+      expect(a.attributes("target")).toBeUndefined();
+    }
+    const stripped = JSON.parse(
+      JSON.stringify(body).replaceAll(/"threadUrl":"[^"]*"/g, '"threadUrl":null'),
+    ) as AlertsResponse;
+    const plain = await board(stripped);
+    expect(plain.findAll("a[href*='/#/c/']")).toHaveLength(0);
+    expect(plain.text()).toContain("✓ Posted");
+  });
+
+  test("the shape check accepts null and a string, and refuses a missing field", () => {
+    const body = syntheticAlerts("configured", NOW);
+    expect(isAlerts(body)).toBe(true);
+    const missing = JSON.parse(
+      JSON.stringify(body).replaceAll(/,"threadUrl":"[^"]*"/g, ""),
+    ) as unknown;
+    expect(isAlerts(missing)).toBe(false);
   });
 });
