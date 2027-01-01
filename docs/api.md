@@ -421,12 +421,12 @@ matches no probe target is not a row. Container names are compose service names 
 does not rename them; a deployment whose container names differ shows `not_in_source` on every
 Docker section, which is the join telling the truth.
 
-## `GET /api/services/{name}?env=prod|dev|both` (SATL-30)
+## `GET /api/services/{name}?env=prod|dev|both&range=1h|3h|24h|3d` (SATL-30)
 
 The Service board's one read (the board is SATL-47). Types: `shared/src/services.ts`
 (`ServiceResponse`). It uses the Overview's reading union and every rule above ("no data is never a
 number", `stale`, `lastGoodAt`, fixed `reason` classes). `env` is validated as on the Overview (default
-`prod`; junk, repeated or `env[]` is `400`). Errors: `403` from the gate; `404 {"error":"not found"}`
+`prod`; junk, repeated or `env[]` is `400`). `range` (SATL-217) is one of `1h`, `3h`, `24h`, `3d`, default `24h`, and it sets only the chart and its deploy band: the tiles, the 24 h figures and the WebSocket count do not follow it. A repeated, bracketed or unknown `range` is `400` with a fixed body that does not echo the input; `from` and `to` in any form are `400 {"error":"from and to are not accepted"}` (a custom range is SATL-218). Errors: `403` from the gate; `404 {"error":"not found"}`
 for a name that is not a registered service (fixed body, the input is never echoed; a dev face such
 as `alpha-dev` is not a name); `503 {"error":"service unavailable"}` for a store failure or a read
 past 8 s, with no cause. A path under `/api/services/` that names no service (`/api/services/`, a second
@@ -436,8 +436,8 @@ segment) gets the same fixed `404` body.
 stripped (as in "Service identity and the joins"). The name is looked up in that list first, so an
 unknown one costs a set lookup: it reaches neither the cache nor the store, and the store reads take
 only the registered target names, as bound parameters, never the request text. Builds are coalesced
-per `(env, name)` and served for 15 s (`SERVICE_CACHE_TTL_MS`, `generatedAt` is the build time); the cache holds at
-most one entry per registered service and env (oldest out), a failed build is never cached, and it sits behind the gate.
+per `(env, range, name)` and served for 15 s (`SERVICE_CACHE_TTL_MS`, `generatedAt` is the build time); the cache holds at
+most one entry per registered service, env and range (oldest out), a failed build is never cached, and it sits behind the gate.
 
 ### Sections
 
@@ -460,12 +460,16 @@ most one entry per registered service and env (oldest out), a failed build is ne
   in a week read as 100%. `unprobed` samples are in neither count: a service that is only unprobed
   reads `unprobed`, never 100%. Samples dated after now are in no window. History is not gated by
   the probe's latest run (as the Overview's `series24h`) but is stale when that run failed.
-- `traffic`: `p95` and `requestRate` as on the Overview (the last hour of data); `series24h`, 24
-  hourly points oldest first, the last the current partial hour, each with `p95` (worst per-minute p95
-  of the hour), `requestRate` (mean per minute, summed across the service's routers), `minutes`
-  (samples) and `errors5xx` (the hour's 5xx count; the collector writes `errors_5xx` only for a
-  minute with a request, so an idle hour is a gap, a busy hour with none a measured 0). An hour with no sample is `{kind: "unavailable", reason: "no_samples"}`, never 0; an idle
-  hour is a measured `perMinute: 0` with a p95 gap. `errorRate` is 5xx over requests for the 24 h
+- `traffic`: `p95` and `requestRate` as on the Overview (the last hour of data); `chart`, the buckets of
+  the selected range oldest first (1 h: 60 of 60 s; 3 h: 90 of 120 s; 24 h: 96 of 15 min; 3 d: 72 of an
+  hour), the last the one still filling. Each point is `{at, p95, requestRate, errors5xx}`: `p95` is the
+  worst per-minute p95 of its settled minutes; `requestRate` is `{kind: "value", perMinute, minutes, of}`,
+  the sum of requests over `minutes` (the largest `requests` sample count over the service's routers), with
+  `of` the settled minutes in the bucket (a minute is settled five minutes after it ends); `errors5xx` is
+  the count (the collector writes `errors_5xx` only for a minute with a request, so a bucket with no such
+  row is a gap, not a 0). A bucket with no settled minute is `{kind: "unavailable", reason: "pending"}`;
+  with none observed, `no_samples`. Never 0 for either. The reading's `asOf`/`stale` are the retained
+  24 h read's, as every traffic figure of the page. `errorRate` is 5xx over requests for the 24 h
   (`percent`, `errors`, `requests`): `unavailable` when there were no requests or no `errors_5xx`
   samples, never 0%. `wsUpgrades` is the 24 h count of WebSocket upgrades, which are in neither p95
   nor the rate; the collector writes them only for a minute that had one, so for a minute whose
@@ -477,6 +481,9 @@ most one entry per registered service and env (oldest out), a failed build is ne
   sample's time) from the Docker collector. A start after the sample that reports it is a skewed clock:
   `uptime` is `unavailable` / `unrecognised_value`, not 0 s. A recreate resets Docker's counter, so `0` after a new
   container says nothing of earlier ones; the board must say "since recreate".
+- `chartWindow` (`{range, from, to, bucketSeconds}`) names the window the chart answers, so a client draws a
+  plot only for the range it asked. `chartDeploys` is `Reading<{markers}>`, its own reading over the chart
+  window (`unavailable` keeps the plot and says the band is unavailable).
 - `deploys`: markers for the 24 h, `{reportedAt, basis: "reported_claim"}`, from the ledger's
   `delivery_last_reported_deploy_ts` (the stored `deployed_at` of a succeeded report: the reporter's
   time when it sent one, the ingest time when it omitted it; never an observation; one value per

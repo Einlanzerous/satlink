@@ -194,6 +194,49 @@ dropped from the page cache, warm the reads after it; the spread is over three c
 | 7 d   | 1.37 to 1.52   | 0.33 to 0.58   | 0.66 to 0.80       | 0.32 to 0.51       |
 | 24 h  | 0.64 to 0.68   | 0.31 to 0.51   | 0.64 to 0.75       | 0.29 to 0.38       |
 
+## The service chart read (SATL-66 row 1, SATL-217)
+
+`GET /api/services/{name}?range=1h|3h|24h|3d` draws the Traffic card's plot. One table,
+`SERVICE_RANGE_SPECS` in `shared/src/services.ts`, gives each preset its grain: 1 h is 60 buckets of
+60 s, 3 h 90 of 120 s, 24 h 96 of 15 min, 3 d 72 of an hour. The window is counted back from now on the
+epoch grid (`first = floor(now / bucket) - buckets + 1`), so the last bucket is the one still filling.
+A 1 h, 3 h or 24 h read is one raw read of the chart window. 3 d reads `hourly_rollups` and then raw
+samples from the end of each series' newest rollup, as the box does, because its buckets are whole hours.
+
+**The settle line.** A minute is settled when `minuteStart + 5 min <= now`
+(`SERVICE_CHART_SETTLE_MS`), so the collector has had its chance to write it. A bucket's `of` is its
+settled minutes, a bucket with none is _pending_ (drawn blank, not a gap and not a zero), and `minutes`
+is the largest `requests` sample count over the service's routers. The rate is the sum of requests over
+`minutes`, so a bucket missing minutes is _incomplete_ (`minutes < of`, hatched) and says so, and a bucket
+that is not full yet says "so far" (`of` below the bucket's minutes). A bucket with no `requests`
+sample is a gap (`no_samples`); a measured zero is a zero the collector wrote.
+
+**What the chart can miss.** The traefik collector writes zeros for a silence only once the silence ends.
+After a longer silence (over 20 minutes) the resuming run also writes zeros for the head of the silence:
+the gap starts at `ceilMinute(watermark + IDLE_CLOSE_MS)` and emission restarts at `lastCompleteMinute + 1`,
+so those zeros can land in an hour older than the previous one, possibly already rolled. That hour reads
+short until the job re-rolls it (an hour older than a series' newest rollup that has raw rows and no
+rollup draws as a gap; see the scheduler contract). Until then the chart says less, not more.
+
+**The deploy band** is the ledger's own reading over the chart's window (`chartDeploys`, its own
+availability): the claims are read from the earlier of the window start and 24 h ago, and the 24 h
+`deploys` and `lastReportedDeploy` use only claims seen in the last 24 h, so a longer chart cannot move
+them. The cache is per `(env, range, name)`, at most services x envs x 4 entries.
+
+Measured with `server/scripts/bench-traffic.ts` against a throwaway stock `postgres:16.15-alpine` on the
+estate server, 2027-01-01: 20.25M raw rows (509 series, 200 of them traffic series for 40 routers, a
+sample a minute for 30 days, 4.2 GiB on disk) and the hourly rollups. Milliseconds for the 3 d chart read,
+the retained 24 h traffic read and the claim read, run together as the request runs them. Cold is the
+first read after restarting the database and evicting only its own data files from the page cache
+(`dd iflag=nocache`, never the host's whole cache); warm are five reads after it. Load average during the
+runs was 7 to 14 (the server runs production and other agents); the limits are 3 s warm and 8 s cold.
+
+| run    | load (1 min) | cold, together | warm 1 to 5, together | whole `get(..., "3d")`, warm |
+| ------ | ------------ | -------------- | --------------------- | ---------------------------- |
+| cold 1 | 11.4         | 304            | 123 to 134            | 126 to 170                   |
+| cold 2 | 7.7          | 470            | 122 to 130            | 122 to 152                   |
+| cold 3 | 7.0          | 362            | 122 to 182            | 121 to 224                   |
+
 ## The Overview API (SATL-28)
 
 `GET /api/overview` (`server/src/overview/`, contract in `docs/api.md`, types in `shared/src/overview.ts`)
