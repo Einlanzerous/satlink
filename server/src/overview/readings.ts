@@ -9,9 +9,8 @@ import {
   type Unavailable,
 } from "@satlink/shared";
 import { METRICS as LEDGER_METRIC } from "../collector/collectors/ledger/matrix.js";
-import { STALE_AFTER_INTERVALS } from "../collector/status.js";
 import { METRIC } from "../store/types.js";
-import { noSamples, provenance, type Gate } from "./gate.js";
+import { noSamples, provenance, sampleStaleLimitMs, type Gate } from "./gate.js";
 import {
   attributedTo,
   classifyRouter,
@@ -99,7 +98,7 @@ export function trafficReadings(
     const none = noSamples(traefik, "not_in_source");
     return { p95: none, requestRate: none };
   }
-  const bound = STALE_AFTER_INTERVALS * traefik.intervalMs;
+  const bound = sampleStaleLimitMs(traefik);
   const current = (metric: string) => {
     const all = rows.filter((r) => r.metric === metric);
     const live = all.filter((r) => now.getTime() - r.last.getTime() <= bound);
