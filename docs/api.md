@@ -183,6 +183,12 @@ openedAt, resolvedAt, events}`. `signal` is the stored reading name as a string 
   events, oldest first, each with `text` (the message) and `post`: `posted {at}`, `owed {failures, lastFailedAt}` (not
   delivered yet, retrying or unconfigured) or `gave_up {at}` (the 24 hour window ended). Dedup keys are not exposed.
   `moreIncidents` is true when older ones exist.
+- `summary` (SATL-215): what the summary strip needs that the list cannot say. `watched` is how many services the
+  evaluator watches, `recoveryChecks` the good checks in a row an open incident waits for, and `week` is
+  `{since, spans, truncated}`: every outage open at any time in the 7 days before `generatedAt`, newest first, each
+  `{openedAt, resolvedAt|null}` (warnings are never in it), at most 500 with `truncated` true when there were more.
+  The board counts the spans, adds their minutes and buckets them into its local days, and says "at least" when
+  truncated.
 - `warnings` (SATL-201): `{incidents, more, watched}`, for a service that is up with an optional feature reporting a
   problem. Never counted in `evaluator.open`. `incidents` (at most 10, open first) are `{id, service, feature, state,
 openedAt, resolvedAt, ending, reading, events}`: `ending` is `fixed` or `retired` once resolved (a retired watch,

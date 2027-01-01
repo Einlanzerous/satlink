@@ -30,7 +30,7 @@ import {
   type FeatureEntry,
 } from "./features.js";
 import { DOWN_AFTER, UP_AFTER, WATCHED, type JudgedSample } from "./judge.js";
-import type { EventLog, Incident, LoggedEvent } from "./store.js";
+import type { EventLog, Incident, LoggedEvent, OutageSpanRow } from "./store.js";
 import type { AlertStore } from "./store.js";
 import { EVALUATE_TASK, POST_TASK, RETRY_WINDOW_MS } from "./task.js";
 
@@ -38,6 +38,9 @@ export type AlertsSource = () => Promise<AlertsResponse>;
 
 /** How many incidents the page lists; one more is read to know whether there are older ones. */
 export const INCIDENTS_SHOWN = 30;
+/** The last-7-days window of the summary strip, and how many spans it lists before saying "at least". */
+export const WEEK_MS = 7 * 86_400_000;
+export const WEEK_SPANS_SHOWN = 500;
 export const ALERTS_CACHE_TTL_MS = 10_000;
 const READ_TIMEOUT_MS = 8_000;
 /** A feature sample is written every minute: one older than this no longer confirms anything. */
@@ -125,6 +128,8 @@ export interface AlertsInput {
   owed: number;
   /** Every unresolved outage, not only those listed. Warnings are not outages and are not counted. */
   open: number;
+  /** Outages open at any time in the last 7 days, newest first; may hold one more than `WEEK_SPANS_SHOWN`. */
+  week: readonly OutageSpanRow[];
   warnings: {
     /** Open ones first; may hold one more than `WARNINGS_SHOWN`. */
     incidents: readonly Incident[];
@@ -249,6 +254,18 @@ export function buildAlerts(i: AlertsInput): AlertsResponse {
     rules: rulesInForce(),
     incidents,
     moreIncidents: i.incidents.length > INCIDENTS_SHOWN,
+    summary: {
+      watched: WATCHED.length,
+      recoveryChecks: UP_AFTER,
+      week: {
+        since: new Date(i.now.getTime() - WEEK_MS).toISOString(),
+        spans: i.week.slice(0, WEEK_SPANS_SHOWN).map((s) => ({
+          openedAt: s.openedAt.toISOString(),
+          resolvedAt: s.resolvedAt?.toISOString() ?? null,
+        })),
+        truncated: i.week.length > WEEK_SPANS_SHOWN,
+      },
+    },
     warnings: {
       incidents: warnings,
       more: i.warnings.incidents.length > WARNINGS_SHOWN,
@@ -275,7 +292,7 @@ export function createAlerts(deps: AlertsDeps): AlertsSource {
     build: async () => {
       const now = clock.now();
       const features = deps.features ?? FEATURES;
-      const [list, incidents, warnings, newest, lastPostOk, owed, open] = await Promise.all([
+      const [list, incidents, warnings, newest, lastPostOk, owed, open, week] = await Promise.all([
         deps.collectors.list(),
         deps.store.recentIncidents(INCIDENTS_SHOWN + 1),
         deps.store.recentIncidents(WARNINGS_SHOWN + 1, "warnings"),
@@ -290,6 +307,7 @@ export function createAlerts(deps: AlertsDeps): AlertsSource {
         deps.store.lastPostOk(),
         deps.store.owedPosts(),
         deps.store.openIncidentGroups(),
+        deps.store.outageSpansSince(new Date(now.getTime() - WEEK_MS), WEEK_SPANS_SHOWN + 1),
       ]);
       const log = await deps.store.eventLog([
         ...incidents.slice(0, INCIDENTS_SHOWN).map((x) => x.id),
@@ -304,6 +322,7 @@ export function createAlerts(deps: AlertsDeps): AlertsSource {
         lastPostOk,
         owed: owed.length,
         open: open.outages.length,
+        week,
         warnings: { incidents: warnings, watched: newest },
       });
     },

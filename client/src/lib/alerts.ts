@@ -12,6 +12,7 @@ import type {
   PostState,
 } from "@satlink/shared";
 import { formatDuration, formatTime } from "./format";
+
 import { assertNever, describeReading, staleAsOf } from "./reading";
 
 // The words and tones of the Alerts board, in one place so each union is interpreted once and a new
@@ -40,6 +41,7 @@ export function signalText(signal: string): string {
 
 export interface PostMark {
   tone: Tone;
+  /** The chip's words, glyph first: the glyph and the words carry it as well as the colour. */
   label: string;
   detail: string;
 }
@@ -48,21 +50,26 @@ export interface PostMark {
 export function postMark(post: PostState): PostMark {
   switch (post.kind) {
     case "posted":
-      // Not green: that a message went out says nothing about the service's health.
-      return { tone: "info", label: "Posted", detail: formatTime(post.at) };
+      // Not green: that a message went out says nothing about the service's health. Not a link
+      // either: Catenary has no permalink to a message, and Satlink does not store the conversation.
+      return { tone: "info", label: `✓ Posted ${formatTime(post.at)}`, detail: "" };
     case "owed": {
-      const tries =
-        post.failures === 0
-          ? "Not sent yet."
-          : `${post.failures} ${post.failures === 1 ? "try" : "tries"} failed${
-              post.lastFailedAt === null ? "" : `, the last at ${formatTime(post.lastFailedAt)}`
-            }. Retrying.`;
-      return { tone: "warn", label: "Not delivered", detail: tries };
+      // Nothing has been tried yet (or nothing is configured to try): waiting, not failing.
+      if (post.failures === 0) {
+        return { tone: "warn", label: "Waiting to post", detail: "Not sent yet." };
+      }
+      return {
+        tone: "bad",
+        label: "✕ Not posted · retrying",
+        detail: `${post.failures} ${post.failures === 1 ? "try" : "tries"} failed${
+          post.lastFailedAt === null ? "" : `, the last at ${formatTime(post.lastFailedAt)}`
+        }.`,
+      };
     }
     case "gave_up":
       return {
         tone: "bad",
-        label: "Never delivered",
+        label: "✕ Never posted",
         detail: `Retried for 24 hours and dropped at ${formatTime(post.at)}.`,
       };
     default:
@@ -124,7 +131,7 @@ function notWiredCard(id: string, name: string, r: NotWired): ChannelCard {
 
 const CATENARY = "Catenary direct message";
 const CATENARY_BODY =
-  "Each failure and each recovery is sent as a direct message from the satlink bot. Catenary has no push yet, so it is seen when a client is open.";
+  "Each failure and each recovery is sent as a direct message from the satlink bot. It reaches the phone as a Catenary push.";
 
 /** The Catenary card. Exhaustive over the channel kind and the poster's reading. */
 export function catenaryCard(c: CatenaryChannel): ChannelCard {
@@ -333,4 +340,219 @@ export function watchedMark(w: WatchedFeature, now: number): WarningMark {
     default:
       return assertNever(last);
   }
+}
+
+/** Everything the page draws about one incident, derived once so the card only lays it out. */
+export interface StepView {
+  kind: AlertEvent["kind"];
+  /** "Down" or "Recovered"; the words always stand with the ▼/▲ marker. */
+  label: string;
+  marker: "▼" | "▲";
+  at: string;
+  post: PostMark;
+  /** The exact text posted (or owed), as stored. */
+  text: string;
+}
+
+export function stepView(e: AlertEvent): StepView {
+  return {
+    kind: e.kind,
+    label: eventLabel(e.kind),
+    marker: e.kind === "detected" ? "▼" : "▲",
+    at: e.at,
+    post: postMark(e.post),
+    text: e.text,
+  };
+}
+
+/** A posted text split into its first line and the rest, as Catenary lays out a multi-line message. */
+export function previewLines(text: string): { head: string; rest: string[] } {
+  const [head = "", ...rest] = text.split("\n").filter((l) => l.trim() !== "");
+  return { head, rest };
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Resolved incidents older than this fold away; the newest resolved one always stays, so the page
+ * never shows only an open incident and a toggle, and so does any incident with a post that was
+ * not delivered.
+ */
+export const FULL_CARD_WINDOW_MS = DAY_MS;
+
+export interface Split {
+  /** Open incidents first (as the server orders them), then recent resolved ones. */
+  full: AlertIncident[];
+  older: AlertIncident[];
+}
+
+export function splitIncidents(incidents: readonly AlertIncident[], now: number): Split {
+  const full: AlertIncident[] = [];
+  const older: AlertIncident[] = [];
+  let keptResolved = false;
+  for (const i of incidents) {
+    const recent = i.resolvedAt !== null && now - Date.parse(i.resolvedAt) <= FULL_CARD_WINDOW_MS;
+    // A post that was not delivered keeps its card: a folded row has no room to say so.
+    const undelivered = i.events.some((e) => e.post.kind !== "posted");
+    if (i.state === "open" || recent || undelivered || !keptResolved) full.push(i);
+    else older.push(i);
+    if (i.state === "resolved") keptResolved = true;
+  }
+  return { full, older };
+}
+
+export interface TimeBar {
+  /** Percent from the left edge of the window where the down span starts, and how wide it is. */
+  left: number;
+  width: number;
+  /** The four labels under the bar: window start, down, up, window end. */
+  ticks: { start: string; down: string; up: string; end: string };
+  /** For a screen reader: the same facts in a sentence. */
+  text: string;
+}
+
+/**
+ * The time bar of a resolved incident: the down span, with as much healthy time on either side as
+ * the span is long (at least 5 minutes), so a short blip and a long outage both read as a span.
+ */
+export function timeBar(i: AlertIncident): TimeBar | null {
+  if (i.resolvedAt === null) return null;
+  const from = Date.parse(i.openedAt);
+  const to = Date.parse(i.resolvedAt);
+  if (Number.isNaN(from) || Number.isNaN(to) || to < from) return null;
+  const pad = Math.max(to - from, 5 * 60_000);
+  const start = from - pad;
+  const end = to + pad;
+  const pct = (t: number) => ((t - start) / (end - start)) * 100;
+  const at = (t: number) => formatTime(new Date(t).toISOString());
+  const ticks = { start: at(start), down: at(from), up: at(to), end: at(end) };
+  return {
+    left: pct(from),
+    width: pct(to) - pct(from),
+    ticks,
+    text: `Timeline from ${ticks.start} to ${ticks.end}; down from ${ticks.down} to ${ticks.up}`,
+  };
+}
+
+export interface SummaryTile {
+  tone: Tone;
+  /** The small caps label. */
+  label: string;
+  /** The big line. */
+  headline: string;
+  /** The line under it. */
+  detail: string;
+  /** Dashed edge: the figure is not known, so the tile is not a verdict. */
+  unknown: boolean;
+}
+
+/** OPEN NOW: red only while an outage is open. Not known when detection is not running. */
+export function openNowTile(r: AlertsResponse, now: number): SummaryTile {
+  const e = r.evaluator;
+  if (e.kind !== "value") {
+    return {
+      tone: "neutral",
+      label: "Open now",
+      headline: "Not known",
+      detail: "Detection is not running, so open incidents cannot be counted.",
+      unknown: true,
+    };
+  }
+  const open = r.incidents.filter((i) => i.state === "open");
+  if (e.value.open === 0) {
+    return {
+      tone: "ok",
+      label: "Open now",
+      headline: "Nothing down",
+      detail: "No open incident.",
+      unknown: false,
+    };
+  }
+  const oldest = open.reduce<AlertIncident | null>(
+    (a, i) => (a === null || i.openedAt < a.openedAt ? i : a),
+    null,
+  );
+  const names = open.slice(0, 2).map((i) => i.subject);
+  const more = e.value.open - names.length;
+  const who = names.join(", ") + (more > 0 ? ` and ${more} more` : "");
+  return {
+    tone: "bad",
+    label: "Open now",
+    headline: `${e.value.open} down`,
+    detail:
+      oldest === null
+        ? who
+        : `${who}, for ${formatDuration((now - Date.parse(oldest.openedAt)) / 1000)}`,
+    unknown: false,
+  };
+}
+
+export interface WeekView {
+  /** "3 incidents · 26 min down", "at least" when more happened than the page was sent. */
+  headline: string;
+  /** Seven days, oldest first: whether an outage overlapped that local day. */
+  days: Array<{ label: string; down: boolean }>;
+}
+
+/** LAST 7 DAYS from the outage spans: how many, how long, and which local days had one. */
+export function weekView(r: AlertsResponse, now: Date): WeekView {
+  const { since, spans, truncated } = r.summary.week;
+  const from = Date.parse(since);
+  const to = now.getTime();
+  let ms = 0;
+  for (const s of spans) {
+    const a = Math.max(Date.parse(s.openedAt), from);
+    const b = Math.min(s.resolvedAt === null ? to : Date.parse(s.resolvedAt), to);
+    if (b > a) ms += b - a;
+  }
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  const days = Array.from({ length: 7 }, (_, n) => {
+    const d0 = new Date(start);
+    d0.setDate(d0.getDate() - (6 - n));
+    const d1 = new Date(d0);
+    d1.setDate(d1.getDate() + 1);
+    return {
+      label: d0.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }),
+      down: spans.some(
+        (s) =>
+          Date.parse(s.openedAt) < d1.getTime() &&
+          (s.resolvedAt === null ? to : Date.parse(s.resolvedAt)) > d0.getTime(),
+      ),
+    };
+  });
+  const n = spans.length;
+  const lead = truncated ? "At least " : "";
+  const count = `${n} ${n === 1 ? "incident" : "incidents"}`;
+  return {
+    headline: n === 0 ? "No incidents" : `${lead}${count} · ${formatDuration(ms / 1000)} down`,
+    days,
+  };
+}
+
+/**
+ * WATCHED: the services with no open incident, out of the watched list. "Clear", not "healthy":
+ * the evaluator only knows of failures it judged, and a service it has no verdict for is not
+ * thereby healthy. Not known when detection is not running.
+ */
+export function watchedTile(r: AlertsResponse): SummaryTile {
+  const e = r.evaluator;
+  if (e.kind !== "value") {
+    return {
+      tone: "neutral",
+      label: "Watched",
+      headline: "Not known",
+      detail: "Detection is not running.",
+      unknown: true,
+    };
+  }
+  const total = r.summary.watched;
+  const clear = Math.max(0, total - e.value.open);
+  return {
+    tone: "neutral",
+    label: "Watched",
+    headline: `${clear} of ${total} clear`,
+    detail: `No open incident · last sweep ${formatTime(e.asOf)}`,
+    unknown: false,
+  };
 }

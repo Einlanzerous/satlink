@@ -9,6 +9,7 @@ type State =
   | "empty"
   | "detection_stopped"
   | "unknown_signal"
+  | "quiet"
   | "warning"
   | "warning_stale"
   | "warning_no_reading";
@@ -31,7 +32,7 @@ test("configured: the channels, the rule and the incidents render", async ({ pag
   await expect(page.locator("[data-channel]")).toHaveCount(4);
   await expect(page.getByText("Catenary direct message")).toBeVisible();
   await expect(page.locator("[data-rule]")).toHaveCount(2);
-  await expect(page.locator(".incident")).toHaveCount(3);
+  await expect(page.locator(".incident")).toHaveCount(5);
   await expect(page.locator(".incident").first()).toHaveAttribute("data-state", "open");
   expect(errors).toEqual([]);
 });
@@ -60,6 +61,8 @@ test("the rules' details open in a dialog, and the incidents lead the page", asy
   await expect(dialog).toBeHidden();
 });
 
+// The incident cards are not in this: their DOWN and RECOVERED pills are different words on purpose
+// (the AlertsLive frame), so the service name follows each at its own offset.
 test("chips of a kind are one size, so the text beside them lines up", async ({ page }) => {
   for (const state of ["warning", "warning_stale", "warning_no_reading"] as const) {
     await open(page, state);
@@ -71,7 +74,7 @@ test("chips of a kind are one size, so the text beside them lines up", async ({ 
       expect(new Set(widths).size).toBe(1);
     }
     const lefts = await page
-      .locator(".subject")
+      .locator(".warning .subject")
       .evaluateAll((all) => all.map((s) => s.getBoundingClientRect().left));
     expect(new Set(lefts).size).toBe(1);
   }
@@ -96,7 +99,7 @@ test("warning: an open warning is drawn in its own group, apart from the outages
   page,
 }) => {
   await open(page, "warning");
-  await expect(page.locator(".incident")).toHaveCount(3);
+  await expect(page.locator(".incident")).toHaveCount(5);
   await expect(page.locator(".warning")).toHaveCount(3);
   const open_ = page.locator("[data-warning='svc-foxtrot/drydock']");
   await expect(open_).toHaveAttribute("data-state", "open");
@@ -195,5 +198,32 @@ for (const width of [1440, 1088, 390]) {
     const box = (await dialog.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);
+  });
+}
+
+test("summary strip, post previews, the fold and the card link, in Firefox", async ({ page }) => {
+  await open(page, "configured");
+  await expect(page.locator("[data-tile='open']")).toContainText("1 down");
+  await expect(page.locator("[data-tile='week'] .day")).toHaveCount(7);
+  await expect(page.locator("[data-tile='watched']")).toContainText("47 of 48 clear");
+  await expect(page.locator("[data-subject='svc-bravo'] [data-preview]").first()).toContainText(
+    "svc-bravo is DOWN",
+  );
+  await expect(page.locator("[data-timebar]")).toHaveCount(2);
+  const older = page.locator("#older-incidents");
+  await expect(older).toBeHidden();
+  await page.getByRole("button", { name: /older incidents/ }).click();
+  await expect(older).toBeVisible();
+  // A post's link opens the fold and lands on its card.
+  await page.goto("/alerts#incident-00000000-0000-4000-8000-000000000005");
+  await expect(page.locator("#incident-00000000-0000-4000-8000-000000000005")).toBeInViewport();
+});
+
+for (const width of [1440, 720, 390]) {
+  test(`the cards and the strip fit at ${width} px, folded history open`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, "configured");
+    await page.getByRole("button", { name: /older incidents/ }).click();
+    expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
   });
 }

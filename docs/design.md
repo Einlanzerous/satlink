@@ -298,8 +298,8 @@ re-mint).
 
 Satlink posts to Catenary when a service goes down and when it recovers. Uptime Kuma is retired (SERV-473), so
 there is one bot (`satlink`), one token (`SATLINK_CATENARY_BOT_TOKEN`) and one reader: the bot's direct
-conversation with the person named by `CATENARY_ALERT_HANDLE`. Nothing pages, and Catenary has no push
-yet, so a post is seen when a client is open.
+conversation with the person named by `CATENARY_ALERT_HANDLE`. Nothing pages. Catenary's own push (CANT-409)
+wakes a phone for a new message, so a post reaches it as a Catenary notification (which says only "New message").
 
 - **Watched** (SATL-183, `alerts/watch.json`): every long-running service of construct-server's
   production compose, never a `-dev` one, by its container healthcheck, plus its `/healthz` probe or

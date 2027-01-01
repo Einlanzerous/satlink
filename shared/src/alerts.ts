@@ -115,6 +115,27 @@ export interface WatchedFeature {
     | { kind: "never_reported" };
 }
 
+/** One outage's span, for the summary strip's last-7-days figures (SATL-215). */
+export interface OutageSpan {
+  openedAt: string;
+  /** Null while it is still open. */
+  resolvedAt: string | null;
+}
+
+/** What the summary strip needs that the listed incidents cannot say (SATL-215). */
+export interface AlertsSummary {
+  /** How many services the evaluator watches. */
+  watched: number;
+  /** Good checks in a row before an open incident recovers: what "Recovery: waiting" waits for. */
+  recoveryChecks: number;
+  /**
+   * Every outage that was open at any time since `since` (seven days before `generatedAt`), newest
+   * first, so the board can count them, add their minutes and bucket them into days. `truncated` when
+   * more exist than are listed: the figures are then "at least", never a complete-looking total.
+   */
+  week: { since: string; spans: OutageSpan[]; truncated: boolean };
+}
+
 export interface AlertsResponse {
   generatedAt: string;
   /** Detection itself: a value only while the evaluator is running. `open` is the count of open incidents. */
@@ -131,6 +152,7 @@ export interface AlertsResponse {
   incidents: AlertIncident[];
   /** True when older incidents exist than the list holds. */
   moreIncidents: boolean;
+  summary: AlertsSummary;
   /**
    * Warnings (SATL-193): listed apart from `incidents`, and not counted in `evaluator.open`. The
    * services in them are up.

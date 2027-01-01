@@ -179,6 +179,32 @@ describe("GET /api/alerts: the log", () => {
     });
   });
 
+  test("the week's spans hold outages open in the last 7 days, never a warning or an older one", async () => {
+    const DAY = 24 * 60;
+    const recent = await down("svc-recent", 90);
+    await store.resolve(recent.id, "RECOVERED: svc-recent is healthy again.");
+    await down("svc-open", 20);
+    // Resolved 8 days ago: outside the window. Still open 9 days ago is in it.
+    const ancient = await down("svc-ancient", 9 * DAY);
+    clock.now = () => new Date(NOW.getTime() - 8 * DAY * MIN);
+    await store.resolve(ancient.id, "RECOVERED: svc-ancient is healthy again.");
+    clock.now = () => NOW;
+    await store.open({
+      subject: "svc-w/drydock",
+      signal: "feature:drydock",
+      since: new Date(NOW.getTime() - 30 * MIN),
+      message: "WARNING: svc-w is up, but its drydock feature reports a problem.",
+    });
+
+    const { body } = await alertsOf();
+    const week = body.summary.week;
+    expect(week.since).toBe(new Date(NOW.getTime() - 7 * DAY * MIN).toISOString());
+    expect(week.truncated).toBe(false);
+    // Newest opened first; the warning and the 8-day-old one are not in it.
+    expect(week.spans.map((x) => x.resolvedAt === null)).toEqual([true, false]);
+    expect(week.spans).toHaveLength(2);
+  });
+
   test("nothing about the destination, the token or the dedup key is in the body", async () => {
     await down("svc-a", 5);
     const res = await appFor(running).request("/api/alerts", { headers: ASSERTION });

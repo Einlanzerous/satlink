@@ -41,6 +41,7 @@ const input = (over: Partial<AlertsInput> = {}): AlertsInput => ({
   lastPostOk: null,
   owed: 0,
   open: 0,
+  week: [],
   warnings: { incidents: [], watched: [] },
   ...over,
 });
@@ -306,5 +307,36 @@ describe("warnings (SATL-201)", () => {
       }),
     );
     expect(r.evaluator).toMatchObject({ kind: "value", value: { open: 0 } });
+  });
+});
+
+describe("the summary strip's inputs (SATL-215)", () => {
+  test("the week's spans, the window, the watched count and the recovery checks are said", () => {
+    const r = buildAlerts(
+      input({
+        week: [
+          { openedAt: at(30), resolvedAt: null },
+          { openedAt: at(2_000), resolvedAt: at(1_990) },
+        ],
+      }),
+    );
+    expect(r.summary.week.since).toBe(new Date(NOW.getTime() - 7 * 86_400_000).toISOString());
+    expect(r.summary.week.spans).toEqual([
+      { openedAt: at(30).toISOString(), resolvedAt: null },
+      { openedAt: at(2_000).toISOString(), resolvedAt: at(1_990).toISOString() },
+    ]);
+    expect(r.summary.week.truncated).toBe(false);
+    expect(r.summary.watched).toBeGreaterThan(0);
+    expect(r.summary.recoveryChecks).toBe(2);
+  });
+
+  test("more spans than are listed is said, and the extra one is not sent", () => {
+    const many = Array.from({ length: 501 }, (_, n) => ({
+      openedAt: at(10 + n * 2),
+      resolvedAt: at(9 + n * 2),
+    }));
+    const r = buildAlerts(input({ week: many }));
+    expect(r.summary.week.spans).toHaveLength(500);
+    expect(r.summary.week.truncated).toBe(true);
   });
 });
