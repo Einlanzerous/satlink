@@ -47,6 +47,8 @@ afterAll(async () => {
 
 const ago = (ms: number) => new Date(NOW.getTime() - ms);
 const MIN = 60_000;
+/** How old alpha's seeded traffic is: past the Traefik collector's stale limit, so the seed is a stale series. */
+const QUIET_MIN = 8;
 const { access: ACCESS, headers: ASSERTION } = await passingAccess();
 const TARGETS = ["alpha", "alpha-dev", "beta", "gamma", "delta", "epsilon"];
 const MOUNTS = ["/data", "/"];
@@ -104,14 +106,14 @@ async function seed(): Promise<void> {
         s("ledger", "delivery_services", t, 3),
       ];
     })(),
-    // traefik: alpha's last minute is 3 minutes old (older than 2 x 60 s), beta's router is idle
+    // traefik: alpha's last minute is 8 minutes old (past the collector's stale limit), beta's router is idle
     ...[10, 20, 10, 20, 10, 20].map((r, i) =>
-      s("alpha@docker", "requests", ago((3 + 5 - i) * MIN), r),
+      s("alpha@docker", "requests", ago((QUIET_MIN + 5 - i) * MIN), r),
     ),
     ...[100, 200, 150, 120, 250, 90].map((p, i) =>
-      s("alpha@docker", "latency_p95_ms", ago((3 + 5 - i) * MIN), p),
+      s("alpha@docker", "latency_p95_ms", ago((QUIET_MIN + 5 - i) * MIN), p),
     ),
-    s("alpha@docker", "ws_upgrades", ago(3 * MIN), 40),
+    s("alpha@docker", "ws_upgrades", ago(QUIET_MIN * MIN), 40),
     s("beta@file", "requests", ago(2 * MIN), 0),
     // container memory: one run, one timestamp. "unlimited" has no limit sample; "gone" is a series
     // from a container that stopped (an older run), which must not stay on the card.
@@ -296,12 +298,12 @@ describe("known answers over seeded samples", () => {
       kind: "value",
       value: new Date(1_780_000_000_000).toISOString(),
     });
-    // worst minute p95 and mean requests per minute; the 3-minute-old series is shown, stale
+    // worst minute p95 and mean requests per minute; the 8-minute-old series is shown, stale
     expect(p.p95).toMatchObject({
       kind: "value",
       source: "traefik-rollup",
       stale: true,
-      asOf: ago(3 * MIN).toISOString(),
+      asOf: ago(QUIET_MIN * MIN).toISOString(),
       value: { ms: 250, windowMinutes: 6 },
     });
     expect(p.requestRate).toMatchObject({
@@ -676,7 +678,7 @@ describe("a router that has gone quiet", () => {
       ...router("alpha@gone", ago(20 * HOUR_MS), [100, 100, 100], [900, 900, 900]),
     ]);
     const p = (await get(allOk)).services.find((x) => x.name === "alpha")!.prod!;
-    // seed()'s own alpha router is 3 minutes old, past 2 x 60 s, so it is out of the sum too
+    // seed()'s own alpha router is 8 minutes old, past the stale limit, so it is out of the sum too
     expect(p.requestRate).toMatchObject({
       kind: "value",
       stale: false,
@@ -693,7 +695,7 @@ describe("a router that has gone quiet", () => {
     expect(p.requestRate).toMatchObject({
       kind: "value",
       stale: true,
-      asOf: ago(3 * MIN).toISOString(),
+      asOf: ago(QUIET_MIN * MIN).toISOString(),
       value: { perMinute: 15 + 100 },
     });
     expect(p.p95).toMatchObject({ stale: true, value: { ms: 900 } });

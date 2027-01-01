@@ -1,7 +1,7 @@
 import type { NotWired, Provenance, Unavailable } from "@satlink/shared";
 import { STALE_AFTER_INTERVALS, type CollectorStatus } from "../collector/status.js";
 import { CONTAINER_MEMORY_COLLECTOR } from "../collector/collectors/probe-docker/container-memory-collector.js";
-import { TRAEFIK_COLLECTOR } from "../collector/collectors/traefik/index.js";
+import { TRAEFIK_COLLECTOR, TRAEFIK_SAMPLE_LAG_MS } from "../collector/collectors/traefik/index.js";
 import { ARGOSY_COLLECTOR } from "../collector/collectors/active-users/argosy.js";
 import { LYCEUM_COLLECTOR } from "../collector/collectors/active-users/lyceum.js";
 import { LLM_USAGE_COLLECTOR } from "../collector/collectors/llm-usage/metrics.js";
@@ -58,6 +58,8 @@ export type Gate =
       open: true;
       source: string;
       intervalMs: number;
+      /** How much older than two intervals a healthy collector's newest sample can be (its completion lag). */
+      sampleLagMs?: number;
       collectorStale: boolean;
       /** When the collector's latest run finished (it was `ok`). */
       lastRunAt: string | null;
@@ -120,12 +122,17 @@ export function gateFor(
     open: true,
     source: name,
     intervalMs: status.intervalMs,
+    ...(name === COLLECTOR.traefik ? { sampleLagMs: TRAEFIK_SAMPLE_LAG_MS } : {}),
     collectorStale: status.stale,
     lastRunAt: status.lastRun.finishedAt,
   };
 }
 
-/** `stale` for a sample: its collector is overdue, or the sample itself is older than 2 intervals. */
+/** How old a sample may be before it is stale: two intervals, plus the collector's own completion lag. */
+export const sampleStaleLimitMs = (gate: Extract<Gate, { open: true }>): number =>
+  STALE_AFTER_INTERVALS * gate.intervalMs + (gate.sampleLagMs ?? 0);
+
+/** `stale` for a sample: its collector is overdue, or the sample itself is older than its limit. */
 export function provenance(
   gate: Extract<Gate, { open: true }>,
   sampleTs: Date,
@@ -134,9 +141,7 @@ export function provenance(
   return {
     source: gate.source,
     asOf: sampleTs.toISOString(),
-    stale:
-      gate.collectorStale ||
-      now.getTime() - sampleTs.getTime() > STALE_AFTER_INTERVALS * gate.intervalMs,
+    stale: gate.collectorStale || now.getTime() - sampleTs.getTime() > sampleStaleLimitMs(gate),
   };
 }
 

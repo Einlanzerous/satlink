@@ -2,10 +2,26 @@ import type { Env } from "../../../env";
 import { clock, DAY_MS, floorToHour, WRITE_HORIZON_DAYS, type Db } from "../../../store/types";
 import type { SampleInput } from "../../../store/samples";
 import type { Collector } from "../../types";
-import { rollupChunk, SourceUnreadable, type RollupState } from "./rollup";
+import {
+  COMPLETE_LAG_MS,
+  MINUTE_MS,
+  rollupChunk,
+  SourceUnreadable,
+  type RollupState,
+} from "./rollup";
 import { dbRollupStore, type RollupStore } from "./state";
 
 export const TRAEFIK_COLLECTOR = "traefik-rollup";
+export const TRAEFIK_INTERVAL_MS = 60_000;
+/** The chunk's own time budget is well inside this; it is a ceiling, not a target. */
+export const TRAEFIK_TIMEOUT_MS = 50_000;
+/**
+ * How old the newest sample of a healthy collector can be before the next run replaces it, beyond
+ * its own interval: a minute is written only once it is complete (`COMPLETE_LAG_MS` past its end),
+ * and it is stamped with its start, so the newest sample is never fresher than the lag plus up to
+ * one minute of flooring.
+ */
+export const TRAEFIK_SAMPLE_LAG_MS = COMPLETE_LAG_MS + MINUTE_MS;
 /** The collector's own series: how far behind the log it is. Not a router. */
 export const LAG_SUBJECT = "collector:traefik-rollup";
 export const LAG_METRIC = "lag_seconds";
@@ -35,9 +51,8 @@ export function traefikCollector(opts: TraefikOptions): Collector {
   let pending: { state: RollupState; at: Date; wrote: boolean } | null = null;
   return {
     name: TRAEFIK_COLLECTOR,
-    intervalMs: 60_000,
-    // The chunk's own time budget is well inside this; it is a ceiling, not a target.
-    timeoutMs: 50_000,
+    intervalMs: TRAEFIK_INTERVAL_MS,
+    timeoutMs: TRAEFIK_TIMEOUT_MS,
     async collect({ signal }) {
       if (!opts.path) return { unavailable: "TRAEFIK_ACCESS_LOG_PATH is not set" };
       let state = await opts.store.load();
