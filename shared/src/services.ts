@@ -85,6 +85,68 @@ export interface TrafficPoint {
   errors5xx: PointReading<{ count: number }>;
 }
 
+/** The ranges the chart offers (SATL-66 row 1), oldest-first in the control. */
+export const SERVICE_RANGES = ["1h", "3h", "24h", "3d"] as const;
+export type ServiceRange = (typeof SERVICE_RANGES)[number];
+export const DEFAULT_SERVICE_RANGE: ServiceRange = "24h";
+
+/** The chart grain of each range: `buckets` of `bucketSeconds`, the last one still filling (as BOX_RANGE_SPECS). */
+export const SERVICE_RANGE_SPECS: Record<ServiceRange, { bucketSeconds: number; buckets: number }> =
+  {
+    "1h": { bucketSeconds: 60, buckets: 60 },
+    "3h": { bucketSeconds: 120, buckets: 90 },
+    "24h": { bucketSeconds: 900, buckets: 96 },
+    "3d": { bucketSeconds: 3600, buckets: 72 },
+  };
+
+/**
+ * The chart reads only minutes whose start is at least this old. It covers a normally running
+ * collector (the run that stores a minute starts by 3 min 6 s after it begins and may spend its
+ * 50 s collect timeout), not a worst case: a slow write, a quiet log or a catch-up after downtime
+ * still store a minute later, and it then shows as a gap that fills. A unit test holds this above
+ * the collector's own figure.
+ */
+export const SERVICE_CHART_SETTLE_MS = 5 * 60_000;
+
+/**
+ * One metric of one chart bucket: a value, or nothing. `no_samples` is a gap, `pending` is a
+ * bucket with no settled minute yet; neither is ever a 0.
+ */
+export type BucketReading<T> =
+  ({ kind: "value" } & T) | { kind: "unavailable"; reason: "no_samples" | "pending" };
+
+export interface ChartPoint {
+  /** Start of the bucket (UTC). */
+  at: string;
+  /** The worst per-minute p95 of the bucket's settled minutes; percentiles do not compose. */
+  p95: BucketReading<{ ms: number; minutes: number }>;
+  /**
+   * Requests of all the service's routers in the bucket over the minutes observed (the largest
+   * count of `requests` samples of any one router). `of` is the bucket's settled minutes, so
+   * `minutes < of` is an incomplete bucket.
+   */
+  requestRate: BucketReading<{ perMinute: number; minutes: number; of: number }>;
+  /**
+   * 5xx responses in the bucket. The collector writes `errors_5xx` only for a minute that had a
+   * request: a gap here is a provable zero when the requests sum to 0 and "not recorded" when
+   * they do not.
+   */
+  errors5xx: BucketReading<{ count: number }>;
+}
+
+/** The chart's window, from the validated range: the first bucket's start and the last bucket's end. */
+export interface ChartWindow {
+  range: ServiceRange;
+  from: string;
+  to: string;
+  bucketSeconds: number;
+}
+
+export interface ChartDeploys {
+  /** Markers inside the chart window, each the reporter's own claim. */
+  markers: Array<{ reportedAt: string; basis: typeof DEPLOY_MARKER_BASIS }>;
+}
+
 export interface Traffic {
   /** Worst per-minute p95 over the last hour of data, as on the Overview. */
   p95: Reading<{ ms: number; windowMinutes: number }>;
