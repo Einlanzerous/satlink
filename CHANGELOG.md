@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.25.0](https://github.com/Einlanzerous/satlink/compare/v0.24.0...v0.25.0) (2027-01-01)
+
+
+### Features
+
+* **alerts:** link the Posted chip to the Catenary thread (SATL-221) ([#168](https://github.com/Einlanzerous/satlink/issues/168)) ([bed83b9](https://github.com/Einlanzerous/satlink/commit/bed83b956b6df73c374faa952f237019d7bc7fb2))
+
+
+### Bug Fixes
+
+* **client:** the Watched tile no longer says no incident is open while one is (SATL-222) ([#170](https://github.com/Einlanzerous/satlink/issues/170)) ([67e23a8](https://github.com/Einlanzerous/satlink/commit/67e23a8cba8b4189e117ddb0faab249fbde88e10))
+
 ## [0.24.0](https://github.com/Einlanzerous/satlink/compare/v0.23.1...v0.24.0) (2027-01-01)
 
 
