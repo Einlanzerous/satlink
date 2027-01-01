@@ -2,13 +2,18 @@
 // board that draws it. Docs: docs/api.md.
 //
 // The Overview's rule holds: what is not known is a named kind, never a 0 and never a blank that
-// reads as fine. Nothing here identifies the Catenary conversation, the person or the token.
+// reads as fine. Nothing here carries the Catenary handle, the token, the internal address, a
+// message id or a bare conversation id. The one exception is `PostState.threadUrl` (SATL-221): a
+// finished link to the thread, at the public origin, on a posted event only. The Alerts page is
+// behind Access, and Catenary authenticates every request itself, so the URL opens nothing for
+// anyone who is not signed in to Catenary as a member of that conversation.
 
 import type { NotWired, Reading } from "./overview";
 
 /** Whether a post reached Catenary. A post is the message about one incident event. */
 export type PostState =
-  | { kind: "posted"; at: string }
+  /** `threadUrl`: where the direct thread opens in a browser, or null when no public origin is set or the post predates the id being kept. Catenary has no link to one message, so it opens the thread. */
+  | { kind: "posted"; at: string; threadUrl: string | null }
   /** Not delivered yet: `failures` attempts failed so far (0 before the first try or while unconfigured). */
   | { kind: "owed"; failures: number; lastFailedAt: string | null }
   /** Retried for the full window and dropped: it will never be sent. */

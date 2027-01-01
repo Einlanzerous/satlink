@@ -262,7 +262,7 @@ export function createPostTask(deps: PostDeps): Task {
           signal,
         );
         if (sent.ok) {
-          await store.recordPostOk(post, sent.value);
+          await store.recordPostOk(post, sent.value, conversation.value);
           posted += 1;
           continue;
         }

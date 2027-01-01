@@ -52,6 +52,7 @@ const event = (over: Partial<EventLog[number]> = {}): EventLog[number] => ({
   ts: at(28),
   text: "DOWN: svc-a is failing: unhealthy. Failing since at least 2026-12-12 11:30 UTC.",
   postedAt: null,
+  conversationId: null,
   failures: 0,
   lastFailedAt: null,
   gaveUpAt: null,
@@ -149,7 +150,7 @@ describe("incidents and their posts", () => {
     const [inc] = r.incidents;
     expect(inc).toMatchObject({ state: "resolved", subject: "svc-a" });
     expect(inc!.events.map((e) => e.post)).toEqual([
-      { kind: "posted", at: at(27).toISOString() },
+      { kind: "posted", at: at(27).toISOString(), threadUrl: null },
       { kind: "owed", failures: 3, lastFailedAt: at(1).toISOString() },
     ]);
   });
@@ -338,5 +339,40 @@ describe("the summary strip's inputs (SATL-215)", () => {
     const r = buildAlerts(input({ week: many }));
     expect(r.summary.week.spans).toHaveLength(500);
     expect(r.summary.week.truncated).toBe(true);
+  });
+});
+
+describe("the thread link on a posted event (SATL-221)", () => {
+  const CONV = "6f1c2f64-1f0f-4c1e-9b5d-0a1b2c3d4e5f";
+  const PUBLIC = "https://catenary.example.com";
+  const build = (log: EventLog, origin: string | null = PUBLIC) =>
+    buildAlerts(
+      input({ incidents: [incident()], log, catenaryPublicUrl: origin ?? undefined }),
+    ).incidents[0]!.events.map((e) => e.post);
+
+  test("a posted event with a stored id and a public origin links to the thread", () => {
+    expect(build([event({ postedAt: at(27), conversationId: CONV })])).toEqual([
+      { kind: "posted", at: at(27).toISOString(), threadUrl: `${PUBLIC}/#/c/${CONV}` },
+    ]);
+  });
+
+  test("no public origin, or no stored id, means no link", () => {
+    const posted = event({ postedAt: at(27), conversationId: CONV });
+    expect(build([posted], null)).toEqual([
+      { kind: "posted", at: at(27).toISOString(), threadUrl: null },
+    ]);
+    expect(build([event({ postedAt: at(27), conversationId: null })])).toEqual([
+      { kind: "posted", at: at(27).toISOString(), threadUrl: null },
+    ]);
+  });
+
+  test("owed and given-up posts carry no link, even when an id is stored", () => {
+    const posts = build([
+      event({ failures: 2, lastFailedAt: at(1), conversationId: CONV }),
+      event({ kind: "resolved", gaveUpAt: at(2), conversationId: CONV }),
+    ]);
+    expect(posts.map((p) => p.kind)).toEqual(["owed", "gave_up"]);
+    for (const p of posts) expect("threadUrl" in p).toBe(false);
+    expect(JSON.stringify(posts)).not.toContain(CONV);
   });
 });

@@ -26,6 +26,7 @@ const wipe = () =>
 
 // A stand-in Catenary that dedups on client_id, as the real one does: a replay answers with the
 // original message, and it gives each message a UUID id, as its `messages.id` is.
+const CONVERSATION = "6f1c2f64-1f0f-4c1e-9b5d-0a1b2c3d4e5f";
 const messages = new Map<string, string>();
 const stored = new Map<string, { id: string; replyTo: string | null }>();
 let status = 200;
@@ -35,7 +36,7 @@ const catenary = Bun.serve({
   async fetch(req) {
     if (status !== 200) return new Response(null, { status });
     if (new URL(req.url).pathname === "/conversations/direct") {
-      return Response.json({ id: "6f1c2f64-1f0f-4c1e-9b5d-0a1b2c3d4e5f" });
+      return Response.json({ id: CONVERSATION });
     }
     const body = (await req.json()) as {
       client_id: string;
@@ -185,8 +186,8 @@ describe("the incident tables", () => {
     expect(await store.lastPostOk()).toBeNull();
     await store.recordPostFailed(owed!, "catenary send failed: HTTP 503");
     expect(await store.owedPosts()).toHaveLength(1);
-    await store.recordPostOk(owed!, null);
-    await store.recordPostOk(owed!, "e1f2a3b4-0000-4000-8000-000000000001");
+    await store.recordPostOk(owed!, null, CONVERSATION);
+    await store.recordPostOk(owed!, "e1f2a3b4-0000-4000-8000-000000000001", CONVERSATION);
     expect(await store.owedPosts()).toEqual([]);
     expect(await kinds()).toEqual(["detected", "post_failed", "post_ok"]);
     expect(await store.lastPostOk()).toBeInstanceOf(Date);
@@ -239,9 +240,13 @@ describe("the evaluator and poster over the real store", () => {
       sql`SELECT message_id FROM incident_events WHERE kind = 'post_ok'`,
     );
     expect(row!.message_id).toBe(down.id);
+    const [convRow] = await rows<{ conversation_id: string }>(
+      sql`SELECT conversation_id FROM incident_events WHERE kind = 'post_ok'`,
+    );
+    expect(convRow!.conversation_id).toBe(CONVERSATION);
     // Not the first success: a second post_ok for the event changes nothing.
     const [owed] = [{ incidentId: incident!.id, clientId: clientIdFor(incident!.id, "detected") }];
-    await store.recordPostOk(owed as never, "e1f2a3b4-0000-4000-8000-000000000002");
+    await store.recordPostOk(owed as never, "e1f2a3b4-0000-4000-8000-000000000002", CONVERSATION);
     expect(await store.downMessageId(incident!.id)).toBe(down.id);
   });
 
@@ -315,6 +320,11 @@ describe("the evaluator and poster over the real store", () => {
     expect(messages.size).toBe(1);
     expect(messages.get(owed!.clientId)).toBe(owed!.text);
     expect(await store.downMessageId(incident!.id)).toBe(original);
+    // The conversation id is stored on the replay too: the id is not kept anywhere else.
+    const [replayed] = await rows<{ conversation_id: string | null }>(
+      sql`SELECT conversation_id FROM incident_events WHERE kind = 'post_ok'`,
+    );
+    expect(replayed!.conversation_id).toBe(CONVERSATION);
   });
 
   test("a hung Catenary does not stop evaluation, and unconfigured records but posts nothing", async () => {
@@ -458,6 +468,21 @@ describe("the cutover from a populated alert_state (migration 0005)", () => {
     );
     expect(Number(carried[0]!.n)).toBeGreaterThan(0);
     expect(Number(carried[0]!.withId)).toBe(0);
+
+    // And the column SATL-221 added: rows written before it have no conversation, so no link.
+    const [conv] = await rows<{ n: string; withConv: string; ok: string }>(
+      sql`SELECT count(*) AS n, count(conversation_id) AS "withConv",
+        count(*) FILTER (WHERE kind = 'post_ok') AS ok FROM incident_events`,
+      cdb,
+    );
+    expect(Number(conv!.ok)).toBeGreaterThan(0);
+    expect(Number(conv!.withConv)).toBe(0);
+    const log = await dbAlertStore(cdb).eventLog(
+      (await dbAlertStore(cdb).recentIncidents(10)).map((i) => i.id),
+    );
+    const posted = log.filter((e) => e.postedAt !== null);
+    expect(posted.length).toBeGreaterThan(0);
+    for (const e of posted) expect(e.conversationId).toBeNull();
 
     const incidents = await rows<{
       subject: string;

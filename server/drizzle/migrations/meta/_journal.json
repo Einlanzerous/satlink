@@ -50,6 +50,13 @@
       "when": 1798775342148,
       "tag": "0006_funny_demogoblin",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798781771216,
+      "tag": "0007_dapper_screwball",
+      "breakpoints": true
     }
   ]
 }

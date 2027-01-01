@@ -1,5 +1,3 @@
 ## Reviewing a plan
 
-   
-	
 ## Next

@@ -130,6 +130,8 @@ const bar = (i: AlertIncident) => timeBar(i);
                     :tone="s.post.tone"
                     :label="s.post.label"
                     :unknown="s.post.label === 'Waiting to post'"
+                    :href="s.post.href"
+                    :name="s.post.hrefName"
                   />
                   <span v-if="s.post.detail" class="detail">{{ s.post.detail }}</span>
                 </div>

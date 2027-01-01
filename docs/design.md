@@ -354,6 +354,7 @@ wakes a phone for a new message, so a post reaches it as a Catenary notification
   its own task, so evaluation is never delayed by it.
 - **Unconfigured** (no `CATENARY_URL`, token or handle) incidents are still recorded and `alerts-post` reports
   `unavailable` with the reason, so what is owed, and under 24 h old, posts when Catenary is wired up.
+- **The thread link** (SATL-221): `post_ok` also stores `conversation_id`, the direct conversation `openDirect` returned on that run (null on rows written earlier; they get no link). With the optional `CATENARY_PUBLIC_URL` (the origin a browser reaches Catenary at, an origin only, https or loopback http, never `CATENARY_URL`, which is the internal address the bot token goes to) the Alerts page links each posted chip to `<origin>/#/c/<conversation id>`. Unset, the chip stays plain text.
 - **For the Alerts page** (SATL-185, `alerts/read.ts`): `recentIncidents` (open first), `eventLog` (each event with the
   outcome of its post, aggregated in the database), `lastPostOk` (the Catenary channel's last successful post) and the
   `alerts-evaluate` and `alerts-post` runs in the collector status. The open-alerts figure is only said while the
