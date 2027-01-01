@@ -1,30 +1,48 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import type { TrafficPoint } from "@satlink/shared";
-import { axisScale, formatAmount, polylineRuns, slotX, yOf } from "../../lib/chart";
-import { formatTick, formatTime12 as formatTime } from "../../lib/format";
-import { errorsValue, hourlyTraffic, markerFraction, type HourErrors } from "../../lib/service";
+import { computed, useId } from "vue";
+import type { ChartPoint, ChartWindow } from "@satlink/shared";
+import { axisScale, formatAmount, polylineRuns, slotX, timeTicks, yOf } from "../../lib/chart";
+import { formatTime12 as formatTime } from "../../lib/format";
+import { assertNever } from "../../lib/reading";
+import {
+  bucketTraffic,
+  bucketUnit,
+  errorsValue,
+  markerFraction,
+  requestsValue,
+  SERVICE_RANGE_LABEL,
+  type BucketErrors,
+  type BucketRequests,
+} from "../../lib/service";
 
-// The 24 h traffic plot (SATL-64), one plot as the design draws it: requests per minute as a line
-// over a light area, 5xx as a red line, deploys as a vertical band, 180 px tall, ticks every six
-// hours ending in "now". Requests are per minute and 5xx are per hour, so the two do NOT share a
-// scale: requests read on the left axis, 5xx on the right axis in the error colour, each titled
-// with its unit, so neither line can be read against the other's numbers.
-// An hour with no requests sample is a shaded gap (both lines break); an hour whose requests were
-// measured and were all zero is a measured zero on the baseline (5xx is a subset of requests, so it
-// is provably 0 too). Reported deploys are the reporter's claim.
-const props = defineProps<{ series: TrafficPoint[]; reportedDeploys: string[] }>();
+// The service traffic plot (SATL-64, SATL-66), one plot as the design draws it: requests per
+// minute as a line over a light area, 5xx as a red line, deploys as a vertical band, 180 px tall,
+// ticks snapped to the clock and ending in "now". Requests are per minute and 5xx are per bucket,
+// so the two do NOT share a scale: requests read on the left axis, 5xx on the right axis in the
+// error colour, each titled with its unit, so neither line can be read against the other's numbers.
+// A bucket with settled minutes and no requests sample is a shaded gap (both lines break); one not
+// settled yet is blank; one with fewer minutes recorded than it holds is hatched and worded; one
+// whose requests were measured and were all zero is a measured zero on the baseline (5xx is a
+// subset of requests, so it is provably 0 too). Reported deploys are the reporter's claim.
+const props = defineProps<{
+  points: ChartPoint[];
+  window: ChartWindow;
+  reportedDeploys: string[];
+}>();
 
 const W = 600;
 const H = 180;
 const GRID = [0, 0.25, 0.5, 0.75, 1];
 
-const n = computed(() => props.series.length);
+const hatchId = `hatch-${useId()}`;
+const n = computed(() => props.points.length);
 const slot = computed(() => W / n.value);
-const hours = computed(() => hourlyTraffic(props.series));
+const buckets = computed(() => bucketTraffic(props.points, props.window));
+const unit = computed(() => bucketUnit(props.window.bucketSeconds));
+const rangeText = computed(() => SERVICE_RANGE_LABEL[props.window.range]);
 
-const reqValues = computed(() => hours.value.map((h) => h.requests));
-const errValues = computed(() => hours.value.map((h) => errorsValue(h.errors)));
+const reqValues = computed(() => buckets.value.map((b) => requestsValue(b.requests)));
+const errValues = computed(() => buckets.value.map((b) => errorsValue(b.errors)));
 const reqScale = computed(() => axisScale(reqValues.value, 0.4));
 const errScale = computed(() => axisScale(errValues.value, 4));
 
@@ -84,54 +102,109 @@ const clips = computed(() => [
   ...chevrons(errScale.value, "err"),
 ]);
 
-const gaps = computed(() => hours.value.flatMap((h, i) => (h.requests === null ? [i] : [])));
-const quiet = computed(() => hours.value.flatMap((h, i) => (h.requests === 0 ? [i] : [])));
+const gaps = computed(() =>
+  buckets.value.flatMap((b, i) => (b.requests.kind === "gap" ? [i] : [])),
+);
+const pending = computed(() =>
+  buckets.value.flatMap((b, i) => (b.requests.kind === "pending" ? [i] : [])),
+);
+const quiet = computed(() =>
+  buckets.value.flatMap((b, i) =>
+    b.requests.kind === "value" && b.requests.perMinute === 0 ? [i] : [],
+  ),
+);
+// Fewer minutes recorded than the bucket's settled minutes: hatched, never scaled up.
+const incomplete = computed(() =>
+  buckets.value.flatMap((b, i) =>
+    b.requests.kind === "value" && b.requests.minutes < b.requests.of ? [i] : [],
+  ),
+);
 
 const marks = computed(() =>
   props.reportedDeploys.flatMap((at) => {
-    const f = markerFraction(at, props.series);
+    const f = markerFraction(at, props.window);
     return f === null ? [] : [{ at, x: f * W }];
   }),
 );
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
-const errText = (e: HourErrors): string => {
+const errText = (e: BucketErrors): string => {
   switch (e.kind) {
     case "count":
-      return `5xx ${e.count} / hour`;
+      return `5xx ${e.count} / ${unit.value}`;
     case "none_no_requests":
-      return "5xx 0 / hour (no requests)";
+      return `5xx 0 / ${unit.value} (no requests)`;
     case "not_recorded":
       return "5xx not recorded";
     case "no_data":
       return "5xx no data";
+    case "pending":
+      return "5xx not settled yet";
+    default:
+      return assertNever(e);
   }
 };
-const reqText = (r: number | null) =>
-  r === null
-    ? "requests no data"
-    : r === 0
-      ? "no requests"
-      : `requests ${formatAmount(round1(r))} / min`;
+// "11 of 15 minutes recorded" for an incomplete bucket; "so far" for a bucket still filling.
+const coverageText = (r: BucketRequests, full: number): string => {
+  switch (r.kind) {
+    case "value":
+      return r.minutes < r.of
+        ? `${r.minutes} of ${r.of} minutes recorded`
+        : r.of < full
+          ? "so far"
+          : "";
+    case "gap":
+    case "pending":
+      return "";
+    default:
+      return assertNever(r);
+  }
+};
+const reqText = (r: BucketRequests): string => {
+  switch (r.kind) {
+    case "value":
+      return r.perMinute === 0
+        ? "no requests"
+        : `requests ${formatAmount(round1(r.perMinute))} / min`;
+    case "gap":
+      return "requests no data";
+    case "pending":
+      return "requests not settled yet";
+    default:
+      return assertNever(r);
+  }
+};
+const reqCell = (r: BucketRequests): string => {
+  switch (r.kind) {
+    case "value":
+      return r.perMinute === 0 ? "no requests" : `${formatAmount(round1(r.perMinute))} / min`;
+    case "gap":
+      return "no data";
+    case "pending":
+      return "not settled yet";
+    default:
+      return assertNever(r);
+  }
+};
 
 const rows = computed(() =>
-  hours.value.map((h) => ({
-    hour: h.hour,
-    requests:
-      h.requests === null
-        ? "no data"
-        : h.requests === 0
-          ? "no requests"
-          : `${formatAmount(round1(h.requests))} / min`,
-    errors: errText(h.errors).replace(/^5xx /, ""),
-    title: `${formatTime(h.hour)}: ${reqText(h.requests)}, ${errText(h.errors)}`,
-  })),
+  buckets.value.map((b) => {
+    const note = coverageText(b.requests, b.full);
+    return {
+      at: b.at,
+      requests: note === "" ? reqCell(b.requests) : `${reqCell(b.requests)} (${note})`,
+      errors: errText(b.errors).replace(/^5xx /, ""),
+      title:
+        `${formatTime(b.at)}: ${reqText(b.requests)}, ${errText(b.errors)}` +
+        (note === "" ? "" : ` (${note})`),
+    };
+  }),
 );
 
 const peakText = (peak: number | null, unit: string) =>
   peak === null ? "no data" : `peak ${formatAmount(round1(peak))} ${unit}`;
 const reqPeak = computed(() => peakText(reqScale.value.peak, "/ min"));
-const errPeak = computed(() => peakText(errScale.value.peak, "/ hour"));
+const errPeak = computed(() => peakText(errScale.value.peak, `/ ${unit.value}`));
 
 // The text alternative: what a sighted reader gets from the shape, in words.
 const summary = computed(() => {
@@ -139,9 +212,10 @@ const summary = computed(() => {
   const lastErr = errValues.value.filter((v) => v !== null).at(-1) ?? null;
   const plural = (c: number, w: string) => `${c} ${w}${c === 1 ? "" : "s"}`;
   return (
-    `Requests per minute and 5xx per hour, hourly: ${reqPeak.value}, latest ${lastReq === null ? "no data" : `${formatAmount(round1(lastReq))} / min`}; ` +
-    `5xx ${errPeak.value}, latest ${lastErr === null ? "no data" : `${formatAmount(round1(lastErr))} / hour`}; ` +
-    `${plural(gaps.value.length, "hour")} with no data, ${plural(quiet.value.length, "hour")} with no requests (measured zero).`
+    `Requests per minute and 5xx per ${unit.value}, last ${rangeText.value} in ${unit.value} buckets: ${reqPeak.value}, latest ${lastReq === null ? "no data" : `${formatAmount(round1(lastReq))} / min`}; ` +
+    `5xx ${errPeak.value}, latest ${lastErr === null ? "no data" : `${formatAmount(round1(lastErr))} / ${unit.value}`}; ` +
+    `${plural(gaps.value.length, "bucket")} with no data, ${plural(quiet.value.length, "bucket")} with no requests (measured zero), ` +
+    `${plural(incomplete.value.length, "bucket")} with minutes missing, ${plural(pending.value.length, "bucket")} not settled yet.`
   );
 });
 
@@ -151,19 +225,12 @@ const leftTicks = computed(() => tickLabels(reqScale.value.max));
 const rightTicks = computed(() => tickLabels(errScale.value.max));
 const labelTop = (f: number, max: number) => `${yOf(f * max, geom(max)) - 7}px`;
 
-// Axis labels at the start of every sixth hour, then "now".
+// Axis labels on clock marks (lib/chart.ts), then "now".
 const ticks = computed(() =>
-  props.series.flatMap((p, i) =>
-    i % 6 === 0
-      ? [
-          {
-            at: (i / n.value) * 100,
-            // 12-hour "2a" / "12p": two characters fit a 360 px plot where "02:00" collided.
-            text: formatTick(p.hour),
-          },
-        ]
-      : [],
-  ),
+  timeTicks(props.window.range, props.window.from, props.window.to).map((t) => ({
+    at: t.fraction * 100,
+    text: t.text,
+  })),
 );
 </script>
 
@@ -171,8 +238,9 @@ const ticks = computed(() =>
   <div class="chart">
     <div class="legend">
       <span><i class="sw line" />requests / min</span>
-      <span><i class="sw err" />5xx / hour</span>
+      <span><i class="sw err" />5xx / {{ unit }}</span>
       <span><i class="sw gap" />shaded (no data)</span>
+      <span><i class="sw hatch" />hatched (minutes missing)</span>
       <span><i class="sw zero" />flat (no requests)</span>
       <span v-if="marks.length > 0"><i class="sw mark" />deploy</span>
     </div>
@@ -182,7 +250,7 @@ const ticks = computed(() =>
         <span class="peak" data-peak="requests">{{ reqPeak }}</span>
       </div>
       <div class="axis-title right">
-        <span>5xx / hour</span>
+        <span>5xx / {{ unit }}</span>
         <span class="peak" data-peak="errors">{{ errPeak }}</span>
       </div>
       <div class="yaxis left" aria-hidden="true" data-axis="requests">
@@ -199,6 +267,17 @@ const ticks = computed(() =>
         :height="H"
         fill="none"
       >
+        <defs>
+          <pattern
+            :id="hatchId"
+            width="6"
+            height="6"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <line x1="0" y1="0" x2="0" y2="6" class="hatch-line" />
+          </pattern>
+        </defs>
         <line
           v-for="f in GRID"
           :key="f"
@@ -214,11 +293,23 @@ const ticks = computed(() =>
           :key="`g${i}`"
           class="gap"
           data-gap="true"
-          :data-hour="series[i]?.hour"
+          :data-at="points[i]?.at"
           :x="i * slot"
           y="0"
           :width="slot"
           :height="H"
+        />
+        <rect
+          v-for="i in incomplete"
+          :key="`i${i}`"
+          class="incomplete"
+          data-incomplete="true"
+          :data-at="points[i]?.at"
+          :x="i * slot"
+          y="0"
+          :width="slot"
+          :height="H"
+          :fill="`url(#${hatchId})`"
         />
         <polygon v-for="(a, i) in areas" :key="`a${i}`" class="area" :points="a" />
         <polyline v-for="(run, i) in reqRuns" :key="`r${i}`" class="run req" :points="run" />
@@ -275,7 +366,7 @@ const ticks = computed(() =>
           v-for="t in ticks"
           :key="t.at"
           :style="{ left: `${t.at}%` }"
-          :class="{ first: t.at === 0 }"
+          :class="{ first: t.at < 3 }"
           >{{ t.text }}</span
         >
         <span class="now">now</span>
@@ -285,10 +376,18 @@ const ticks = computed(() =>
       <summary>How to read this</summary>
       <ul>
         <li>
-          Requests (left axis, per minute) and 5xx (right axis, per hour) have their own scales:
-          read each line against its own axis, never against the other's numbers.
+          Requests (left axis, per minute) and 5xx (right axis, per {{ unit }}) have their own
+          scales: read each line against its own axis, never against the other's numbers.
         </li>
-        <li>shaded: no data for the hour (no requests sample was taken).</li>
+        <li>shaded: no data for the {{ unit }} (no requests sample was taken).</li>
+        <li>
+          hatched: fewer minutes were recorded than the {{ unit }} holds; the numbers are from the
+          minutes that were, not scaled up.
+        </li>
+        <li>
+          blank: not settled yet. The newest five minutes are left out, because the collector has
+          not stored them; "so far" marks a {{ unit }} that is still filling.
+        </li>
         <li>flat: no requests (measured 0, so 5xx 0).</li>
         <li v-if="marks.length > 0">
           deploy: reported deploy (the reporter's claim, not observed; whole service, not per
@@ -301,18 +400,27 @@ const ticks = computed(() =>
     <div class="sr-only" data-sr-only>
       <table>
         <caption>
-          Requests per minute and 5xx per hour, by hour
+          Requests per minute and 5xx per
+          {{
+            unit
+          }}, last
+          {{
+            rangeText
+          }}, by
+          {{
+            unit
+          }}
         </caption>
         <thead>
           <tr>
-            <th scope="col">Hour</th>
+            <th scope="col">Time</th>
             <th scope="col">Requests / min</th>
-            <th scope="col">5xx / hour</th>
+            <th scope="col">5xx / {{ unit }}</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="r in rows" :key="r.hour">
-            <th scope="row">{{ formatTime(r.hour) }}</th>
+          <tr v-for="r in rows" :key="r.at">
+            <th scope="row">{{ formatTime(r.at) }}</th>
             <td>{{ r.requests }}</td>
             <td>{{ r.errors }}</td>
           </tr>
@@ -357,6 +465,12 @@ const ticks = computed(() =>
   height: 10px;
   background: var(--track);
   outline: 1px dashed var(--text-faint);
+  outline-offset: -1px;
+}
+.sw.hatch {
+  height: 10px;
+  background: repeating-linear-gradient(45deg, var(--text-faint) 0 1px, transparent 1px 4px);
+  outline: 1px solid var(--text-faint);
   outline-offset: -1px;
 }
 .sw.zero {
@@ -466,6 +580,10 @@ svg {
   stroke: var(--text-faint);
   stroke-dasharray: 3 3;
   vector-effect: non-scaling-stroke;
+}
+.hatch-line {
+  stroke: var(--text-faint);
+  stroke-width: 1;
 }
 .hover {
   fill: transparent;

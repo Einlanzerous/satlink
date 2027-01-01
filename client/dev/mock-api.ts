@@ -1,7 +1,7 @@
 // Dev-only mock of GET /api/overview over the synthetic seed: `bun run mock` here, then
 // `SATLINK_API_URL=http://localhost:4590 bun run dev`. Not part of the production bundle
 // (nothing in src/ imports it) and never talks to a real estate.
-import { BOX_RANGES, OVERVIEW_ENVS, type OverviewEnv } from "@satlink/shared";
+import { BOX_RANGES, OVERVIEW_ENVS, SERVICE_RANGES, type OverviewEnv } from "@satlink/shared";
 import {
   EVALS_SCENARIOS,
   syntheticEvals,
@@ -157,11 +157,14 @@ Bun.serve({
           evalsNow,
         ),
       );
+    const range = SERVICE_RANGES.find((r) => r === (url.searchParams.get("range") ?? "24h"));
+    if (!range) return Response.json({ error: "bad range" }, { status: 400 });
     const body = syntheticService(
       decodeURIComponent(service[1] ?? ""),
       env as OverviewEnv,
       new Date(),
       people,
+      range,
     );
     return body === null
       ? Response.json({ error: "not found" }, { status: 404 })

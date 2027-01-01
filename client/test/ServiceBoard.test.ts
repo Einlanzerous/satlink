@@ -1,12 +1,14 @@
-import { flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createMemoryHistory } from "vue-router";
-import type {
-  AvailabilityReading,
-  AvailabilityValue,
-  OverviewEnv,
-  ServiceEnvBlock,
-  ServiceResponse,
+import {
+  SERVICE_RANGES,
+  type AvailabilityReading,
+  type AvailabilityValue,
+  type OverviewEnv,
+  type ServiceEnvBlock,
+  type ServiceRange,
+  type ServiceResponse,
 } from "@satlink/shared";
 import { syntheticPractices } from "../dev/seed";
 import { syntheticService } from "../dev/seed-service";
@@ -38,11 +40,14 @@ const prodOf = (name = "svc-alpha"): ServiceEnvBlock => {
   return b;
 };
 
-async function boardAt(path: string) {
+async function boardAt(path: string, attach = false) {
   const router = createAppRouter(createMemoryHistory());
   await router.push(path);
   await router.isReady();
-  const w = mount(ServiceBoard, { global: { plugins: [router] } });
+  const w = mount(ServiceBoard, {
+    global: { plugins: [router] },
+    ...(attach ? { attachTo: document.body } : {}),
+  });
   mounted.push(w);
   await flushPromises();
   return { w, router };
@@ -301,7 +306,7 @@ describe("the board", () => {
   test("draws a service and polls it with the encoded name and env", async () => {
     serve(() => answer("svc-alpha"));
     const { w } = await boardAt("/services/svc-alpha");
-    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/services/svc-alpha?env=prod");
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/services/svc-alpha?env=prod&range=24h");
     expect(headingOf(w)).toEqual(["svc-alpha"]);
     expect(w.get(".head .version.dev").text()).toBe("dev 2.5.0");
     expect(w.text()).toContain("prod 2.4.1");
@@ -374,7 +379,7 @@ describe("the board", () => {
     expect(headingOf(w)).toEqual(["Service"]);
     expect(w.find(".data").exists()).toBe(false);
     expect(w.text()).toContain("Loading the service");
-    expect(fetchMock.mock.calls.at(-1)?.[0]).toBe("/api/services/svc-bravo?env=prod");
+    expect(fetchMock.mock.calls.at(-1)?.[0]).toBe("/api/services/svc-bravo?env=prod&range=24h");
   });
 
   test("a malformed answer is the unreadable state, never half a board", async () => {
@@ -440,7 +445,7 @@ describe("the board", () => {
     expect(w.find(".data").exists()).toBe(false);
     for (const reading of [".dot", ".chip", ".version", ".facts"])
       expect(w.find(reading).exists()).toBe(false);
-    expect(serviceCalls()).toEqual(["/api/services/svc-alpha?env=prod"]);
+    expect(serviceCalls()).toEqual(["/api/services/svc-alpha?env=prod&range=24h"]);
   });
 
   test("no comparison card or dev chip while dev and prod cannot be compared", async () => {
@@ -460,7 +465,7 @@ describe("the board", () => {
     // Walk every text node. What remains after the fixed labels and the name must hold no digit:
     // any figure here would be a number the API never measured.
     const labels =
-      /svc-echo|\b24 h(?:ours)?\b|\b7 d\b|\b30 d\b|\b30 s\b|\d\d:\d\d:\d\d|\bp95\b|\b5xx\b|\bh2\b|\bSATL-14[89]\b/g;
+      /svc-echo|\b24 h(?:ours)?\b|\b[13] h\b|\b[37] d\b|\b30 d\b|\b30 s\b|\d\d:\d\d:\d\d|\bp95\b|\b5xx\b|\bh2\b|\bSATL-14[89]\b/g;
     const walker = document.createTreeWalker(w.element, NodeFilter.SHOW_TEXT);
     const numbers: string[] = [];
     for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
@@ -496,7 +501,7 @@ describe("review fixes", () => {
     serve(() => json(200, fixture("svc-alpha")));
     const dev = await boardAt("/services/svc-alpha?env=dev");
     expect(dev.w.text()).toContain("Dev is under development");
-    expect(serviceCalls()[0]).toBe("/api/services/svc-alpha?env=prod");
+    expect(serviceCalls()[0]).toBe("/api/services/svc-alpha?env=prod&range=24h");
     const junk = await boardAt("/services/svc-alpha?env=%3Cscript%3E");
     expect(junk.w.text()).not.toContain("under development");
     await dev.w
@@ -541,5 +546,196 @@ describe("flooring", () => {
     expect(formatAvailability(99.99)).toBe("99.99");
     expect(formatAvailability(99.996)).toBe("99.99");
     expect(formatAvailability(100)).toBe("100");
+  });
+});
+
+// --- the chart's range (SATL-66 row 1) -----------------------------------------------------------
+describe("the chart's range", () => {
+  const forRange = (range: ServiceRange, name = "svc-alpha"): ServiceResponse => {
+    const body = syntheticService(name, "prod", NOW, "default", range);
+    if (body === null) throw new Error("no such synthetic service");
+    return body;
+  };
+  /** Answers each service read with the answer of the range its URL asks for. */
+  const serveByRange = (over: (range: ServiceRange, url: string) => Response | null = () => null) =>
+    fetchMock.mockImplementation((url: string) => {
+      if (url === "/api/practices")
+        return Promise.resolve(json(200, syntheticPractices("ok", NOW)));
+      const range = new URL(url, "http://x").searchParams.get("range") as ServiceRange;
+      return Promise.resolve(over(range, url) ?? json(200, forRange(range)));
+    });
+  const rangeButtons = (w: VueWrapper) =>
+    w.findAll('[aria-label="Chart time range"] button').map((b) => b.text());
+  const pressed = (w: VueWrapper) =>
+    w.get('[aria-label="Chart time range"] button[aria-pressed="true"]');
+  const traffic = (w: VueWrapper) => w.get(".traffic");
+
+  test("the control sits in the Traffic card beside the title and not in the page header", async () => {
+    serveByRange();
+    const { w } = await boardAt("/services/svc-alpha");
+    const card = w.get(".traffic");
+    expect(card.find('[aria-label="Chart time range"]').exists()).toBe(true);
+    expect(w.get(".head").find('[aria-label="Chart time range"]').exists()).toBe(false);
+    expect(rangeButtons(w)).toEqual(["1 h", "3 h", "24 h", "3 d"]);
+    // beside the title: the same header element holds both
+    const header = card.get("header.card-head");
+    expect(header.get("h2").text()).toBe("Requests and errors, last 24 h");
+    expect(header.find('[aria-label="Chart time range"]').exists()).toBe(true);
+    expect(pressed(w).text()).toBe("24 h");
+  });
+
+  test("?range= is read from the URL, junk is 24 h, and the choice is written back", async () => {
+    serveByRange();
+    const three = await boardAt("/services/svc-alpha?range=3d");
+    expect(serviceCalls()[0]).toBe("/api/services/svc-alpha?env=prod&range=3d");
+    expect(pressed(three.w).text()).toBe("3 d");
+    expect(traffic(three.w).get("h2").text()).toBe("Requests and errors, last 3 d");
+    const junk = await boardAt("/services/svc-alpha?range=%3Cscript%3E");
+    expect(serviceCalls().at(-1)).toBe("/api/services/svc-alpha?env=prod&range=24h");
+    expect(pressed(junk.w).text()).toBe("24 h");
+    const buttons = three.w.findAll('[aria-label="Chart time range"] button');
+    await buttons[1]!.trigger("click");
+    await flushPromises();
+    expect(three.router.currentRoute.value.query.range).toBe("3h");
+    expect(serviceCalls().at(-1)).toBe("/api/services/svc-alpha?env=prod&range=3h");
+    // a reload of that URL keeps it
+    const reloaded = await boardAt("/services/svc-alpha?range=3h");
+    expect(pressed(reloaded.w).text()).toBe("3 h");
+  });
+
+  test("the title, the plot and the words follow each preset; the tiles and the WebSocket heading do not", async () => {
+    serveByRange();
+    const seen: Array<{ tiles: string; ws: string; title: string }> = [];
+    for (const range of SERVICE_RANGES) {
+      const { w } = await boardAt(`/services/svc-alpha?range=${range}`);
+      expect(w.find(".traffic svg").exists()).toBe(true);
+      seen.push({
+        tiles: w.get(".kpis").text(),
+        ws: w.get(".traffic .ws h3").text(),
+        title: traffic(w).get("h2").text(),
+      });
+    }
+    expect(seen.map((x) => x.title)).toEqual(
+      SERVICE_RANGES.map((r) => `Requests and errors, last ${r.replace(/(\d+)/, "$1 ")}`),
+    );
+    expect(new Set(seen.map((x) => x.tiles)).size).toBe(1);
+    expect(new Set(seen.map((x) => x.ws))).toEqual(new Set(["WebSocket upgrades, 24 h"]));
+  });
+
+  test("the Delivery card keeps its 24 h heading and list at every range", async () => {
+    serveByRange();
+    const heads: string[] = [];
+    for (const range of SERVICE_RANGES) {
+      const { w } = await boardAt(`/services/svc-alpha?range=${range}`);
+      heads.push(w.get(".delivery").text());
+      expect(w.get(".delivery").text()).toContain("Reported deploys, last 24 h");
+    }
+    expect(new Set(heads).size).toBe(1);
+  });
+
+  /** A read that stays open until it is settled by hand. */
+  const held = () => {
+    let settle: (r: Response) => void = () => {};
+    const promise = new Promise<Response>((resolve) => (settle = resolve));
+    return { promise, settle };
+  };
+
+  test("choosing 3 h from 24 h keeps the page while the answer is pending, failed once and flagged", async () => {
+    serveByRange();
+    const { w } = await boardAt("/services/svc-alpha", true);
+    const tilesBefore = w.get(".kpis").text();
+    expect(w.find(".traffic svg").exists()).toBe(true);
+    const threeHours = w.findAll('[aria-label="Chart time range"] button')[1]!;
+    (threeHours.element as HTMLButtonElement).focus();
+
+    // (a) pending: the 3 h read is open
+    const open = held();
+    fetchMock.mockImplementation((url: string) =>
+      url === "/api/practices"
+        ? Promise.resolve(json(200, syntheticPractices("ok", NOW)))
+        : open.promise,
+    );
+    await threeHours.trigger("click");
+    await flushPromises();
+    const check = (plot: string, noted: boolean) => {
+      expect(w.find('[aria-label="Chart time range"]').exists()).toBe(true);
+      expect(document.activeElement).toBe(threeHours.element);
+      expect(pressed(w).text()).toBe("3 h");
+      expect(w.get(".kpis").text()).toBe(tilesBefore);
+      expect(traffic(w).get("h2").text()).toBe("Requests and errors, last 3 h");
+      expect(w.find(".traffic svg").exists()).toBe(false);
+      expect(w.find(".traffic .deploys-note").exists()).toBe(false);
+      expect(w.get(".traffic .plot-state").text()).toContain(plot);
+      expect(w.find(".pinned").exists()).toBe(noted);
+      expect(w.text()).not.toContain("Loading the service");
+    };
+    check("Loading the last 3 h…", false);
+    expect(w.get(".traffic .plot-state").attributes("aria-busy")).toBe("true");
+
+    // (b) failed once: the same words, and nothing is flagged yet
+    serveByRange(() => json(503, {}));
+    open.settle(json(503, {}));
+    await flushPromises();
+    check("Loading the last 3 h…", false);
+
+    // (c) failed four times
+    await toThreshold();
+    check("The last 3 h has not loaded.", true);
+
+    // Choosing 24 h again draws the kept 24 h plot under the note
+    const day = w.findAll('[aria-label="Chart time range"] button')[2]!;
+    serveByRange(() => json(503, {}));
+    await day.trigger("click");
+    await flushPromises();
+    expect(w.find(".traffic svg").exists()).toBe(true);
+    expect(traffic(w).get("h2").text()).toBe("Requests and errors, last 24 h");
+    expect(w.find(".pinned").exists()).toBe(true);
+  });
+
+  test("a late 24 h answer after 3 h was chosen is not drawn", async () => {
+    const day = held();
+    fetchMock.mockImplementation((url: string) =>
+      url === "/api/practices"
+        ? Promise.resolve(json(200, syntheticPractices("ok", NOW)))
+        : url.includes("range=24h")
+          ? day.promise
+          : Promise.resolve(json(200, forRange("3h"))),
+    );
+    // A first 24 h answer exists, so the page is up; the 24 h read in flight is a poll.
+    const first = await boardAt("/services/svc-alpha?range=3h", true);
+    expect(first.w.find(".traffic svg").exists()).toBe(true);
+    await first.router.replace({ query: { range: "24h" } });
+    await flushPromises();
+    await first.router.replace({ query: { range: "3h" } });
+    await flushPromises();
+    day.settle(json(200, forRange("24h")));
+    await flushPromises();
+    expect(pressed(first.w).text()).toBe("3 h");
+    expect(traffic(first.w).get("h2").text()).toBe("Requests and errors, last 3 h");
+    expect(first.w.find(".traffic svg").exists()).toBe(true);
+    expect(first.w.find(".traffic .plot-state").exists()).toBe(false);
+  });
+
+  test("a 403 on the 3 h read says Access required and draws no data", async () => {
+    serveByRange();
+    const { w } = await boardAt("/services/svc-alpha");
+    serveByRange(() => json(403, {}));
+    await w.findAll('[aria-label="Chart time range"] button')[1]!.trigger("click");
+    await flushPromises();
+    expect(w.text()).toContain("Access required");
+    expect(w.find(".data").exists()).toBe(false);
+    expect(w.find(".traffic").exists()).toBe(false);
+  });
+
+  test("a cold load of ?range=3d whose reads fail offers the last 24 h", async () => {
+    fetchMock.mockResolvedValue(json(503, {}));
+    const { w } = await boardAt("/services/svc-alpha?range=3d");
+    await toThreshold();
+    expect(w.text()).toContain("No service to show");
+    const link = w.get(".state a");
+    expect(link.text()).toBe("Show the last 24 h");
+    const plain = await boardAt("/services/svc-alpha");
+    await toThreshold();
+    expect(plain.w.find(".state a").exists()).toBe(false);
   });
 });

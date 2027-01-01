@@ -1,15 +1,18 @@
-import type {
-  AvailabilityValue,
-  DeliveryState,
-  PointReading,
-  Restarts,
-  StatusReading,
-  TrafficPoint,
+import {
+  DEFAULT_SERVICE_RANGE,
+  SERVICE_RANGES,
+  type AvailabilityValue,
+  type BucketReading,
+  type ChartPoint,
+  type ChartWindow,
+  type DeliveryState,
+  type Restarts,
+  type ServiceRange,
+  type ServiceResponse,
+  type StatusReading,
 } from "@satlink/shared";
 import { assertNever } from "./reading";
 import { STATE_SPECS, type Tone } from "./state-spec";
-
-const HOUR_MS = 3_600_000;
 
 /** The coverage as a whole percent, rounded DOWN: 49.9% observed must not read "50%". */
 // The epsilon absorbs binary error (0.29 * 100 is 28.999...) without ever rounding up a real shortfall.
@@ -91,59 +94,144 @@ export function statusDotTone(r: StatusReading): Tone {
   }
 }
 
+/** The words for each range, in the card's title, the control and the empty deploy note. */
+export const SERVICE_RANGE_LABEL: Record<ServiceRange, string> = {
+  "1h": "1 h",
+  "3h": "3 h",
+  "24h": "24 h",
+  "3d": "3 d",
+};
+
+/** The range a URL asks for: one of the four, anything else is the default (24 h). */
+export const serviceRangeOf = (raw: unknown): ServiceRange =>
+  SERVICE_RANGES.find((r) => r === raw) ?? DEFAULT_SERVICE_RANGE;
+
 /**
- * What the chart knows about 5xx for one hour. 5xx is a subset of requests and the collector writes a
- * 5xx row only for a minute that had a request, so:
+ * Whether an answer is the one for the selected range. The plot and the deploy band are drawn only
+ * for such an answer, so a kept answer for another range is never put under the new range's title.
+ * The one place this is decided.
+ */
+export const answersRange = (data: ServiceResponse, selected: ServiceRange): boolean =>
+  data.chartWindow.range === selected;
+
+/** The bucket's unit in the chart's words: "min", "2 min", "15 min", "hour". */
+export function bucketUnit(bucketSeconds: number): string {
+  if (bucketSeconds === 3600) return "hour";
+  if (bucketSeconds === 60) return "min";
+  return `${bucketSeconds / 60} min`;
+}
+
+/** What one bucket's requests are: a rate, a gap (no sample), or not settled yet (never 0). */
+export type BucketRequests =
+  | { kind: "value"; perMinute: number; minutes: number; of: number }
+  | { kind: "gap" }
+  | { kind: "pending" };
+
+/**
+ * What the chart knows about 5xx for one bucket. 5xx is a subset of requests and the collector
+ * writes a 5xx row only for a minute that had a request, so:
  * - `count`: a 5xx row exists;
  * - `none_no_requests`: requests were measured and were all zero, so there were provably no 5xx
  *   (a measured zero, drawn on the baseline);
  * - `not_recorded`: requests were measured and non-zero but no 5xx row came back, which proves
  *   nothing: the line breaks, it is never a zero;
- * - `no_data`: no requests sample for the hour, so nothing is known.
+ * - `no_data`: no requests sample for the bucket, so nothing is known;
+ * - `pending`: no settled minute yet.
  */
-export type HourErrors =
+export type BucketErrors =
   | { kind: "count"; count: number }
   | { kind: "none_no_requests" }
   | { kind: "not_recorded" }
-  | { kind: "no_data" };
+  | { kind: "no_data" }
+  | { kind: "pending" };
 
-export interface HourTraffic {
-  hour: string;
-  /** Mean requests per minute, or null when the hour has no requests sample (a gap, never 0). */
-  requests: number | null;
-  errors: HourErrors;
+export interface BucketTraffic {
+  at: string;
+  requests: BucketRequests;
+  errors: BucketErrors;
+  /** The minutes a whole bucket holds, so `of` below it is a bucket still filling ("so far"). */
+  full: number;
 }
 
-function pointNumber<T>(p: PointReading<T>, pick: (v: T) => number): number | null {
+type Member<T> = BucketReading<T>;
+const requestsOf = (
+  p: Member<{ perMinute: number; minutes: number; of: number }>,
+): BucketRequests => {
   switch (p.kind) {
     case "value":
-      return pick(p);
+      return { kind: "value", perMinute: p.perMinute, minutes: p.minutes, of: p.of };
     case "unavailable":
-      return null;
+      switch (p.reason) {
+        case "no_samples":
+          return { kind: "gap" };
+        case "pending":
+          return { kind: "pending" };
+        default:
+          return assertNever(p.reason);
+      }
     default:
       return assertNever(p);
   }
-}
+};
 
-/** The chart's reading of each hour. A gap is only an hour with no requests sample at all. */
-export function hourlyTraffic(series: TrafficPoint[]): HourTraffic[] {
-  return series.map((p): HourTraffic => {
-    const requests = pointNumber(p.requestRate, (v) => v.perMinute);
-    const count = pointNumber(p.errors5xx, (v) => v.count);
-    const errors: HourErrors =
-      requests === null
-        ? { kind: "no_data" }
-        : count !== null
-          ? { kind: "count", count }
-          : requests === 0
-            ? { kind: "none_no_requests" }
-            : { kind: "not_recorded" };
-    return { hour: p.hour, requests, errors };
+const errorsOf = (p: Member<{ count: number }>, requests: BucketRequests): BucketErrors => {
+  switch (requests.kind) {
+    // 5xx is a subset of requests: without a requests sample there is nothing to count against.
+    case "pending":
+      return { kind: "pending" };
+    case "gap":
+      return { kind: "no_data" };
+    case "value":
+      switch (p.kind) {
+        case "value":
+          return { kind: "count", count: p.count };
+        case "unavailable":
+          switch (p.reason) {
+            case "pending":
+              return { kind: "pending" };
+            case "no_samples":
+              return requests.perMinute === 0
+                ? { kind: "none_no_requests" }
+                : { kind: "not_recorded" };
+            default:
+              return assertNever(p.reason);
+          }
+        default:
+          return assertNever(p);
+      }
+    default:
+      return assertNever(requests);
+  }
+};
+
+/** The chart's reading of each bucket. A gap is only a bucket with settled minutes and no requests sample. */
+export function bucketTraffic(points: ChartPoint[], window: ChartWindow): BucketTraffic[] {
+  return points.map((p): BucketTraffic => {
+    const requests = requestsOf(p.requestRate);
+    return {
+      at: p.at,
+      requests,
+      errors: errorsOf(p.errors5xx, requests),
+      full: window.bucketSeconds / 60,
+    };
   });
 }
 
-/** The number to plot for an hour's 5xx, or null where the line must break. */
-export function errorsValue(e: HourErrors): number | null {
+/** The number to plot for a bucket's requests per minute, or null where the line must break. */
+export function requestsValue(r: BucketRequests): number | null {
+  switch (r.kind) {
+    case "value":
+      return r.perMinute;
+    case "gap":
+    case "pending":
+      return null;
+    default:
+      return assertNever(r);
+  }
+}
+
+/** The number to plot for a bucket's 5xx, or null where the line must break. */
+export function errorsValue(e: BucketErrors): number | null {
   switch (e.kind) {
     case "count":
       return e.count;
@@ -151,6 +239,7 @@ export function errorsValue(e: HourErrors): number | null {
       return 0;
     case "not_recorded":
     case "no_data":
+    case "pending":
       return null;
     default:
       return assertNever(e);
@@ -158,15 +247,56 @@ export function errorsValue(e: HourErrors): number | null {
 }
 
 /**
- * Where a reported deploy falls on the chart, 0 to 1 across the series' hours, or null when it is
- * outside them (or not a time): a marker is only drawn where it can be placed.
+ * Where a reported deploy falls on the chart, 0 to 1 across the chart's window, or null when it is
+ * outside it (or not a time): a marker is only drawn where it can be placed.
  */
-export function markerFraction(reportedAt: string, series: TrafficPoint[]): number | null {
-  const first = series[0];
-  if (first === undefined) return null;
-  const start = Date.parse(first.hour);
+export function markerFraction(reportedAt: string, window: ChartWindow): number | null {
+  const from = Date.parse(window.from);
+  const to = Date.parse(window.to);
   const at = Date.parse(reportedAt);
-  if (Number.isNaN(start) || Number.isNaN(at)) return null;
-  const f = (at - start) / (series.length * HOUR_MS);
+  if (Number.isNaN(from) || Number.isNaN(to) || Number.isNaN(at) || to <= from) return null;
+  const f = (at - from) / (to - from);
   return f >= 0 && f <= 1 ? f : null;
+}
+
+/**
+ * What the Traffic card's plot shows: `ready` only for an answer of the selected range. While the
+ * range's own answer is on its way, or has not come, the card says so at the plot's height, and the
+ * kept answer's plot (another range) is never drawn under this range's title. `flagged` is the
+ * board's notice (4 failures in a row, or old data), which turns "loading" into "has not loaded".
+ */
+export type ChartState = "ready" | "loading" | "not_loaded";
+
+export function chartState(
+  data: ServiceResponse,
+  selected: ServiceRange,
+  flagged: boolean,
+): ChartState {
+  if (answersRange(data, selected)) return "ready";
+  return flagged ? "not_loaded" : "loading";
+}
+
+/**
+ * The deploy band of the chart, switched on its own reading (it is the ledger's, and fails apart from
+ * the chart's): markers to draw, a value with none (the empty note names the range), or any other
+ * kind, which is printed as "Deploy markers: <reason>" and is never an empty band.
+ */
+export type DeployBand =
+  { kind: "markers"; reportedAt: string[] } | { kind: "none"; text: string } | { kind: "reading" };
+
+export function deployBand(
+  deploys: ServiceResponse["chartDeploys"],
+  range: ServiceRange,
+): DeployBand {
+  switch (deploys.kind) {
+    case "value":
+      return deploys.value.markers.length === 0
+        ? { kind: "none", text: `No reported deploy in the last ${SERVICE_RANGE_LABEL[range]}.` }
+        : { kind: "markers", reportedAt: deploys.value.markers.map((m) => m.reportedAt) };
+    case "not_wired":
+    case "unavailable":
+      return { kind: "reading" };
+    default:
+      return assertNever(deploys);
+  }
 }

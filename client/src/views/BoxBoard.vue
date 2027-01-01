@@ -18,6 +18,7 @@ import SensorsCard from "../components/box/SensorsCard.vue";
 import StorageCard from "../components/box/StorageCard.vue";
 import { useBoardFeedback } from "../composables/useBoardFeedback";
 import { usePolled } from "../composables/usePolled";
+import { RANGE_LABEL } from "../lib/box-page";
 import { formatClock } from "../lib/format";
 
 // The range lives in the URL (?range=) so a reload keeps it; anything else is 7 d.
@@ -41,7 +42,7 @@ const noted = computed(
 <template>
   <div class="board">
     <HeaderControls>
-      <RangeToggle v-model="range" />
+      <RangeToggle v-model="range" :options="BOX_RANGES" :labels="RANGE_LABEL" />
     </HeaderControls>
 
     <div class="live" role="status">

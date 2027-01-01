@@ -7,6 +7,7 @@ import type {
   OverviewEnv,
   OverviewResponse,
   PracticesResponse,
+  ServiceRange,
   ServiceResponse,
 } from "@satlink/shared";
 import { signInRecovered } from "../lib/signin-reload";
@@ -153,12 +154,13 @@ export function getAlerts(signal?: AbortSignal): Promise<ApiResult<AlertsRespons
 export function getService(
   name: string,
   env: OverviewEnv,
+  range: ServiceRange,
   signal?: AbortSignal,
 ): Promise<ApiResult<ServiceResponse>> {
   return apiGet(
     `/services/${encodeURIComponent(name)}`,
     (body) => (isService(body, name, env) ? body : null),
-    { env },
+    { env, range },
     signal,
   );
 }
