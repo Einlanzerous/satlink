@@ -22,7 +22,7 @@ export interface ServiceSource {
   cache: { size: () => number; limit: number };
 }
 
-const READ_TIMEOUT_MS = 8_000;
+export const READ_TIMEOUT_MS = 8_000;
 
 /**
  * Longer than the Overview's 10 s: the drill-down is opened on purpose and reads a week of probe

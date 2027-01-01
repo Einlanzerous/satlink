@@ -82,7 +82,7 @@ async function readProbeHistory(
 }
 
 /** Per router, metric and UTC hour over the 24 h: the series' points are built from it. */
-async function readTrafficHours(
+export async function readTrafficHours(
   db: Db,
   now: Date,
   targets: readonly string[],
@@ -124,7 +124,7 @@ async function readTrafficHours(
  * by subject, metric and bucket; a bucket with no row has no point until the assembler makes it a
  * gap or pending, so no zero is made in SQL.
  */
-async function readChartRows(
+export async function readChartRows(
   db: Db,
   now: Date,
   range: ServiceRange,
@@ -165,7 +165,7 @@ async function readChartRows(
  * The service's reported deploy times (a claim the ledger stores once per run), from the earlier
  * of the chart window's start and 24 h ago: the window's markers and the 24 h figures read one set.
  */
-async function readReportedDeploys(
+export async function readReportedDeploys(
   db: Db,
   now: Date,
   name: string,
