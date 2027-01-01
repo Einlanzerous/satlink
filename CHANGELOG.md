@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.23.1](https://github.com/Einlanzerous/satlink/compare/v0.23.0...v0.23.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **alerts:** a retired warning wears a neutral Closed chip (SATL-203) ([#155](https://github.com/Einlanzerous/satlink/issues/155)) ([669c91a](https://github.com/Einlanzerous/satlink/commit/669c91a68a0a7acc26eab5dd8a0ed13cc115c280))
+* **alerts:** label the rules dialog's cells and keep a drag from closing it (SATL-206) ([#158](https://github.com/Einlanzerous/satlink/issues/158)) ([16a96ae](https://github.com/Einlanzerous/satlink/commit/16a96ae579c1eb458683a77a67e084e13f897812))
+* **client:** seed practice evidence fits its column and the Wiki path matches the check (SATL-171) ([#153](https://github.com/Einlanzerous/satlink/issues/153)) ([b9b2b4a](https://github.com/Einlanzerous/satlink/commit/b9b2b4a122c215461bc60f4a474c59493dc38861))
+* **probe:** leave out a version or sha that invalid UTF-8 would have repaired (SATL-174) ([#154](https://github.com/Einlanzerous/satlink/issues/154)) ([8d40638](https://github.com/Einlanzerous/satlink/commit/8d40638c7d408b7c1c883c3f9db788b8e1dd881e))
+* **server:** report the commit on a build with no release version (SATL-208) ([#162](https://github.com/Einlanzerous/satlink/issues/162)) ([0faaa24](https://github.com/Einlanzerous/satlink/commit/0faaa24c1673a2c77b8641bf0f2b9e63ef0e1436))
+* **web:** draw gap and unprobed hours legibly and apart in the 24 h bars (SATL-146) ([#156](https://github.com/Einlanzerous/satlink/issues/156)) ([7bc7c52](https://github.com/Einlanzerous/satlink/commit/7bc7c52388d9c20eecb16632c94ebafb8f446656))
+
 ## [0.23.0](https://github.com/Einlanzerous/satlink/compare/v0.22.0...v0.23.0) (2026-12-31)
 
 
